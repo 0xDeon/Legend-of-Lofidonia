@@ -63,6 +63,9 @@ function toToon(src: THREE.Material, tint: THREE.Color): THREE.MeshToonMaterial 
   return new THREE.MeshToonMaterial({
     color: (s.color ? s.color.clone() : new THREE.Color('#ffffff')).multiply(tint),
     map: s.map ?? null,
+    emissive: s.emissive ? s.emissive.clone() : new THREE.Color(0),
+    emissiveMap: s.emissiveMap ?? null,
+    emissiveIntensity: s.emissiveIntensity ?? 1,
     transparent: s.transparent,
     opacity: s.opacity,
     side: s.side,
@@ -95,6 +98,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     if (!m.isMesh) return;
     m.castShadow = true;
     m.frustumCulled = false;
+    if (!m.geometry.getAttribute('normal')) m.geometry.computeVertexNormals();
     m.material = Array.isArray(m.material) ? m.material.map((x) => toToon(x, tint)) : toToon(m.material, tint);
   });
 

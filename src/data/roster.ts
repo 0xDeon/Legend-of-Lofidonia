@@ -33,7 +33,7 @@ export const ROSTER: Species[] = [
     name: 'Embertail',
     lore: 'Fire-runners of the ash dunes. Their elders were the first to be blamed.',
     theme: '#ff6b4a',
-    height: 1.3,
+    height: 1.0,
     stats: { hp: 6, atk: 9, def: 4, spd: 8 },
     ability: { name: 'Flare Dash', description: 'Dash forward in a trail of embers, scorching anything in the path.' },
     skins: [
@@ -52,6 +52,19 @@ export const ROSTER: Species[] = [
     skins: [
       { id: 'moon', name: 'Moon', tint: '#ffffff', swatch: ['#c9d6f2', '#7f9cf0'] },
       { id: 'dawn', name: 'Dawn', tint: '#ffd9b8', swatch: ['#f7d3b0', '#f08a7a'] },
+    ],
+  },
+  {
+    id: 'cogling',
+    name: 'Cogling',
+    lore: 'Clockwork wanderers from the forgotten forge. Nobody knows who wound them up.',
+    theme: '#f5b84a',
+    height: 1.7,
+    stats: { hp: 7, atk: 8, def: 8, spd: 3 },
+    ability: { name: 'Gear Slam', description: 'A heavy overhead strike that stuns everything it lands on.' },
+    skins: [
+      { id: 'brass', name: 'Brass', tint: '#ffffff', swatch: ['#f5c242', '#8a8f9c'] },
+      { id: 'steel', name: 'Steel', tint: '#b9c6e0', swatch: ['#b9c6e0', '#4c5670'] },
     ],
   },
 ];
