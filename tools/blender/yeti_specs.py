@@ -2,7 +2,7 @@
 
 HEROES = {
     "frost-1": {
-        "palette": {"fur": "#d9e0ea", "fur_tip": "#f4f7fb", "skin": "#6f9be0"},
+        "palette": {"fur": "#d9e0ea", "fur_tip": "#f4f7fb", "skin": "#7aa2e3", "muzzle": "#9dbcef", "nose": "#2a3b6a", "eyes": "#3a7be0"},
         "bulk": 1.18,
         "gear": [
             ("scarf", {"color": "#2f6fd0"}),

@@ -118,6 +118,115 @@ def bulk(body, rig, amount):
         v.co = inv @ (c + (p - c) * amount)
 
 
+# ------------------------------------------------------------------ face
+# Landmarks of the Universal Base Character head in its T-pose (metres, world space).
+NOSE = Vector((0.0, -0.115, 1.657))
+BROW_Z = 1.725
+MOUTH_Z = 1.62
+CHIN_Z = 1.59
+
+
+def _fall(d, r):
+    return max(0.0, 1.0 - (d / r) ** 2) ** 1.5
+
+
+def yeti_face(body, rig, extras):
+    """Sculpt the human head into a yeti face: heavy brow, jutting muzzle, broad flat nose, wide mouth."""
+    w = weights_of(body)
+    mw = body.matrix_world
+    inv = mw.inverted()
+    for i, v in enumerate(body.data.vertices):
+        if main_bone(w[i]) not in ("Head", "neck_01"):
+            continue
+        p = mw @ v.co
+        if p.y > -0.02:
+            continue
+        q = p.copy()
+        # brow ridge
+        f = _fall(abs(p.z - BROW_Z), 0.022) * _fall(abs(p.x), 0.08)
+        q.y -= 0.02 * f
+        q.z -= 0.004 * f
+        # muzzle
+        d = Vector((p.x / 0.058, (p.y + 0.09) / 0.06, (p.z - (MOUTH_Z + 0.015)) / 0.045)).length
+        f = _fall(d, 1.0)
+        q.y -= 0.024 * f
+        q.x *= 1 + 0.22 * f
+        # broad flat nose
+        f = _fall((p - NOSE).length, 0.032)
+        q.y += 0.01 * f
+        q.x *= 1 + 0.55 * f
+        q.z -= 0.004 * f
+        # wide flat lips
+        f = _fall(abs(p.z - MOUTH_Z), 0.016) * _fall(abs(p.x), 0.06)
+        q.x *= 1 + 0.3 * f
+        # wider jaw
+        if p.z < MOUTH_Z:
+            f = _fall(abs(p.z - CHIN_Z), 0.04)
+            q.x *= 1 + 0.12 * f
+            q.y -= 0.006 * f
+        v.co = inv @ q
+    for e in list(extras):
+        bpy.data.objects.remove(e, do_unlink=True)
+
+
+def face_bare(co_world):
+    """The yeti 'mask': eyes, nose and muzzle stay bare; the rest of the head is furred."""
+    if co_world.y > -0.05:
+        return False
+    if not (CHIN_Z + 0.008 < co_world.z < BROW_Z + 0.004):
+        return False
+    d = Vector((co_world.x / 0.088, (co_world.y + 0.072) / 0.075, (co_world.z - 1.668) / 0.098)).length
+    return d < 1.0 or (co_world.y < -0.06 and abs(co_world.x) < 0.07 and CHIN_Z < co_world.z < BROW_Z)
+
+
+def _ellipsoid(name, mat_, loc, scale, segs=24, rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segs, ring_count=segs // 2, radius=1, location=loc, rotation=rot)
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = scale
+    o.data.materials.append(mat_)
+    o.modifiers.new("smooth", "SUBSURF").levels = 2
+    return o
+
+
+def cartoon_face(body, rig, spec):
+    """Stylized yeti face (Lofi-inspired) built from clean shapes, rigid to the head bone."""
+    pal = spec["palette"]
+    skin = material("face_skin", pal["skin"], 0.55)
+    light = material("muzzle", pal.get("muzzle", pal["skin"]), 0.5)
+    dark = material("nose", pal.get("nose", "#1f2a44"), 0.55)
+    brow = material("brow", pal.get("fur_tip", pal["fur"]), 0.9)
+    white = material("eye_white", "#f4f6fb", 0.2)
+    iris = material("iris", pal.get("eyes", "#3a6fd8"), 0.15, 0.0, 0.3)
+    pupil = material("pupil", "#0b0f1c", 0.1)
+    lid = material("eyelid", pal["skin"], 0.55)
+    parts = [
+        _ellipsoid("face_plate", skin, (0, -0.072, 1.668), (0.082, 0.06, 0.09)),
+        _ellipsoid("muzzle", light, (0, -0.112, 1.626), (0.066, 0.046, 0.04)),
+        _ellipsoid("nose", dark, (0, -0.15, 1.652), (0.025, 0.016, 0.014)),
+        _ellipsoid("mouth", dark, (0, -0.148, 1.611), (0.04, 0.007, 0.0045)),
+        _ellipsoid("forehead", brow, (0, -0.06, 1.745), (0.085, 0.06, 0.045)),
+    ]
+    for sgn in (1, -1):
+        parts.append(_ellipsoid("brow", brow, (sgn * 0.036, -0.112, 1.716), (0.04, 0.026, 0.017),
+                                rot=(math.radians(-10), 0, sgn * math.radians(-12))))
+    for sgn in (1, -1):
+        x = sgn * 0.033
+        parts.append(_ellipsoid("eye", white, (x, -0.118, 1.69), (0.02, 0.014, 0.019), 24))
+        parts.append(_ellipsoid("iris", iris, (x, -0.13, 1.688), (0.011, 0.005, 0.011), 16))
+        parts.append(_ellipsoid("pupil", pupil, (x, -0.1345, 1.688), (0.0055, 0.002, 0.0055), 12))
+        lid_o = _ellipsoid("lid", lid, (x, -0.119, 1.694), (0.0225, 0.0165, 0.0165), 24)
+        bpy.context.view_layer.objects.active = lid_o
+        bpy.ops.object.mode_set(mode="EDIT")
+        bm = bmesh.from_edit_mesh(lid_o.data)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.15], context="VERTS")
+        bmesh.update_edit_mesh(lid_o.data)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        parts.append(lid_o)
+    for o in parts:
+        gear_done(o, body, rig, "Head")
+
+
 # ------------------------------------------------------------------ fur
 def fur(body, rig, spec, n_clumps):
     w_all = weights_of(body)
@@ -130,11 +239,7 @@ def fur(body, rig, spec, n_clumps):
         if mb.startswith(HAND_BONES) or mb.startswith(FOOT_BONES):
             return True
         if mb in ("Head", "neck_01"):
-            hb = rig.data.bones["Head"]
-            hc = rig.matrix_world @ hb.head_local
-            rel = co_world - hc
-            # face: front of head, between chin and brow
-            return rel.y < -0.035 and -0.06 < rel.z < 0.13 and abs(rel.x) < 0.075
+            return face_bare(co_world)
         return False
 
     # undercoat: inflated copy of the body minus bare parts
@@ -203,8 +308,8 @@ def fur(body, rig, spec, n_clumps):
         flow.normalize()
         mb0 = main_bone(w_all[f.verts[0].index])
         heavy = mb0.startswith(("spine_03", "clavicle_", "upperarm_", "neck_01"))
-        length = rnd.uniform(0.11, 0.17) * spec.get("fur_length", 1.0) * (0.55 if on_head else 1.35 if heavy else 1.0)
-        radius = rnd.uniform(0.036, 0.052) * (0.75 if on_head else 1.25 if heavy else 1.0)
+        length = rnd.uniform(0.11, 0.17) * spec.get("fur_length", 1.0) * (0.38 if on_head else 1.35 if heavy else 1.0)
+        radius = rnd.uniform(0.036, 0.052) * (0.62 if on_head else 1.25 if heavy else 1.0)
         side = nw.cross(flow).normalized()
         up = nw
         segs = 7
@@ -508,9 +613,11 @@ GEAR = {"scarf": scarf, "strap": strap, "belt": belt, "pauldron": pauldron, "bra
 def build(hero_id, out, blend=None, clumps=1150):
     spec = HEROES[hero_id]
     rig, body, extras = load()
+    yeti_face(body, rig, extras)
     bulk(body, rig, spec.get("bulk", 1.1))
     tint_skin(body, spec["palette"]["skin"])
     fur(body, rig, spec, clumps)
+    cartoon_face(body, rig, spec)
     for name, kwargs in spec["gear"]:
         GEAR[name](body, rig, **kwargs)
     bpy.ops.object.select_all(action="DESELECT")
