@@ -23,6 +23,10 @@ export function findClip(names: string[], kind: ClipKind): string | null {
   return names.find((n) => words.some((w) => n.toLowerCase().includes(w))) ?? null;
 }
 
+export function emoteClip(names: string[], emote: string): string | null {
+  return names.find((n) => n === `Emote_${emote}`) ?? names.find((n) => n.toLowerCase().includes(emote.toLowerCase())) ?? null;
+}
+
 export function fitToHeight(box: THREE.Box3, height: number): { scale: number; offset: THREE.Vector3 } {
   const h = box.isEmpty() ? 0 : box.max.y - box.min.y;
   const scale = h > 1e-6 ? height / h : 1;
@@ -59,6 +63,9 @@ export type Character = {
   root: THREE.Group;
   isPlaceholder: boolean;
   play(kind: ClipKind, rate?: number): void;
+  /** Play an emote once, then return to idle. Movement (walk/run) cancels it. */
+  emote(name: string): boolean;
+  readonly emoting: boolean;
   update(dt: number): void;
   dispose(): void;
 };
@@ -97,8 +104,13 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   const mixer = new THREE.AnimationMixer(model);
   const names = gltf.animations.map((a) => a.name);
   let active: THREE.AnimationAction | null = null;
+  let emoteAction: THREE.AnimationAction | null = null;
 
   function play(kind: ClipKind, rate = 1) {
+    if (emoteAction) {
+      if (kind === 'idle') return;
+      emoteAction = null;
+    }
     const name = findClip(names, kind) ?? (kind === 'idle' ? names[0] ?? null : null);
     const clip = name ? gltf.animations.find((a) => a.name === name) : undefined;
     if (!clip) return;
@@ -111,10 +123,34 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
   play('idle');
 
+  function emote(name: string): boolean {
+    const clipName = emoteClip(names, name);
+    const clip = clipName ? gltf.animations.find((a) => a.name === clipName) : undefined;
+    if (!clip) return false;
+    const action = mixer.clipAction(clip);
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.timeScale = 1;
+    action.reset().fadeIn(0.15).play();
+    if (active && active !== action) active.fadeOut(0.15);
+    active = action;
+    emoteAction = action;
+    return true;
+  }
+  mixer.addEventListener('finished', (e) => {
+    if (e.action !== emoteAction) return;
+    emoteAction = null;
+    play('idle');
+  });
+
   return {
     root,
     isPlaceholder,
     play,
+    emote,
+    get emoting() {
+      return emoteAction !== null;
+    },
     update: (dt) => mixer.update(dt),
     dispose() {
       mixer.stopAllAction();

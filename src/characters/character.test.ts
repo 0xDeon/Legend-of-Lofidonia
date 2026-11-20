@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { findClip, fitToHeight, formatStat, modelUrl } from './character';
+import { emoteClip, findClip, fitToHeight, formatStat, modelUrl } from './character';
 import { COMPANIONS, HEROES } from '../data/roster';
 
 test('modelUrl uses the model override, else the id', () => {
@@ -43,4 +43,11 @@ test('formatStat maps 1..10 to arcade 0..99.9', () => {
   expect(formatStat(10)).toBe('99.9');
   expect(formatStat(7)).toBe('69.9');
   expect(formatStat(1)).toBe('09.9');
+});
+
+test('emoteClip prefers the exact emote clip, then a loose match, else null', () => {
+  const hero = ['Idle', 'Walk', 'Emote_Flex', 'Emote_Wave'];
+  expect(emoteClip(hero, 'Flex')).toBe('Emote_Flex');
+  expect(emoteClip(['Idle', 'Wave', 'Dance'], 'Wave')).toBe('Wave');
+  expect(emoteClip(['Idle', 'Walk'], 'Dab')).toBeNull();
 });

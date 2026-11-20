@@ -2,6 +2,16 @@ import type { Species } from './types';
 
 export const MAX_COMPANIONS = 2;
 
+export const EMOTES = ['Flex', 'ChestBeat', 'Dab', 'Victory', 'Wave', 'Spin', 'Roar', 'Floss', 'Salute', 'Groove'];
+
+const SIGNATURE_EMOTE: Record<string, string> = {
+  'frost-1': 'Roar', 'frost-2': 'Wave', 'frost-3': 'Salute',
+  'ember-1': 'ChestBeat', 'ember-2': 'Flex', 'ember-3': 'Victory',
+  'grove-1': 'Groove', 'grove-2': 'Spin', 'grove-3': 'ChestBeat',
+  'storm-1': 'Dab', 'storm-2': 'Floss', 'storm-3': 'Victory',
+  'shard-1': 'Spin', 'shard-2': 'Wave', 'shard-3': 'Dab',
+};
+
 type HeroSpec = [n: number, name: string, lore: string, stats: [number, number, number, number], ability: string, desc: string];
 
 const FAMILY: Record<string, { theme: string; swatch: [string, string] }> = {
@@ -45,6 +55,7 @@ export const HEROES: Species[] = Object.entries(SPECS).flatMap(([family, list]) 
   list.map(([n, name, lore, [hp, atk, def, spd], ability, description]) => ({
     id: `${family}-${n}`,
     family,
+    emote: SIGNATURE_EMOTE[`${family}-${n}`],
     name,
     lore,
     theme: FAMILY[family].theme,
