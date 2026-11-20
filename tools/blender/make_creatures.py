@@ -410,4 +410,5 @@ def main():
         print(f"EXPORTED {n} verts={len(body.data.vertices)}")
 
 
-main()
+if __name__ == "__main__" and "make_creatures" in " ".join(sys.argv):
+    main()

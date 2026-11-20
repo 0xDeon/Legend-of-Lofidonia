@@ -10,7 +10,6 @@ export const HEROES: Species[] = [
     lore: 'Last heir of the yeti line. The mystic shards hum when it is near.',
     theme: '#7aa2e3',
     height: 1.9,
-    model: 'lofi',
     stats: { hp: 8, atk: 7, def: 7, spd: 7 },
     ability: { name: 'Resonance Pulse', description: 'A wave of shard energy that knocks back every foe nearby.' },
     skins: [
