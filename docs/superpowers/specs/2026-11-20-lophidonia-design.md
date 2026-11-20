@@ -34,6 +34,9 @@ A cozy-but-tense lofi action-adventure. The player leads the last hope of the Lo
 - B. Free-roam third-person camera: more immersive, but camera and targeting risk too high.
 - C. Imported GLB models: prettier, but asset sourcing and rigging block iteration. Can be swapped in later.
 
+## Revision (2026-11-20): real models
+Procedural primitives did not read as the Lofi yeti or as real creatures. Switched to AI-generated (Meshy) rigged GLB models, one per species, rendered with toon shading and outlines. Skins are tints. Picker restyled after the Lofi arcade-console reference (pixel type, `[LOFI]`, `STAMINA:[99.9]`). Model pipeline in `docs/models.md`; missing models fall back to a placeholder.
+
 ## Decisions
 - Vite + Three.js, plain JS or TypeScript (builder's call, TypeScript preferred).
 - Characters built from primitives in code. A character is data: species, body shape, palette, accessory, stats, ability. Skins are palette and accessory variants.
