@@ -6,8 +6,9 @@ export type Species = {
   lore: string;
   theme: string;
   height: number;
+  model?: string;
   stats: Stats;
   ability: { name: string; description: string };
   skins: Skin[];
 };
-export type Selection = { speciesId: string; skinId: string };
+export type Selection = { speciesId: string; skinId: string; companions: string[] };

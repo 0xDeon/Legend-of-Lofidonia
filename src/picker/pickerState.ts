@@ -25,7 +25,7 @@ export function current(s: PickerState, roster: Species[]): { species: Species; 
   return { species, skin: species.skins[s.skinIndex] };
 }
 
-export function toSelection(s: PickerState, roster: Species[]): Selection {
+export function toSelection(s: PickerState, roster: Species[], companions: string[] = []): Selection {
   const { species, skin } = current(s, roster);
-  return { speciesId: species.id, skinId: skin.id };
+  return { speciesId: species.id, skinId: skin.id, companions };
 }

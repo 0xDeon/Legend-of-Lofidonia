@@ -15,7 +15,7 @@ const CLIP_WORDS: Record<ClipKind, string[]> = {
 export const PLACEHOLDER_URL = '/models/placeholder.glb';
 
 export function modelUrl(species: Species): string {
-  return `/models/${species.id}.glb`;
+  return `/models/${species.model ?? species.id}.glb`;
 }
 
 export function findClip(names: string[], kind: ClipKind): string | null {
@@ -48,29 +48,11 @@ function load(url: string): Promise<GLTF> {
   return p;
 }
 
-let toonRamp: THREE.DataTexture | null = null;
-function ramp(): THREE.DataTexture {
-  if (!toonRamp) {
-    toonRamp = new THREE.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, THREE.RedFormat);
-    toonRamp.minFilter = toonRamp.magFilter = THREE.NearestFilter;
-    toonRamp.needsUpdate = true;
-  }
-  return toonRamp;
-}
-
-function toToon(src: THREE.Material, tint: THREE.Color): THREE.MeshToonMaterial {
-  const s = src as THREE.MeshStandardMaterial;
-  return new THREE.MeshToonMaterial({
-    color: (s.color ? s.color.clone() : new THREE.Color('#ffffff')).multiply(tint),
-    map: s.map ?? null,
-    emissive: s.emissive ? s.emissive.clone() : new THREE.Color(0),
-    emissiveMap: s.emissiveMap ?? null,
-    emissiveIntensity: s.emissiveIntensity ?? 1,
-    transparent: s.transparent,
-    opacity: s.opacity,
-    side: s.side,
-    gradientMap: ramp(),
-  });
+function tinted(src: THREE.Material, tint: THREE.Color): THREE.Material {
+  const m = src.clone();
+  const c = (m as THREE.MeshStandardMaterial).color;
+  if (c) c.multiply(tint);
+  return m;
 }
 
 export type Character = {
@@ -97,9 +79,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     m.castShadow = true;
+    m.receiveShadow = true;
     m.frustumCulled = false;
     if (!m.geometry.getAttribute('normal')) m.geometry.computeVertexNormals();
-    m.material = Array.isArray(m.material) ? m.material.map((x) => toToon(x, tint)) : toToon(m.material, tint);
+    m.material = Array.isArray(m.material) ? m.material.map((x) => tinted(x, tint)) : tinted(m.material, tint);
   });
 
   model.updateMatrixWorld(true);

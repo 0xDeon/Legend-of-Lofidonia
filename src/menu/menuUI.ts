@@ -1,7 +1,7 @@
 import type { Skin, Species, Stats } from '../data/types';
 import { CHAPTERS } from '../data/chapters';
 
-export type Tab = 'home' | 'chapters' | 'character' | 'store' | 'options';
+export type Tab = 'home' | 'chapters' | 'character' | 'party' | 'store' | 'options';
 
 export type MenuHandlers = {
   tab(t: Tab): void;
@@ -11,6 +11,7 @@ export type MenuHandlers = {
   pickSkin(index: number): void;
   begin(): void;
   continueGame(): void;
+  toggleCompanion(id: string): void;
 };
 
 const STAT_LABELS: [keyof Stats, string][] = [
@@ -30,9 +31,18 @@ const EMBLEM = `<svg viewBox="0 0 64 64" aria-hidden="true">
   <path d="M22 36 Q14 40 12 50 M42 36 Q50 40 52 50" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
 </svg>`;
 
+const GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1l-.4-2.6h-4l-.4 2.6a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.7 7.7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.7 7.7 0 0 0 1.7-1l2.5 1 2-3.5ZM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Z"/></svg>`;
+
 const SHARD = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L17 10 L12 22 L7 10 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 10 H17" stroke="currentColor" stroke-width="1.4"/></svg>`;
 
-export function createMenuUI(root: HTMLElement, roster: Species[], canContinue: boolean, h: MenuHandlers) {
+export function createMenuUI(
+  root: HTMLElement,
+  roster: Species[],
+  companions: Species[],
+  maxParty: number,
+  canContinue: boolean,
+  h: MenuHandlers,
+) {
   const el = document.createElement('div');
   el.className = 'menu';
   el.innerHTML = `
@@ -44,16 +54,18 @@ export function createMenuUI(root: HTMLElement, roster: Species[], canContinue: 
       </div>
       <div class="emblem">${EMBLEM}</div>
       <div class="tabs tabs-right">
-        <button class="tab" data-tab="character" type="button">Character</button>
+        <button class="tab" data-tab="character" type="button">Hero</button>
+        <button class="tab" data-tab="party" type="button">Party</button>
         <button class="tab" data-tab="store" type="button">Store</button>
-        <button class="tab" data-tab="options" type="button">Options</button>
       </div>
     </nav>
+    <button class="options-btn" data-tab="options" type="button" aria-label="Options">${GEAR}</button>
     <div class="wallet" title="Mystic shards recovered">${SHARD}<span>0 / 7</span></div>
 
     <section class="home">
       <p class="home-species"></p>
       <h1 class="home-name"></h1>
+      <p class="home-party"></p>
       <button class="begin" type="button">Begin journey</button>
     </section>
 
@@ -67,7 +79,7 @@ export function createMenuUI(root: HTMLElement, roster: Species[], canContinue: 
     </aside>
 
     <aside class="panel" data-panel="character" aria-label="Character">
-      <h2 class="panel-title">Character</h2>
+      <h2 class="panel-title">Hero</h2>
       <ol class="species-list">${roster
         .map(
           (s, i) => `<li><button type="button" data-i="${i}" style="--theme:${s.theme}">
@@ -82,6 +94,21 @@ export function createMenuUI(root: HTMLElement, roster: Species[], canContinue: 
         <span class="sp-skins-label">Skin <strong></strong></span>
         <div class="swatches" role="radiogroup" aria-label="Skin"></div>
       </div>
+    </aside>
+
+    <aside class="panel" data-panel="party" aria-label="Party">
+      <h2 class="panel-title">Party</h2>
+      <p class="party-count"></p>
+      <ol class="party-list">${companions
+        .map(
+          (c) => `<li style="--theme:${c.theme}">
+            <div class="pc-head"><span class="sp-name">${esc(c.name)}</span>
+              <button class="pc-toggle" type="button" data-id="${c.id}" aria-pressed="false"></button></div>
+            <p class="pc-lore">${esc(c.lore)}</p>
+            <p class="pc-ability"><strong>${esc(c.ability.name)}</strong> ${esc(c.ability.description)}</p>
+          </li>`,
+        )
+        .join('')}</ol>
     </aside>
 
     <aside class="panel" data-panel="chapters" aria-label="Chapters">
@@ -116,6 +143,7 @@ export function createMenuUI(root: HTMLElement, roster: Species[], canContinue: 
   const q = <T extends Element>(s: string) => el.querySelector(s) as T;
   const homeName = q<HTMLElement>('.home-name');
   const homeSpecies = q<HTMLElement>('.home-species');
+  const homeParty = q<HTMLElement>('.home-party');
   const lore = q<HTMLElement>('.sp-lore');
   const stats = q<HTMLElement>('.sp-stats');
   const abilityName = q<HTMLElement>('.sp-ability-box h3');
@@ -124,7 +152,10 @@ export function createMenuUI(root: HTMLElement, roster: Species[], canContinue: 
   const swatches = q<HTMLElement>('.swatches');
   const speciesButtons = [...el.querySelectorAll<HTMLButtonElement>('.species-list button')];
   const tabButtons = [...el.querySelectorAll<HTMLButtonElement>('[data-tab]')];
-  const order: Tab[] = ['home', 'chapters', 'character', 'store', 'options'];
+  const order: Tab[] = ['home', 'chapters', 'character', 'party', 'store', 'options'];
+  const partyCount = q<HTMLElement>('.party-count');
+  const partyButtons = [...el.querySelectorAll<HTMLButtonElement>('.pc-toggle')];
+  partyButtons.forEach((b) => b.addEventListener('click', () => h.toggleCompanion(b.dataset.id!)));
   let tab: Tab = 'home';
 
   tabButtons.forEach((b) => b.addEventListener('click', () => h.tab(b.dataset.tab as Tab)));
@@ -184,8 +215,21 @@ export function createMenuUI(root: HTMLElement, roster: Species[], canContinue: 
     speciesButtons.forEach((b, i) => b.setAttribute('aria-current', String(i === speciesIndex)));
   }
 
+  function renderParty(party: string[]) {
+    partyCount.textContent = `${party.length} of ${maxParty} companions chosen. They follow your hero into battle.`;
+    partyButtons.forEach((b) => {
+      const on = party.includes(b.dataset.id!);
+      b.setAttribute('aria-pressed', String(on));
+      b.textContent = on ? 'In party' : 'Add to party';
+      b.closest('li')!.classList.toggle('is-in', on);
+    });
+    const names = party.map((id) => companions.find((c) => c.id === id)?.name).filter(Boolean);
+    homeParty.textContent = names.length ? `With ${names.join(' and ')}` : 'Travelling alone';
+  }
+
   return {
     render,
+    renderParty,
     setTab,
     dispose() {
       window.removeEventListener('keydown', onKey);

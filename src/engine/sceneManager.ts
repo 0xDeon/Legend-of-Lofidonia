@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export interface GameView {
   scene: THREE.Scene;
@@ -7,11 +7,6 @@ export interface GameView {
   update(dt: number, t: number): void;
   resize?(width: number, height: number): void;
   dispose(): void;
-}
-
-export function noOutline(m: THREE.Material): THREE.Material {
-  m.userData.outlineParameters = { visible: false };
-  return m;
 }
 
 export function createApp(container: HTMLElement): { setView(v: GameView): void } {
@@ -26,8 +21,11 @@ export function createApp(container: HTMLElement): { setView(v: GameView): void 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
   container.appendChild(renderer.domElement);
-  const effect = new OutlineEffect(renderer, { defaultThickness: 0.005, defaultColor: [0.04, 0.05, 0.14] });
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
   let view: GameView | null = null;
   const clock = new THREE.Clock();
@@ -48,13 +46,14 @@ export function createApp(container: HTMLElement): { setView(v: GameView): void 
     const dt = Math.min(clock.getDelta(), 0.1);
     if (!view) return;
     view.update(dt, clock.elapsedTime);
-    effect.render(view.scene, view.camera);
+    renderer.render(view.scene, view.camera);
   });
 
   return {
     setView(v) {
       view?.dispose();
       view = v;
+      if (!v.scene.environment) v.scene.environment = envMap;
       resize();
     },
   };

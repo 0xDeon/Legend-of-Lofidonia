@@ -18,8 +18,14 @@ export function loadSelection(storage?: Storage): Selection | null {
     if (!raw) return null;
     const v = JSON.parse(raw);
     if (typeof v?.speciesId !== 'string' || typeof v?.skinId !== 'string') return null;
-    return { speciesId: v.speciesId, skinId: v.skinId };
+    const companions = Array.isArray(v.companions) ? v.companions.filter((c: unknown) => typeof c === 'string') : [];
+    return { speciesId: v.speciesId, skinId: v.skinId, companions };
   } catch {
     return null;
   }
+}
+
+export function toggleCompanion(party: string[], id: string, max: number): string[] {
+  if (party.includes(id)) return party.filter((c) => c !== id);
+  return [...party, id].slice(-max);
 }
