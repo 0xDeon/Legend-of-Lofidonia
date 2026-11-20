@@ -2,3 +2,5 @@ node_modules
 dist
 .superpowers
 assets/work/
+
+assets/quaternius/*.txt

@@ -3,14 +3,40 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Skin, Species } from '../data/types';
 
-export type ClipKind = 'idle' | 'walk' | 'run' | 'attack';
+export type ClipKind =
+  | 'idle' | 'walk' | 'run' | 'attack' | 'swim' | 'swimIdle' | 'crouch' | 'crawl' | 'roll' | 'jump' | 'punch';
 
-const CLIP_WORDS: Record<ClipKind, string[]> = {
-  idle: ['idle'],
-  walk: ['walk'],
-  run: ['run'],
-  attack: ['attack', 'punch', 'slash', 'swipe', 'strike'],
+/** Exact clip names from the Universal Animation Library, tried first. */
+const PREFERRED: Record<ClipKind, string[]> = {
+  idle: ['Idle_Loop'],
+  walk: ['Walk_Loop'],
+  run: ['Sprint_Loop', 'Jog_Fwd_Loop'],
+  attack: ['Punch_Cross', 'Sword_Attack'],
+  swim: ['Swim_Fwd_Loop'],
+  swimIdle: ['Swim_Idle_Loop'],
+  crouch: ['Crouch_Idle_Loop'],
+  crawl: ['Crouch_Fwd_Loop'],
+  roll: ['Roll'],
+  jump: ['Jump_Loop'],
+  punch: ['Punch_Jab'],
 };
+
+/** Loose fallbacks for other models (robot, fox, generated creatures). */
+const CLIP_WORDS: Record<ClipKind, string[]> = {
+  idle: ['idle', 'survey'],
+  walk: ['walk'],
+  run: ['run', 'sprint', 'jog'],
+  attack: ['attack', 'punch', 'slash', 'swipe', 'strike'],
+  swim: ['swim'],
+  swimIdle: ['swim'],
+  crouch: ['crouch', 'duck'],
+  crawl: ['crawl', 'crouch'],
+  roll: ['roll'],
+  jump: ['jump'],
+  punch: ['punch', 'attack'],
+};
+
+export const ANIM_LIBRARY_URL = '/models/anim/ual.glb';
 
 export const PLACEHOLDER_URL = '/models/placeholder.glb';
 
@@ -19,6 +45,7 @@ export function modelUrl(species: Species): string {
 }
 
 export function findClip(names: string[], kind: ClipKind): string | null {
+  for (const p of PREFERRED[kind]) if (names.includes(p)) return p;
   const words = CLIP_WORDS[kind];
   return names.find((n) => words.some((w) => n.toLowerCase().includes(w))) ?? null;
 }
@@ -102,7 +129,9 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   root.add(model);
 
   const mixer = new THREE.AnimationMixer(model);
-  const names = gltf.animations.map((a) => a.name);
+  // Heroes built on the Universal Base Character ship without clips and share the animation library.
+  const clips = gltf.animations.length ? gltf.animations : (await load(ANIM_LIBRARY_URL)).animations;
+  const names = clips.map((a) => a.name);
   let active: THREE.AnimationAction | null = null;
   let emoteAction: THREE.AnimationAction | null = null;
 
@@ -112,7 +141,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       emoteAction = null;
     }
     const name = findClip(names, kind) ?? (kind === 'idle' ? names[0] ?? null : null);
-    const clip = name ? gltf.animations.find((a) => a.name === name) : undefined;
+    const clip = name ? clips.find((a) => a.name === name) : undefined;
     if (!clip) return;
     const next = mixer.clipAction(clip);
     next.timeScale = rate;
@@ -125,7 +154,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
 
   function emote(name: string): boolean {
     const clipName = emoteClip(names, name);
-    const clip = clipName ? gltf.animations.find((a) => a.name === clipName) : undefined;
+    const clip = clipName ? clips.find((a) => a.name === clipName) : undefined;
     if (!clip) return false;
     const action = mixer.clipAction(clip);
     action.setLoop(THREE.LoopOnce, 1);
