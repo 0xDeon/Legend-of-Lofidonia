@@ -14,9 +14,13 @@ import { createThirdPersonCamera } from './thirdPersonCamera';
 const BOUND = WORLD_HALF - 6;
 const PLAYER_RADIUS = 0.5;
 
-function animFor(c: Character, speed: number) {
-  if (speed > (WALK_SPEED + RUN_SPEED) / 2) c.play('run');
-  else if (speed > 0.6) c.play('walk');
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+/** Pick a clip and scale its playback to ground speed so feet don't slide. */
+function animFor(c: Character, speed: number, grounded = true) {
+  if (!grounded) c.play('idle', 0.4);
+  else if (speed > (WALK_SPEED + RUN_SPEED) / 2) c.play('run', clamp(speed / RUN_SPEED, 0.7, 1.4));
+  else if (speed > 0.4) c.play('walk', clamp(speed / WALK_SPEED, 0.5, 1.5));
   else c.play('idle');
 }
 
@@ -29,7 +33,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   const cam = createThirdPersonCamera(camera, canvas, heightAt);
   const input = createInput();
 
-  let player: PlayerState = { x: 0, y: HUB_HEIGHT, z: 6, vy: 0, yaw: Math.PI, speed: 0, grounded: true };
+  let player: PlayerState = { x: 0, y: HUB_HEIGHT, z: 6, vx: 0, vy: 0, vz: 0, yaw: Math.PI, speed: 0, grounded: true, airTime: 0, jumpBuffer: 0 };
   let hero: Character | null = null;
   let alive = true;
 
@@ -62,7 +66,8 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       party.length ? ` with ${party.map((p) => p.name).join(' and ')}` : ''
     }</span></div>
     <button class="hud-menu" type="button">Menu</button>
-    <p class="hud-hint">Click to look around. WASD to move, Shift to sprint, Space to jump, scroll to zoom. Esc frees the mouse.</p>
+    <p class="hud-hint">Click the world to steer the camera with your mouse. WASD to move, Shift to sprint, Space to jump, scroll to zoom. Esc frees the mouse.</p>
+    <div class="hud-cursor" aria-hidden="true"></div>
   `;
   document.getElementById('ui')!.appendChild(hud);
   const regionEl = hud.querySelector('.hud-region-name') as HTMLElement;
@@ -80,14 +85,26 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       player = stepPlayer(player, input.state, cam.yaw, dt, heightAt, BOUND);
       const pushed = world.colliders.resolve(player.x, player.z, PLAYER_RADIUS);
       if (pushed.x !== player.x || pushed.z !== player.z) {
-        player = { ...player, x: pushed.x, z: pushed.z, y: player.grounded ? heightAt(pushed.x, pushed.z) : player.y };
+        // slide along obstacles: drop the velocity component pointing into them
+        const nx = pushed.x - player.x;
+        const nz = pushed.z - player.z;
+        const n = Math.hypot(nx, nz) || 1;
+        const into = Math.min(0, (player.vx * nx + player.vz * nz) / n);
+        player = {
+          ...player,
+          x: pushed.x,
+          z: pushed.z,
+          vx: player.vx - (into * nx) / n,
+          vz: player.vz - (into * nz) / n,
+          y: player.grounded ? heightAt(pushed.x, pushed.z) : player.y,
+        };
       }
       focus.set(player.x, player.y, player.z);
 
       if (hero) {
         hero.root.position.copy(focus);
         hero.root.rotation.y = player.yaw;
-        animFor(hero, player.speed);
+        animFor(hero, player.speed, player.grounded || player.airTime < 0.15);
         hero.update(dt);
       }
 
@@ -103,7 +120,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         f.char.update(dt);
       });
 
-      cam.update(focus, dt);
+      cam.update(focus, dt, player.speed / RUN_SPEED);
       world.update(t, focus);
 
       const name = regionName(player.x, player.z);

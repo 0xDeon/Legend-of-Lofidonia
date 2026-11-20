@@ -8,12 +8,14 @@ NEGATIVE = (
     "action pose, scenery, background objects, weapon, extra limbs, deformed, low quality"
 )
 
+NEGATIVE_HERO = NEGATIVE.replace("weapon, ", "")
+
 HEROES = {
-    "frost": "heroic yeti, thick white shaggy fur, pale blue skin on face hands and feet, heavy-lidded tired eyes, wide flat lips, blue knitted scarf, leather chest strap",
-    "ember": "heroic yeti, charcoal black shaggy fur with glowing orange lava cracks, curled ram horns, burning orange eyes, iron shoulder pauldron, smoldering embers",
-    "grove": "heroic yeti, mossy green-tinged shaggy fur with vines and small leaves, carved wooden tribal mask pushed up on forehead, wooden bracers, earthy brown skin on hands and feet",
-    "storm": "heroic yeti, silver grey shaggy fur, long braided mane, glowing blue lightning tattoos on arms, aviator goggles on forehead, leather harness",
-    "shard": "heroic yeti, lavender shaggy fur, glowing violet crystal growths on shoulders, a glowing crystal shard embedded in the chest, mystic robes sash",
+    "frost": "heroic yeti warrior, thick white shaggy fur, pale blue face hands and feet, heavy-lidded eyes, blue knitted scarf, leather chest harness with silver buckles, a single ice crystal shoulder pauldron, fur-lined leather bracers, holding a frost-covered war hammer",
+    "ember": "heroic yeti berserker, charcoal black fur with glowing orange lava cracks, curled ram horns, blackened iron chest plate, spiked iron pauldrons, chain belt, holding a huge molten double-bladed battle axe",
+    "grove": "heroic yeti druid, mossy green fur with vines and leaves, carved wooden tribal mask, bark armor plates on chest and shoulders, cape of leaves, holding a gnarled wooden staff topped with a glowing green crystal",
+    "storm": "agile heroic yeti rogue, silver grey fur, long braided mane, aviator goggles on forehead, studded light leather armor, glowing blue lightning tattoos on arms, twin curved daggers crackling with lightning",
+    "shard": "mystic yeti mage, lavender fur, violet crystal growths on shoulders, glowing crystal shard embedded in chest, flowing purple robes with gold trim, hooded mantle, holding a tall crystal-tipped staff",
 }
 
 COMPANIONS = {

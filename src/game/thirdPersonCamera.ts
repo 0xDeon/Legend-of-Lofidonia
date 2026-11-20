@@ -1,62 +1,111 @@
 import * as THREE from 'three';
 
-/** Orbit camera behind a target. Mouse look via pointer lock (click) or drag; wheel zooms. */
+const SENS_LOCKED = 0.0024;
+const SENS_DRAG = 0.005;
+const PITCH_MIN = -0.35;
+const PITCH_MAX = 1.2;
+const BASE_FOV = 55;
+
+/**
+ * Third-person orbit camera.
+ * Click the world to capture the mouse (pointer lock); move the mouse to look. Without lock,
+ * dragging with any button also rotates. Wheel zooms. The camera never dips under terrain.
+ */
 export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas: HTMLElement, groundAt: (x: number, z: number) => number) {
   let yaw = 0;
-  let pitch = 0.32;
-  let dist = 7.5;
+  let pitch = 0.3;
+  let dist = 7;
+  let targetDist = 7;
   let dragging = false;
+  let first = true;
   const pos = new THREE.Vector3();
   const look = new THREE.Vector3();
-  let first = true;
+  const smoothLook = new THREE.Vector3();
 
-  const rotate = (dx: number, dy: number) => {
-    yaw -= dx * 0.0032;
-    pitch = Math.min(1.25, Math.max(-0.15, pitch + dy * 0.0028));
+  const locked = () => document.pointerLockElement === canvas;
+  const rotate = (dx: number, dy: number, sens: number) => {
+    yaw -= dx * sens;
+    pitch = Math.min(PITCH_MAX, Math.max(PITCH_MIN, pitch + dy * sens));
   };
   const onMove = (e: MouseEvent) => {
-    if (document.pointerLockElement === canvas) rotate(e.movementX, e.movementY);
-    else if (dragging) rotate(e.movementX, e.movementY);
+    if (locked()) rotate(e.movementX, e.movementY, SENS_LOCKED);
+    else if (dragging) rotate(e.movementX, e.movementY, SENS_DRAG);
   };
   const onDown = (e: MouseEvent) => {
     dragging = true;
-    if (e.button === 0 && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {});
+    if (!locked()) {
+      const req = canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+      req?.catch?.(() => {});
+    }
+    e.preventDefault();
   };
   const onUp = () => (dragging = false);
   const onWheel = (e: WheelEvent) => {
-    dist = Math.min(16, Math.max(3.5, dist + Math.sign(e.deltaY) * 0.8));
+    targetDist = Math.min(14, Math.max(3, targetDist + Math.sign(e.deltaY) * 0.9));
     e.preventDefault();
   };
+  const onContext = (e: Event) => e.preventDefault();
+  const onLockChange = () => document.body.classList.toggle('is-mouse-locked', locked());
+
   canvas.addEventListener('mousedown', onDown);
+  canvas.addEventListener('contextmenu', onContext);
   window.addEventListener('mouseup', onUp);
   window.addEventListener('mousemove', onMove);
   canvas.addEventListener('wheel', onWheel, { passive: false });
+  document.addEventListener('pointerlockchange', onLockChange);
+
+  /** Shorten the boom if terrain sits between the target and the desired camera spot. */
+  function clearDistance(from: THREE.Vector3, dirX: number, dirY: number, dirZ: number, max: number) {
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      const d = (max * i) / steps;
+      const px = from.x + dirX * d;
+      const py = from.y + dirY * d;
+      const pz = from.z + dirZ * d;
+      if (py < groundAt(px, pz) + 0.35) return Math.max(1.2, (max * (i - 1)) / steps);
+    }
+    return max;
+  }
 
   return {
     get yaw() {
       return yaw;
     },
-    update(target: THREE.Vector3, dt: number) {
-      look.set(target.x, target.y + 1.6, target.z);
-      const want = new THREE.Vector3(
-        look.x + Math.sin(yaw) * Math.cos(pitch) * dist,
-        look.y + Math.sin(pitch) * dist,
-        look.z + Math.cos(yaw) * Math.cos(pitch) * dist,
-      );
-      want.y = Math.max(want.y, groundAt(want.x, want.z) + 0.6);
+    update(target: THREE.Vector3, dt: number, sprint01 = 0) {
+      look.set(target.x, target.y + 1.55, target.z);
+      if (first) smoothLook.copy(look);
+      smoothLook.lerp(look, Math.min(1, dt * 14));
+
+      dist += (targetDist - dist) * Math.min(1, dt * 8);
+      const dx = Math.sin(yaw) * Math.cos(pitch);
+      const dy = Math.sin(pitch);
+      const dz = Math.cos(yaw) * Math.cos(pitch);
+      const d = clearDistance(smoothLook, dx, dy, dz, dist);
+      const want = new THREE.Vector3(smoothLook.x + dx * d, smoothLook.y + dy * d, smoothLook.z + dz * d);
+      want.y = Math.max(want.y, groundAt(want.x, want.z) + 0.4);
+
       if (first) {
         pos.copy(want);
         first = false;
-      } else pos.lerp(want, Math.min(1, dt * 10));
+      } else pos.lerp(want, Math.min(1, dt * 18));
       camera.position.copy(pos);
-      camera.lookAt(look);
+      camera.lookAt(smoothLook);
+
+      const fov = BASE_FOV + Math.max(0, sprint01 - 0.6) * 18;
+      if (Math.abs(camera.fov - fov) > 0.05) {
+        camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
+        camera.updateProjectionMatrix();
+      }
     },
     dispose() {
-      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      if (locked()) document.exitPointerLock();
+      document.body.classList.remove('is-mouse-locked');
       canvas.removeEventListener('mousedown', onDown);
+      canvas.removeEventListener('contextmenu', onContext);
       window.removeEventListener('mouseup', onUp);
       window.removeEventListener('mousemove', onMove);
       canvas.removeEventListener('wheel', onWheel);
+      document.removeEventListener('pointerlockchange', onLockChange);
     },
   };
 }
