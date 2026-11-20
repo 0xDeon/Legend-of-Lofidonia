@@ -215,15 +215,48 @@ def texture(body, ref_path, fur_hex, face_top):
     bake_img.pack()
 
 
-def rig(body, height):
+def fit_joints(body, height):
+    """Place biped joints from the mesh itself: hands = outermost points above the hips,
+    feet = lowest points per side, head = top. Falls back to template proportions per joint."""
     joints = mc.biped(mc.SPECS["lofi"])
     zs = [p[2] + r * 0.8 for p, r in joints.values()]
     scale = height / max(zs)
-    bb = [Vector(c) for c in body.bound_box]
-    half_w = (max(v.x for v in bb) - min(v.x for v in bb)) / 2
+    vs = [v.co.copy() for v in body.data.vertices]
+    half_w = max(abs(v.x) for v in vs)
     spec_half_w = max(abs(p[0]) + r for p, r in joints.values())
     sx = half_w / spec_half_w * 0.92
-    fitted = {k: ((p[0] * sx, p[1] * scale, p[2] * scale), r) for k, (p, r) in joints.items()}
+    J = {k: Vector((p[0] * sx, p[1] * scale, p[2] * scale)) for k, (p, r) in joints.items()}
+
+    hip_z = J["hips"].z
+    chest_z = J["chest"].z
+    top = max(v.z for v in vs)
+    J["head_top"].z = top - height * 0.02
+    J["head"].z = min(J["head"].z, top - height * 0.09)
+    J["neck"].z = min(J["neck"].z, J["head"].z - height * 0.06)
+    J["chest"].z = min(chest_z, J["neck"].z - height * 0.05)
+    for side, sgn in (("L", 1), ("R", -1)):
+        upper = [v for v in vs if v.x * sgn > 0 and v.z > hip_z * 0.9]
+        if upper:
+            hand = max(upper, key=lambda v: abs(v.x))
+            sh = Vector((sgn * min(abs(hand.x) * 0.45, half_w * 0.45), 0, J["chest"].z - height * 0.01))
+            J[f"shoulder_{side}"] = sh
+            J[f"hand_{side}"] = Vector((hand.x * 0.92, hand.y * 0.5, hand.z))
+            J[f"hand_end_{side}"] = Vector((hand.x, hand.y * 0.5, hand.z + (hand.z - sh.z) * 0.12))
+            mid = (sh + J[f"hand_{side}"]) / 2
+            J[f"elbow_{side}"] = Vector((mid.x + sgn * height * 0.02, mid.y + height * 0.015, mid.z))
+        low = [v for v in vs if v.x * sgn > height * 0.01 and v.z < height * 0.07]
+        if low:
+            fx = sum(v.x for v in low) / len(low)
+            fy = sum(v.y for v in low) / len(low)
+            J[f"ankle_{side}"] = Vector((fx, fy + height * 0.02, height * 0.06))
+            J[f"toe_{side}"] = Vector((fx, min(v.y for v in low) * 0.8, height * 0.03))
+            J[f"hip_{side}"] = Vector((fx * 0.8, 0, hip_z - height * 0.02))
+            J[f"knee_{side}"] = Vector((fx * 0.9, -height * 0.01, (hip_z + height * 0.06) / 2))
+    return {k: (tuple(v), 0) for k, v in J.items()}
+
+
+def rig(body, height):
+    fitted = fit_joints(body, height)
 
     arm_data = bpy.data.armatures.new("rig")
     rig_obj = bpy.data.objects.new("rig", arm_data)

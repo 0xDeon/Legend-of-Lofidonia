@@ -2,78 +2,58 @@ import type { Species } from './types';
 
 export const MAX_COMPANIONS = 2;
 
-// Heroes share the Lofi yeti model (tinted) until each yeti's own model lands in public/models/<id>.glb.
-export const HEROES: Species[] = [
-  {
-    id: 'frost',
-    name: 'Frost',
-    lore: 'Last heir of the yeti line. The mystic shards hum when it is near.',
-    theme: '#7aa2e3',
-    height: 1.9,
-    stats: { hp: 8, atk: 7, def: 7, spd: 7 },
-    ability: { name: 'Resonance Pulse', description: 'A wave of shard energy that knocks back every foe nearby.' },
-    skins: [
-      { id: 'classic', name: 'Classic', tint: '#ffffff', swatch: ['#f4f6ff', '#7aa2e3'] },
-      { id: 'midnight', name: 'Midnight', tint: '#aab4ff', swatch: ['#8f9be8', '#3d4aa8'] },
-    ],
-  },
-  {
-    id: 'ember',
-    name: 'Ember',
-    lore: 'Born under the volcano. Its fur still smolders from the night the palace burned.',
-    theme: '#ff6b3d',
-    height: 2.05,
-    model: 'lofi',
-    stats: { hp: 7, atk: 10, def: 6, spd: 5 },
-    ability: { name: 'Magma Slam', description: 'Smashes the ground, leaving a pool of burning lava.' },
-    skins: [
-      { id: 'molten', name: 'Molten', tint: '#5a4646', swatch: ['#3a3030', '#ff6b3d'] },
-      { id: 'ashen', name: 'Ashen', tint: '#8a8a92', swatch: ['#6d6d75', '#ffb04a'] },
-    ],
-  },
-  {
-    id: 'grove',
-    name: 'Grove',
-    lore: 'Keeper of the old forest paths. The trees bend aside when it walks.',
-    theme: '#5fbf6a',
+type HeroSpec = [n: number, name: string, lore: string, stats: [number, number, number, number], ability: string, desc: string];
+
+const FAMILY: Record<string, { theme: string; swatch: [string, string] }> = {
+  frost: { theme: '#7aa2e3', swatch: ['#f4f6ff', '#7aa2e3'] },
+  ember: { theme: '#ff6b3d', swatch: ['#2e2a2a', '#ff6b3d'] },
+  grove: { theme: '#5fbf6a', swatch: ['#6f8f4a', '#9fd29a'] },
+  storm: { theme: '#5ad2ff', swatch: ['#8a90a0', '#5ad2ff'] },
+  shard: { theme: '#b48cff', swatch: ['#c9b2f5', '#8b5cf6'] },
+};
+
+const SPECS: Record<string, HeroSpec[]> = {
+  frost: [
+    [1, 'Frost Herald', 'Sworn guard of the fallen princess. Its roar still carries the royal sigil.', [8, 7, 7, 6], 'Glacier Roar', 'A booming roar that freezes nearby foes in place.'],
+    [2, 'Frost Elder', 'Keeper of the old yeti songs. Remembers every winter since the first shard fell.', [9, 5, 8, 4], 'Hymn of Ice', 'Heals the party and coats them in protective frost.'],
+    [3, 'Frost Ranger', 'Tracker of the high passes. Never lost a trail, never lost a friend.', [7, 7, 6, 9], 'Snowblind Volley', 'Hurls a flurry of ice shards that blind and slow.'],
+  ],
+  ember: [
+    [1, 'Ember Brawler', 'Fights with fists first and an axe second. Usually both.', [8, 9, 6, 6], 'Magma Slam', 'Smashes the ground, leaving a pool of burning lava.'],
+    [2, 'Ember Reaver', 'Its chest burns hotter every time it is wronged. It has been wronged a lot.', [7, 10, 5, 6], 'Pyre Strike', 'A flaming overhead blow that ignites everything around it.'],
+    [3, 'Ember Ashwalker', 'Walked out of the burning palace alive. Saw a shape in the smoke.', [8, 7, 7, 6], 'Cinder Ward', 'Wraps the party in embers that burn attackers.'],
+  ],
+  grove: [
+    [1, 'Grove Wanderer', 'Drifts between meadows collecting stories. One of them is about the killer.', [7, 6, 7, 8], 'Pollen Drift', 'A cloud of spores that puts enemies to sleep.'],
+    [2, 'Grove Shaman', 'Speaks for the old trees. The trees are very angry.', [8, 8, 7, 5], 'Thornwall', 'Raises a wall of roots that blocks attacks and traps enemies.'],
+    [3, 'Grove Warden', 'Wears a bead for every promise kept. The necklace is long.', [10, 6, 9, 4], 'Ironbark', 'Hardens into living wood, shrugging off damage.'],
+  ],
+  storm: [
+    [1, 'Storm Phantom', 'Seen only in lightning flashes. Some say it is not one yeti but many.', [6, 8, 5, 10], 'Thunder Dash', 'Blinks forward in a bolt of lightning, shocking everything it passes.'],
+    [2, 'Storm Caller', 'Carries a lantern full of captured lightning. Do not ask how.', [7, 9, 5, 8], 'Chain Lightning', 'A bolt that leaps from enemy to enemy.'],
+    [3, 'Storm Tinkerer', 'Builds gadgets from storm-struck scrap. Half of them work.', [7, 7, 7, 8], 'Static Trap', 'Drops a charged coil that stuns anything that steps on it.'],
+  ],
+  shard: [
+    [1, 'Shard Seer', 'The shard in its heart glows brighter near the truth.', [6, 9, 5, 7], 'Crystal Storm', 'Fires a spray of crystal shards that seek out nearby enemies.'],
+    [2, 'Shard Monarch', 'Claims the empty throne by right of crystal. Not everyone agrees.', [8, 8, 7, 5], 'Prism Crown', 'A crown of light that empowers the whole party.'],
+    [3, 'Shard Oracle', 'Has foreseen how the war ends. Refuses to say.', [7, 8, 6, 7], 'Fate Mirror', 'Reflects the next attack back at its owner.'],
+  ],
+};
+
+// Each hero has its own AI-generated model at public/models/<id>.glb (concepts in assets/concepts).
+export const HEROES: Species[] = Object.entries(SPECS).flatMap(([family, list]) =>
+  list.map(([n, name, lore, [hp, atk, def, spd], ability, description]) => ({
+    id: `${family}-${n}`,
+    family,
+    name,
+    lore,
+    theme: FAMILY[family].theme,
     height: 1.95,
-    model: 'lofi',
-    stats: { hp: 10, atk: 6, def: 9, spd: 4 },
-    ability: { name: 'Thornwall', description: 'Raises a wall of roots that blocks attacks and traps enemies.' },
-    skins: [
-      { id: 'moss', name: 'Moss', tint: '#a8d8a0', swatch: ['#9fd29a', '#4f8f4a'] },
-      { id: 'autumn', name: 'Autumn', tint: '#e0c090', swatch: ['#d8b483', '#b5602e'] },
-    ],
-  },
-  {
-    id: 'storm',
-    name: 'Storm',
-    lore: 'Fastest runner of the high peaks. Thunder follows a heartbeat behind.',
-    theme: '#5ad2ff',
-    height: 1.85,
-    model: 'lofi',
-    stats: { hp: 6, atk: 7, def: 5, spd: 10 },
-    ability: { name: 'Thunder Dash', description: 'Blinks forward in a bolt of lightning, shocking everything it passes.' },
-    skins: [
-      { id: 'silver', name: 'Silver', tint: '#c4cad6', swatch: ['#c0c6d2', '#5ad2ff'] },
-      { id: 'tempest', name: 'Tempest', tint: '#8e9ab8', swatch: ['#7f8aa6', '#c8f0ff'] },
-    ],
-  },
-  {
-    id: 'shard',
-    name: 'Shard',
-    lore: 'A shard of the mystic source grew into its chest. It feels every other shard calling.',
-    theme: '#b48cff',
-    height: 1.9,
-    model: 'lofi',
-    stats: { hp: 7, atk: 8, def: 6, spd: 7 },
-    ability: { name: 'Crystal Storm', description: 'Fires a spray of crystal shards that seek out nearby enemies.' },
-    skins: [
-      { id: 'amethyst', name: 'Amethyst', tint: '#d4bcff', swatch: ['#c9b2f5', '#8b5cf6'] },
-      { id: 'prism', name: 'Prism', tint: '#bfe6ff', swatch: ['#bde3fa', '#ff9fd6'] },
-    ],
-  },
-];
+    stats: { hp, atk, def, spd },
+    ability: { name: ability, description },
+    skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: FAMILY[family].swatch }],
+  })),
+);
 
 export const COMPANIONS: Species[] = [
   {

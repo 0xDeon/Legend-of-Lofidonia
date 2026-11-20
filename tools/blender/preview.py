@@ -5,10 +5,22 @@ import sys
 import bpy
 from mathutils import Vector
 
-inp, prefix = sys.argv[sys.argv.index("--") + 1:][:2]
+argv = sys.argv[sys.argv.index("--") + 1:]
+inp, prefix = argv[:2]
+pose = argv[2:4]  # optional: ACTION FRAME
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=inp)
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+if pose:
+    arm = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
+    act = next(a for a in bpy.data.actions if pose[0].lower() in a.name.lower())
+    arm.animation_data_create()
+    for t in list(arm.animation_data.nla_tracks):
+        t.mute = True
+    arm.animation_data.action = act
+    if hasattr(arm.animation_data, "action_slot") and act.slots:
+        arm.animation_data.action_slot = act.slots[0]
+    bpy.context.scene.frame_set(int(pose[1]))
 pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
 top = max(p.z for p in pts)
 mid = Vector((0, 0, top / 2))

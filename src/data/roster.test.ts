@@ -3,8 +3,21 @@ import { COMPANIONS, HEROES, MAX_COMPANIONS } from './roster';
 const HEX = /^#[0-9a-f]{6}$/i;
 const ALL = [...HEROES, ...COMPANIONS];
 
-test('five yeti heroes, frost first', () => {
-  expect(HEROES.map((h) => h.id)).toEqual(['frost', 'ember', 'grove', 'storm', 'shard']);
+const FAMILIES = ['frost', 'ember', 'grove', 'storm', 'shard'];
+
+test('fifteen yeti heroes: five families of three, in order', () => {
+  expect(HEROES).toHaveLength(15);
+  expect(HEROES.map((h) => h.id)).toEqual(FAMILIES.flatMap((f) => [1, 2, 3].map((n) => `${f}-${n}`)));
+  for (const h of HEROES) expect(h.family).toBe(h.id.split('-')[0]);
+});
+
+test('every hero has its own name and ability', () => {
+  expect(new Set(HEROES.map((h) => h.name)).size).toBe(15);
+  expect(new Set(HEROES.map((h) => h.ability.name)).size).toBe(15);
+});
+
+test('heroes in a family share its theme colour', () => {
+  for (const f of FAMILIES) expect(new Set(HEROES.filter((h) => h.family === f).map((h) => h.theme)).size).toBe(1);
 });
 
 test('companions are the other species', () => {

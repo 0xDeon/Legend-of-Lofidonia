@@ -9,7 +9,7 @@ test('initial with no saved -> 0,0', () => {
 });
 
 test('initial with saved valid -> matching indices', () => {
-  expect(initialState(ROSTER, { speciesId: 'storm', skinId: 'tempest', companions: [] })).toEqual({ speciesIndex: 3, skinIndex: 1 });
+  expect(initialState(ROSTER, { speciesId: 'storm-2', skinId: 'original', companions: [] })).toEqual({ speciesIndex: 10, skinIndex: 0 });
 });
 
 test('initial with saved unknown species -> 0,0', () => {
@@ -17,7 +17,7 @@ test('initial with saved unknown species -> 0,0', () => {
 });
 
 test('initial with saved unknown skin -> species idx, skin 0', () => {
-  expect(initialState(ROSTER, { speciesId: 'ember', skinId: 'nope', companions: [] })).toEqual({ speciesIndex: 1, skinIndex: 0 });
+  expect(initialState(ROSTER, { speciesId: 'ember-1', skinId: 'nope', companions: [] })).toEqual({ speciesIndex: 3, skinIndex: 0 });
 });
 
 test('nextSpecies wraps both directions', () => {
@@ -36,6 +36,6 @@ test('nextSkin wraps within species', () => {
 });
 
 test('toSelection returns ids', () => {
-  expect(toSelection({ speciesIndex: 3, skinIndex: 1 }, ROSTER, ['cogling'])).toEqual({ speciesId: 'storm', skinId: 'tempest', companions: ['cogling'] });
-  expect(current({ speciesIndex: 1, skinIndex: 0 }, ROSTER).species.id).toBe('ember');
+  expect(toSelection({ speciesIndex: 10, skinIndex: 0 }, ROSTER, ['cogling'])).toEqual({ speciesId: 'storm-2', skinId: 'original', companions: ['cogling'] });
+  expect(current({ speciesIndex: 3, skinIndex: 0 }, ROSTER).species.id).toBe('ember-1');
 });

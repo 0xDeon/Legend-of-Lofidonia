@@ -284,6 +284,16 @@ button:disabled { cursor: default; }
 .panel-note { color: var(--text-soft); line-height: 1.5; }
 
 .species-list { list-style: none; display: grid; gap: 0.375rem; }
+.species-list .family-head {
+  margin-top: 0.625rem;
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 0.875rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--theme);
+}
+.species-list .family-head:first-child { margin-top: 0; }
 .species-list button {
   width: 100%;
   display: flex;
