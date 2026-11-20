@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { createCharacter, type Character } from '../characters/character';
-import { ROSTER } from '../data/roster';
+import { HEROES } from '../data/roster';
 import type { Selection } from '../data/types';
-import { noOutline, type GameView } from '../engine/sceneManager';
+import type { GameView } from '../engine/sceneManager';
 import { current, initialState } from '../picker/pickerState';
 
 export function createGameView(sel: Selection): GameView {
-  const { species, skin } = current(initialState(ROSTER, sel), ROSTER);
+  const { species, skin } = current(initialState(HEROES, sel), HEROES);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
   camera.position.set(0, 8, 8);
@@ -20,7 +20,7 @@ export function createGameView(sel: Selection): GameView {
 
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(14, 48),
-    noOutline(new THREE.MeshStandardMaterial({ color: '#7cc576', roughness: 1 })),
+    new THREE.MeshStandardMaterial({ color: '#7cc576', roughness: 1 }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;

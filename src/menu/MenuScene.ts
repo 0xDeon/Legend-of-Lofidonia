@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { createCharacter, type Character } from '../characters/character';
-import { ROSTER } from '../data/roster';
+import { COMPANIONS, HEROES as ROSTER, MAX_COMPANIONS } from '../data/roster';
 import type { Selection } from '../data/types';
 import type { GameView } from '../engine/sceneManager';
-import { loadSelection } from '../game/selection';
+import { loadSelection, toggleCompanion } from '../game/selection';
 import { current, initialState, nextSkin, nextSpecies, toSelection, type PickerState } from '../picker/pickerState';
 import { createMenuUI, type Tab } from './menuUI';
 import { buildStage } from './stage';
@@ -29,9 +29,21 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
   const stage = buildStage(scene);
   const holder = new THREE.Group();
   scene.add(holder);
+  const SLOTS = [new THREE.Vector3(-1.45, 0, -0.55), new THREE.Vector3(1.45, 0, -0.55)];
+  const slotHolders = SLOTS.map((p, i) => {
+    const g = new THREE.Group();
+    g.position.copy(p);
+    g.rotation.y = i === 0 ? 0.35 : -0.35;
+    scene.add(g);
+    return g;
+  });
+  const slotChars: (Character | null)[] = [null, null];
+  const slotIds: (string | null)[] = [null, null];
+  let partyToken = 0;
 
   const saved = loadSelection();
   let state: PickerState = initialState(ROSTER, saved);
+  let party: string[] = (saved?.companions ?? []).filter((id) => COMPANIONS.some((c) => c.id === id)).slice(0, MAX_COMPANIONS);
   let character: Character | null = null;
   let token = 0;
   let popT = 1;
@@ -41,7 +53,7 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
   let panelTarget = 0;
   let size = { w: 1, h: 1 };
 
-  const ui = createMenuUI(document.getElementById('ui')!, ROSTER, saved !== null, {
+  const ui = createMenuUI(document.getElementById('ui')!, ROSTER, COMPANIONS, MAX_COMPANIONS, saved !== null, {
     tab: setTab,
     species: (d) => {
       setTab('character');
@@ -50,7 +62,12 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     pickSpecies: (i) => set({ speciesIndex: i, skinIndex: 0 }),
     skin: (d) => set(nextSkin(state, ROSTER, d)),
     pickSkin: (i) => set({ speciesIndex: state.speciesIndex, skinIndex: i }),
-    begin: () => start(toSelection(state, ROSTER)),
+    begin: () => start(toSelection(state, ROSTER, party)),
+    toggleCompanion: (id) => {
+      party = toggleCompanion(party, id, MAX_COMPANIONS);
+      ui.renderParty(party);
+      syncParty();
+    },
     continueGame: () => saved && start(saved),
   });
 
@@ -84,6 +101,28 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     popT = 0;
   }
   set(state, true);
+  ui.renderParty(party);
+  syncParty();
+
+  async function syncParty() {
+    const my = ++partyToken;
+    await Promise.all(
+      SLOTS.map(async (_, i) => {
+        const id = party[i] ?? null;
+        if (slotIds[i] === id) return;
+        slotIds[i] = id;
+        slotChars[i]?.dispose();
+        slotChars[i] = null;
+        const species = COMPANIONS.find((c) => c.id === id);
+        if (!species) return;
+        const c = await createCharacter(species, species.skins[0]).catch(() => null);
+        if (my !== partyToken || slotIds[i] !== id) return c?.dispose();
+        if (!c) return;
+        slotChars[i] = c;
+        slotHolders[i].add(c.root);
+      }),
+    );
+  }
 
   const canvas = document.querySelector('#app canvas') as HTMLCanvasElement | null;
   let dragging = false;
@@ -129,6 +168,7 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
         panelShift += (panelTarget - panelShift) * k;
         frame();
       }
+      slotChars.forEach((c) => c?.update(dt));
       if (!character) return;
       character.update(dt);
       if (!dragging) dragYaw *= 0.94;
@@ -143,6 +183,8 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
       token++;
       ui.dispose();
       character?.dispose();
+      partyToken++;
+      slotChars.forEach((c) => c?.dispose());
       canvas?.removeEventListener('pointerdown', down);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { noOutline } from '../engine/sceneManager';
+
 
 function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
@@ -13,17 +13,15 @@ function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => 
 }
 
 const additive = (map: THREE.Texture, color: string, opacity = 1) =>
-  noOutline(
-    new THREE.MeshBasicMaterial({
-      map,
-      color,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    }),
-  ) as THREE.MeshBasicMaterial;
+  new THREE.MeshBasicMaterial({
+    map,
+    color,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
 
 function buildFloor(): THREE.Mesh {
   const tex = canvasTex(256, 256, (c) => {
@@ -46,7 +44,7 @@ function buildFloor(): THREE.Mesh {
   tex.repeat.set(14, 14);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(40, 40),
-    noOutline(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.3 })),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.3 }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
@@ -124,7 +122,7 @@ function buildBanner(): THREE.Mesh {
   geo.userData.base = (geo.attributes.position.array as Float32Array).slice();
   const m = new THREE.Mesh(
     geo,
-    noOutline(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, side: THREE.DoubleSide })),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, side: THREE.DoubleSide }),
   );
   return m;
 }

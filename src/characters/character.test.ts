@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { findClip, fitToHeight, formatStat, modelUrl } from './character';
-import { ROSTER } from '../data/roster';
+import { COMPANIONS, HEROES } from '../data/roster';
 
-test('modelUrl points at public/models/<id>.glb', () => {
-  expect(modelUrl(ROSTER[0])).toBe('/models/lofi.glb');
+test('modelUrl uses the model override, else the id', () => {
+  expect(modelUrl({ ...HEROES[1], model: 'lofi' })).toBe('/models/lofi.glb');
+  expect(modelUrl({ ...COMPANIONS[0], model: undefined })).toBe('/models/mossling.glb');
 });
 
 test('findClip matches common clip names case-insensitively', () => {
