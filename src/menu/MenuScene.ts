@@ -63,6 +63,10 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     skin: (d) => set(nextSkin(state, ROSTER, d)),
     pickSkin: (i) => set({ speciesIndex: state.speciesIndex, skinIndex: i }),
     begin: () => start(toSelection(state, ROSTER, party)),
+    emote: () => {
+      const sp = current(state, ROSTER).species;
+      if (sp.emote) character?.emote(sp.emote);
+    },
     toggleCompanion: (id) => {
       party = toggleCompanion(party, id, MAX_COMPANIONS);
       ui.renderParty(party);
@@ -99,6 +103,7 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     character = c;
     holder.add(c.root);
     popT = 0;
+    if (species.emote) setTimeout(() => character === c && c.emote(species.emote!), 350);
   }
   set(state, true);
   ui.renderParty(party);

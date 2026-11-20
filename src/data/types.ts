@@ -8,6 +8,7 @@ export type Species = {
   height: number;
   model?: string;
   family?: string;
+  emote?: string;
   stats: Stats;
   ability: { name: string; description: string };
   skins: Skin[];

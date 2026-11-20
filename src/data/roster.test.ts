@@ -1,4 +1,4 @@
-import { COMPANIONS, HEROES, MAX_COMPANIONS } from './roster';
+import { COMPANIONS, EMOTES, HEROES, MAX_COMPANIONS } from './roster';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const ALL = [...HEROES, ...COMPANIONS];
@@ -14,6 +14,12 @@ test('fifteen yeti heroes: five families of three, in order', () => {
 test('every hero has its own name and ability', () => {
   expect(new Set(HEROES.map((h) => h.name)).size).toBe(15);
   expect(new Set(HEROES.map((h) => h.ability.name)).size).toBe(15);
+});
+
+test('every hero has a signature emote from the emote set', () => {
+  expect(EMOTES).toHaveLength(10);
+  for (const h of HEROES) expect(EMOTES).toContain(h.emote);
+  expect(new Set(HEROES.map((h) => h.emote)).size).toBe(10);
 });
 
 test('heroes in a family share its theme colour', () => {

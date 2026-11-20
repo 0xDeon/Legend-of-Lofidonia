@@ -26,7 +26,12 @@ top = max(p.z for p in pts)
 mid = Vector((0, 0, top / 2))
 
 scn = bpy.context.scene
-scn.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in {e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items} else "BLENDER_EEVEE"
+import os
+scn.render.engine = os.environ.get("PREVIEW_ENGINE") or "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in {e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items} else "BLENDER_EEVEE"
+if os.environ.get("PREVIEW_ENGINE"):
+    scn.render.engine = os.environ["PREVIEW_ENGINE"]
+    scn.display.shading.color_type = "TEXTURE"
+    scn.display.shading.light = "STUDIO"
 scn.render.resolution_x = 640
 scn.render.resolution_y = 800
 world = bpy.data.worlds.new("w")

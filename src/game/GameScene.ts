@@ -32,6 +32,11 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   const canvas = document.querySelector('#app canvas') as HTMLCanvasElement;
   const cam = createThirdPersonCamera(camera, canvas, heightAt);
   const input = createInput();
+  const onEmoteKey = (e: KeyboardEvent) => {
+    if (e.code !== 'KeyB' || !hero || !species.emote) return;
+    if (player.grounded && player.speed < 0.5) hero.emote(species.emote);
+  };
+  window.addEventListener('keydown', onEmoteKey);
 
   let player: PlayerState = { x: 0, y: HUB_HEIGHT, z: 6, vx: 0, vy: 0, vz: 0, yaw: Math.PI, speed: 0, grounded: true, airTime: 0, jumpBuffer: 0 };
   let hero: Character | null = null;
@@ -66,7 +71,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       party.length ? ` with ${party.map((p) => p.name).join(' and ')}` : ''
     }</span></div>
     <button class="hud-menu" type="button">Menu</button>
-    <p class="hud-hint">Click the world to steer the camera with your mouse. WASD to move, Shift to sprint, Space to jump, scroll to zoom. Esc frees the mouse.</p>
+    <p class="hud-hint">Click the world to steer the camera with your mouse. WASD to move, Shift to sprint, Space to jump, B to emote, scroll to zoom. Esc frees the mouse.</p>
     <div class="hud-cursor" aria-hidden="true"></div>
   `;
   document.getElementById('ui')!.appendChild(hud);
@@ -104,7 +109,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       if (hero) {
         hero.root.position.copy(focus);
         hero.root.rotation.y = player.yaw;
-        animFor(hero, player.speed, player.grounded || player.airTime < 0.15);
+        if (!(hero.emoting && player.speed < 0.5)) animFor(hero, player.speed, player.grounded || player.airTime < 0.15);
         hero.update(dt);
       }
 
@@ -139,6 +144,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       followers.forEach((f) => f.char?.dispose());
       cam.dispose();
       input.dispose();
+      window.removeEventListener('keydown', onEmoteKey);
       hud.remove();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;

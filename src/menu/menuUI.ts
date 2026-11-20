@@ -11,6 +11,7 @@ export type MenuHandlers = {
   pickSkin(index: number): void;
   begin(): void;
   continueGame(): void;
+  emote(): void;
   toggleCompanion(id: string): void;
 };
 
@@ -100,6 +101,7 @@ export function createMenuUI(
       <p class="sp-lore"></p>
       <dl class="sp-stats"></dl>
       <div class="sp-ability-box"><h3></h3><p></p></div>
+      <button class="emote-btn" type="button">Emote <span class="emote-name"></span></button>
       <div class="sp-skins">
         <span class="sp-skins-label">Skin <strong></strong></span>
         <div class="swatches" role="radiogroup" aria-label="Skin"></div>
@@ -171,6 +173,7 @@ export function createMenuUI(
   tabButtons.forEach((b) => b.addEventListener('click', () => h.tab(b.dataset.tab as Tab)));
   q<HTMLButtonElement>('[data-act="continue"]').addEventListener('click', () => h.continueGame());
   q<HTMLButtonElement>('.begin').addEventListener('click', () => h.begin());
+  q<HTMLButtonElement>('.emote-btn').addEventListener('click', () => h.emote());
   speciesButtons.forEach((b) => b.addEventListener('click', () => h.pickSpecies(Number(b.dataset.i))));
   swatches.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-i]');
@@ -209,6 +212,7 @@ export function createMenuUI(
     homeName.textContent = species.name;
     homeSpecies.textContent = `${skin.name} skin  /  ${species.ability.name}`;
     lore.textContent = species.lore;
+    q<HTMLElement>('.emote-name').textContent = species.emote ? `/ ${species.emote.replace(/([a-z])([A-Z])/g, '$1 $2')}` : '';
     q<HTMLElement>('.hd-name').textContent = species.name;
     q<HTMLElement>('.hd-family').textContent = species.family ? `${species.family} family` : '';
     abilityName.textContent = species.ability.name;

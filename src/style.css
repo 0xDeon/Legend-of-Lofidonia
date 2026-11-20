@@ -311,6 +311,20 @@ button:disabled { cursor: default; }
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 .menu[data-tab='character'] .hero-detail { opacity: 1; transform: none; pointer-events: auto; }
+.emote-btn {
+  margin-top: 0.875rem;
+  padding: 0.4rem 1.125rem;
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold-ink);
+  background: var(--gold);
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+.emote-btn:hover { filter: brightness(1.08); }
+.emote-name { opacity: 0.75; font-weight: 500; }
 .hd-family {
   font-family: var(--cond);
   font-size: 0.9375rem;
