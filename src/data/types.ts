@@ -7,6 +7,7 @@ export type Species = {
   theme: string;
   height: number;
   model?: string;
+  family?: string;
   stats: Stats;
   ability: { name: string; description: string };
   skins: Skin[];

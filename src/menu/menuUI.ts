@@ -82,7 +82,11 @@ export function createMenuUI(
       <h2 class="panel-title">Hero</h2>
       <ol class="species-list">${roster
         .map(
-          (s, i) => `<li><button type="button" data-i="${i}" style="--theme:${s.theme}">
+          (s, i) => `${
+            s.family && s.family !== roster[i - 1]?.family
+              ? `<li class="family-head" style="--theme:${s.theme}">${esc(s.family)} family</li>`
+              : ''
+          }<li><button type="button" data-i="${i}" style="--theme:${s.theme}">
             <span class="sp-name">${esc(s.name)}</span><span class="sp-ability">${esc(s.ability.name)}</span>
           </button></li>`,
         )
