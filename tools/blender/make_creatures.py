@@ -401,84 +401,90 @@ def arms_out(a):
     return {"upperarm.L": [(Y, R(-a))], "upperarm.R": [(Y, R(a))]}
 
 
+# Emotes keep the arms in front of / close to the body: AI-sculpted yetis wear fur coats fused to
+# their arms, so big sideways or overhead arm swings stretch the coat. Hips, legs, chest and head
+# carry the energy instead.
 def emote_flex(rig):
-    flex = {**arms_out(90), "forearm.L": [(Y, R(-95))], "forearm.R": [(Y, R(95))], "chest": [(X, R(-8))], "head": [(X, R(-10))]}
-    seq(rig, [(1, {}), (8, flex, -0.06), (14, flex, 0.0), (20, flex, -0.06), (26, flex, 0.0), (32, flex, -0.06), (44, flex), (54, {})])
+    flex = {"upperarm.L": [(Y, R(-40)), (X, R(-25))], "upperarm.R": [(Y, R(40)), (X, R(-25))],
+            "forearm.L": [(X, R(-110))], "forearm.R": [(X, R(-110))], "chest": [(X, R(-10))], "head": [(X, R(-12))]}
+    seq(rig, [(1, {}), (8, flex, -0.06), (14, flex, 0.02), (20, flex, -0.06), (26, flex, 0.02), (32, flex, -0.06), (44, flex), (54, {})])
 
 
 def emote_chestbeat(rig):
     def beat(l_hit):
         return {
-            "upperarm.L": [(X, R(-80 if l_hit else -45)), (Z, R(-30))],
-            "upperarm.R": [(X, R(-45 if l_hit else -80)), (Z, R(30))],
-            "forearm.L": [(Z, R(-75))],
-            "forearm.R": [(Z, R(75))],
+            "upperarm.L": [(X, R(-60 if l_hit else -35)), (Z, R(-20))],
+            "upperarm.R": [(X, R(-35 if l_hit else -60)), (Z, R(20))],
+            "forearm.L": [(X, R(-70)), (Z, R(-40))],
+            "forearm.R": [(X, R(-70)), (Z, R(40))],
             "chest": [(X, R(-6))],
         }
-    keys = [(1, {})] + [(5 + i * 5, beat(i % 2 == 0), -0.03 if i % 2 else 0) for i in range(8)]
-    roar = {"chest": [(X, R(-20))], "head": [(X, R(-30))], **arms_out(120)}
+    keys = [(1, {})] + [(5 + i * 5, beat(i % 2 == 0), -0.04 if i % 2 else 0) for i in range(8)]
+    roar = {"chest": [(X, R(-18))], "head": [(X, R(-30))], "upperarm.L": [(X, R(-30))], "upperarm.R": [(X, R(-30))]}
     seq(rig, keys + [(50, roar), (58, roar), (68, {})])
 
 
 def emote_dab(rig):
     dab = {
-        "upperarm.L": [(X, R(-95)), (Z, R(-35))],
-        "forearm.L": [(Z, R(-110))],
-        "upperarm.R": [(Y, R(130))],
-        "head": [(X, R(25)), (Z, R(-25))],
-        "chest": [(Z, R(-12)), (X, R(10))],
+        "upperarm.L": [(X, R(-55)), (Z, R(-15))],
+        "forearm.L": [(Z, R(-60)), (X, R(-30))],
+        "upperarm.R": [(Y, R(45)), (X, R(-25))],
+        "head": [(X, R(15)), (Z, R(-15))],
+        "chest": [(Z, R(-15)), (X, R(10))],
     }
-    seq(rig, [(1, {}), (6, dab, -0.05), (30, dab, -0.05), (40, {})])
+    seq(rig, [(1, {}), (6, dab, -0.06), (30, dab, -0.06), (40, {})])
 
 
 def emote_victory(rig):
-    up = {"upperarm.R": [(Y, R(172))], "upperarm.L": [(Y, R(-25))], "head": [(X, R(-15))]}
-    pump = {"upperarm.R": [(Y, R(150))], "forearm.R": [(Y, R(60))], "upperarm.L": [(Y, R(-25))]}
+    up = {"upperarm.R": [(X, R(-75))], "forearm.R": [(X, R(-70))], "head": [(X, R(-15))], "chest": [(X, R(-8))]}
+    pump = {"upperarm.R": [(X, R(-55))], "forearm.R": [(X, R(-100))]}
     keys = [(1, {})]
     for i in range(3):
-        keys += [(6 + i * 12, up, 0.14), (12 + i * 12, pump, 0.0)]
+        keys += [(6 + i * 12, up, 0.16), (12 + i * 12, pump, 0.0)]
     seq(rig, keys + [(46, up, 0.1), (56, {})])
 
 
 def emote_wave(rig):
-    base = {"upperarm.R": [(Y, R(150))], "head": [(Z, R(10))]}
+    base = {"upperarm.R": [(X, R(-70)), (Y, R(30))], "head": [(Z, R(10))]}
     keys = [(1, {})]
     for i in range(6):
-        keys.append((6 + i * 6, {**base, "forearm.R": [(Y, R(30 if i % 2 else -25))]}))
+        keys.append((6 + i * 6, {**base, "forearm.R": [(X, R(-60)), (Z, R(30 if i % 2 else -25))]}))
     seq(rig, keys + [(48, {})])
 
 
 def emote_spin(rig):
-    out = arms_out(85)
-    keys = [(1, {}), (5, out, -0.06)]
+    hug = {"upperarm.L": [(X, R(-30))], "upperarm.R": [(X, R(-30))], "forearm.L": [(X, R(-60))], "forearm.R": [(X, R(-60))]}
+    keys = [(1, {}), (5, hug, -0.08)]
     for i in range(1, 5):
-        keys.append((5 + i * 5, {**out, "hips": [(Z, R(90 * i))]}, 0.18 if i in (2, 3) else 0.05))
-    tada = {**arms_out(150), "head": [(X, R(-15))]}
-    seq(rig, keys + [(30, tada, -0.04), (42, tada), (50, {})])
+        keys.append((5 + i * 5, {**hug, "hips": [(Z, R(90 * i))]}, 0.2 if i in (2, 3) else 0.05))
+    pose = {"upperarm.R": [(X, R(-60))], "forearm.R": [(X, R(-50))], "chest": [(X, R(-8))], "head": [(X, R(-12))]}
+    seq(rig, keys + [(30, pose, -0.06), (42, pose), (50, {})])
 
 
 def emote_roar(rig):
-    roar = {"chest": [(X, R(-22))], "head": [(X, R(-28))], **arms_out(125), "forearm.L": [(Y, R(-20))], "forearm.R": [(Y, R(20))]}
-    keys = [(1, {}), (8, roar, -0.05)]
+    roar = {"chest": [(X, R(-22))], "head": [(X, R(-30))], "upperarm.L": [(X, R(-35)), (Y, R(-25))],
+            "upperarm.R": [(X, R(-35)), (Y, R(25))], "forearm.L": [(X, R(-50))], "forearm.R": [(X, R(-50))]}
+    keys = [(1, {}), (8, roar, -0.06)]
     for i in range(6):
-        keys.append((12 + i * 4, {**roar, "head": [(X, R(-28)), (Z, R(6 if i % 2 else -6))]}, -0.05))
+        keys.append((12 + i * 4, {**roar, "head": [(X, R(-30)), (Z, R(7 if i % 2 else -7))]}, -0.06))
     seq(rig, keys + [(44, roar), (54, {})])
 
 
 def emote_floss(rig):
     def pose(side):
         return {
-            "upperarm.L": [(Y, R(30 * side)), (X, R(-25 * side))],
-            "upperarm.R": [(Y, R(30 * side)), (X, R(25 * side))],
-            "hips": [(Z, R(-8 * side))],
+            "upperarm.L": [(Y, R(18 * side)), (X, R(-22 * side))],
+            "upperarm.R": [(Y, R(18 * side)), (X, R(22 * side))],
+            "hips": [(Z, R(-10 * side))],
+            "chest": [(Z, R(6 * side))],
         }
-    keys = [(1, {})] + [(4 + i * 5, pose(1 if i % 2 else -1), 0, 0.06 * (-1 if i % 2 else 1)) for i in range(10)]
+    keys = [(1, {})] + [(4 + i * 5, pose(1 if i % 2 else -1), 0, 0.07 * (-1 if i % 2 else 1)) for i in range(10)]
     seq(rig, keys + [(60, {})])
 
 
 def emote_salute(rig):
-    salute = {"upperarm.R": [(Y, R(80)), (X, R(-20))], "forearm.R": [(Y, R(125))], "chest": [(X, R(-6))], "head": [(X, R(-6))]}
-    seq(rig, [(1, {}), (6, salute, 0.03), (30, salute), (34, {"upperarm.R": [(Y, R(30))]}), (42, {})])
+    salute = {"upperarm.R": [(X, R(-55)), (Y, R(35))], "forearm.R": [(X, R(-100)), (Z, R(40))], "chest": [(X, R(-6))], "head": [(X, R(-6))]}
+    seq(rig, [(1, {}), (6, salute, 0.03), (30, salute), (34, {"upperarm.R": [(X, R(-20))]}), (42, {})])
 
 
 def emote_groove(rig):

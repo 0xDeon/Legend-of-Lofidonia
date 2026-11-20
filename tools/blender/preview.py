@@ -1,5 +1,6 @@
 """Render front/back/side previews of a GLB: blender -b -P preview.py -- IN.glb OUT_PREFIX"""
 import math
+import os
 import sys
 
 import bpy
@@ -32,8 +33,8 @@ if os.environ.get("PREVIEW_ENGINE"):
     scn.render.engine = os.environ["PREVIEW_ENGINE"]
     scn.display.shading.color_type = "TEXTURE"
     scn.display.shading.light = "STUDIO"
-scn.render.resolution_x = 640
-scn.render.resolution_y = 800
+scn.render.resolution_x = int(os.environ.get("PREVIEW_RES", "640"))
+scn.render.resolution_y = int(int(os.environ.get("PREVIEW_RES", "640")) * 1.25)
 world = bpy.data.worlds.new("w")
 world.use_nodes = True
 world.node_tree.nodes["Background"].inputs[0].default_value = (0.08, 0.1, 0.2, 1)

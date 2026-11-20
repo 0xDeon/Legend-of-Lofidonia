@@ -51,3 +51,19 @@ test('emoteClip prefers the exact emote clip, then a loose match, else null', ()
   expect(emoteClip(['Idle', 'Wave', 'Dance'], 'Wave')).toBe('Wave');
   expect(emoteClip(['Idle', 'Walk'], 'Dab')).toBeNull();
 });
+
+test('findClip picks the right Universal Animation Library clips', () => {
+  const ual = ['Crouch_Fwd_Loop', 'Crouch_Idle_Loop', 'Dance_Loop', 'Idle_Loop', 'Idle_Talking_Loop', 'Jog_Fwd_Loop', 'Jump_Loop',
+    'Pistol_Idle_Loop', 'Punch_Cross', 'Punch_Jab', 'Roll', 'Sprint_Loop', 'Swim_Fwd_Loop', 'Swim_Idle_Loop', 'Walk_Formal_Loop', 'Walk_Loop'];
+  expect(findClip(ual, 'idle')).toBe('Idle_Loop');
+  expect(findClip(ual, 'walk')).toBe('Walk_Loop');
+  expect(findClip(ual, 'run')).toBe('Sprint_Loop');
+  expect(findClip(ual, 'attack')).toBe('Punch_Cross');
+  expect(findClip(ual, 'swim')).toBe('Swim_Fwd_Loop');
+  expect(findClip(ual, 'swimIdle')).toBe('Swim_Idle_Loop');
+  expect(findClip(ual, 'crouch')).toBe('Crouch_Idle_Loop');
+  expect(findClip(ual, 'crawl')).toBe('Crouch_Fwd_Loop');
+  expect(findClip(ual, 'roll')).toBe('Roll');
+  expect(findClip(ual, 'jump')).toBe('Jump_Loop');
+  expect(findClip(ual, 'punch')).toBe('Punch_Jab');
+});

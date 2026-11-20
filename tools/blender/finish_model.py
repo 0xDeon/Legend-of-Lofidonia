@@ -27,6 +27,7 @@ def args():
     ap.add_argument("--height", type=float, default=1.9)
     ap.add_argument("--tris", type=int, default=40000)
     ap.add_argument("--blend")
+    ap.add_argument("--weights", default="region", choices=["region", "auto"])
     ap.add_argument("--fur", default="#eef1f8", help="fallback colour for back surfaces")
     ap.add_argument("--face-top", type=float, default=0.78, help="fraction of height where the head starts")
     a = ap.parse_args(argv)
@@ -276,8 +277,14 @@ def rig(body, height):
     body.select_set(True)
     rig_obj.select_set(True)
     bpy.context.view_layer.objects.active = rig_obj
-    bpy.ops.object.parent_set(type="ARMATURE_NAME")
-    region_weights(body, fitted)
+    if WEIGHTS == "auto":
+        bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+        if not any(len(v.groups) for v in body.data.vertices[:500]):
+            bpy.ops.object.parent_set(type="ARMATURE_NAME")
+            region_weights(body, fitted)
+    else:
+        bpy.ops.object.parent_set(type="ARMATURE_NAME")
+        region_weights(body, fitted)
     relax_arms(rig_obj, body)
     mc.animate(rig_obj)
     return rig_obj
@@ -352,8 +359,13 @@ def relax_arms(rig_obj, body):
     new.object = rig_obj
 
 
+WEIGHTS = "region"
+
+
 def main():
+    global WEIGHTS
     a = args()
+    WEIGHTS = a.weights
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = mc.FPS
     body = import_mesh(a.inp, a.height, a.tris)
