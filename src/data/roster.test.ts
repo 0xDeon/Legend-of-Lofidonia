@@ -1,5 +1,7 @@
 import { ROSTER } from './roster';
 
+const HEX = /^#[0-9a-f]{6}$/i;
+
 test('roster has lofi first', () => {
   expect(ROSTER[0].id).toBe('lofi');
 });
@@ -24,10 +26,14 @@ test('stats within 1..10', () => {
   }
 });
 
-test('palette colors are #rrggbb', () => {
+test('colors are #rrggbb and heights sane', () => {
   for (const s of ROSTER) {
+    expect(s.theme).toMatch(HEX);
+    expect(s.height).toBeGreaterThan(0.5);
+    expect(s.height).toBeLessThan(3);
     for (const k of s.skins) {
-      for (const c of Object.values(k.palette)) expect(c).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(k.tint).toMatch(HEX);
+      k.swatch.forEach((c) => expect(c).toMatch(HEX));
     }
   }
 });
