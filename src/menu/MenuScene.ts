@@ -73,7 +73,7 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
 
   function setTab(t: Tab) {
     ui.setTab(t);
-    panelTarget = t === 'home' ? 0 : 1;
+    panelTarget = t === 'home' ? 0 : t === 'character' ? -1 : 1;
   }
 
   function start(sel: Selection) {

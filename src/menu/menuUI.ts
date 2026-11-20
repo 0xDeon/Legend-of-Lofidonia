@@ -78,19 +78,25 @@ export function createMenuUI(
       <button class="notice-btn" type="button" data-tab="chapters">View chapters</button>
     </aside>
 
-    <aside class="panel" data-panel="character" aria-label="Character">
-      <h2 class="panel-title">Hero</h2>
-      <ol class="species-list">${roster
+    <aside class="panel panel-left locker" data-panel="character" aria-label="Choose your hero">
+      <h2 class="panel-title">Choose your hero</h2>
+      <ol class="species-list hero-grid">${roster
         .map(
           (s, i) => `${
             s.family && s.family !== roster[i - 1]?.family
               ? `<li class="family-head" style="--theme:${s.theme}">${esc(s.family)} family</li>`
               : ''
-          }<li><button type="button" data-i="${i}" style="--theme:${s.theme}">
-            <span class="sp-name">${esc(s.name)}</span><span class="sp-ability">${esc(s.ability.name)}</span>
+          }<li><button class="hero-card" type="button" data-i="${i}" style="--theme:${s.theme}" aria-label="${esc(s.name)}">
+            <img src="/portraits/${s.id}.png" alt="" loading="lazy" onerror="this.remove()" />
+            <span class="hc-name">${esc(s.name)}</span>
           </button></li>`,
         )
         .join('')}</ol>
+    </aside>
+
+    <aside class="hero-detail" aria-live="polite">
+      <p class="hd-family"></p>
+      <h2 class="hd-name"></h2>
       <p class="sp-lore"></p>
       <dl class="sp-stats"></dl>
       <div class="sp-ability-box"><h3></h3><p></p></div>
@@ -203,6 +209,8 @@ export function createMenuUI(
     homeName.textContent = species.name;
     homeSpecies.textContent = `${skin.name} skin  /  ${species.ability.name}`;
     lore.textContent = species.lore;
+    q<HTMLElement>('.hd-name').textContent = species.name;
+    q<HTMLElement>('.hd-family').textContent = species.family ? `${species.family} family` : '';
     abilityName.textContent = species.ability.name;
     abilityDesc.textContent = species.ability.description;
     skinName.textContent = skin.name;
@@ -217,6 +225,7 @@ export function createMenuUI(
       )
       .join('');
     speciesButtons.forEach((b, i) => b.setAttribute('aria-current', String(i === speciesIndex)));
+    speciesButtons[speciesIndex]?.scrollIntoView?.({ block: 'nearest' });
   }
 
   function renderParty(party: string[]) {

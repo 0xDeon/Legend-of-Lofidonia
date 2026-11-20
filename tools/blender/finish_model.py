@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.path.append(str(Path(__file__).parent))
 import make_creatures as mc  # noqa: E402
@@ -276,11 +276,80 @@ def rig(body, height):
     body.select_set(True)
     rig_obj.select_set(True)
     bpy.context.view_layer.objects.active = rig_obj
-    bpy.ops.object.parent_set(type="ARMATURE_AUTO")
-    if not any(len(v.groups) for v in body.data.vertices[:200]):
-        bpy.ops.object.parent_set(type="ARMATURE_ENVELOPE")
+    bpy.ops.object.parent_set(type="ARMATURE_NAME")
+    region_weights(body, fitted)
+    relax_arms(rig_obj, body)
     mc.animate(rig_obj)
     return rig_obj
+
+
+def _aim(rig_obj, name, target_dir):
+    """Rotate a pose bone about its head so it points along target_dir (armature space)."""
+    pb = rig_obj.pose.bones[name]
+    cur = (pb.tail - pb.head).normalized()
+    q = cur.rotation_difference(target_dir)
+    head = pb.head.copy()
+    m = Matrix.Translation(head) @ q.to_matrix().to_4x4() @ Matrix.Translation(-head) @ pb.matrix
+    pb.matrix = m
+    bpy.context.view_layer.update()
+
+
+def region_weights(body, J):
+    """Distance-based skin weights with anatomical masks: arm bones only reach vertices
+    outside the torso, leg bones only below the hips. Then smoothed."""
+    seg = {b: (Vector(J[h][0]), Vector(J[t][0])) for b, (h, t, _) in mc.BONES.items()}
+    sh_x = min(abs(J["shoulder_L"][0][0]), abs(J["shoulder_R"][0][0]))
+    hip_z = J["hips"][0][2]
+    groups = {g.name: g for g in body.vertex_groups}
+    for v in body.data.vertices:
+        p = v.co
+        allowed = []
+        for b in mc.BONES:
+            if ("arm" in b or b.startswith("hand")) and abs(p.x) < sh_x * 0.85:
+                continue
+            if b.endswith(".L") and p.x < -0.02 or b.endswith(".R") and p.x > 0.02:
+                continue
+            if (b.startswith("thigh") or b.startswith("shin") or b.startswith("foot")) and p.z > hip_z + 0.05:
+                continue
+            allowed.append(b)
+        ds = sorted((mc.seg_dist(p, *seg[b]), b) for b in allowed)[:2]
+        ws = [(1.0 / max(d, 1e-3) ** 4, b) for d, b in ds]
+        tot = sum(w for w, _ in ws)
+        for w, b in ws:
+            groups[b].add([v.index], w / tot, "REPLACE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.select_all(action="DESELECT")
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
+    bpy.ops.object.vertex_group_smooth(group_select_mode="ALL", factor=0.5, repeat=3)
+    bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def relax_arms(rig_obj, body):
+    """Concept art poses vary (arms raised, spread). Swing the arms down to a relaxed
+    A-pose and bake that as the rest pose, so every animation starts from arms-down."""
+    bpy.context.view_layer.objects.active = rig_obj
+    bpy.ops.object.mode_set(mode="POSE")
+    for side, sgn in (("L", 1), ("R", -1)):
+        down = Vector((sgn * 0.22, 0.03, -1)).normalized()
+        for b in (f"upperarm.{side}", f"forearm.{side}", f"hand.{side}"):
+            _aim(rig_obj, b, down)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    # bake the deformation into the mesh, then make the current pose the rest pose
+    bpy.context.view_layer.objects.active = body
+    mod = next(m for m in body.modifiers if m.type == "ARMATURE")
+    name = mod.name
+    bpy.ops.object.modifier_apply(modifier=name)
+    bpy.context.view_layer.objects.active = rig_obj
+    bpy.ops.object.mode_set(mode="POSE")
+    bpy.ops.pose.select_all(action="SELECT")
+    bpy.ops.pose.armature_apply(selected=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    new = body.modifiers.new("Armature", "ARMATURE")
+    new.object = rig_obj
 
 
 def main():
