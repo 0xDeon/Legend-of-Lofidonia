@@ -101,7 +101,7 @@ function buildTall(rig: THREE.Group, p: Palette): Head {
   const body = mesh(new THREE.CapsuleGeometry(0.27, 0.32, 6, 12), p.body, 0, 0.72, 0);
   body.name = 'body';
   rig.add(body);
-  const belly = mesh(sphere(0.2), p.belly, 0, 0.72, 0.15);
+  const belly = mesh(sphere(0.2), p.belly, 0, 0.72, 0.19);
   belly.scale.set(1, 1.3, 0.6);
   rig.add(belly);
   rig.add(mesh(sphere(0.25), p.body, 0, head.y, head.z));
