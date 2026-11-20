@@ -58,7 +58,7 @@ function tinted(src: THREE.Material, tint: THREE.Color): THREE.Material {
 export type Character = {
   root: THREE.Group;
   isPlaceholder: boolean;
-  play(kind: ClipKind): void;
+  play(kind: ClipKind, rate?: number): void;
   update(dt: number): void;
   dispose(): void;
 };
@@ -98,14 +98,15 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   const names = gltf.animations.map((a) => a.name);
   let active: THREE.AnimationAction | null = null;
 
-  function play(kind: ClipKind) {
+  function play(kind: ClipKind, rate = 1) {
     const name = findClip(names, kind) ?? (kind === 'idle' ? names[0] ?? null : null);
     const clip = name ? gltf.animations.find((a) => a.name === name) : undefined;
     if (!clip) return;
     const next = mixer.clipAction(clip);
+    next.timeScale = rate;
     if (next === active) return;
-    next.reset().fadeIn(0.25).play();
-    active?.fadeOut(0.25);
+    next.reset().fadeIn(0.2).play();
+    active?.fadeOut(0.2);
     active = next;
   }
   play('idle');

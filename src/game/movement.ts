@@ -1,10 +1,32 @@
 export type Input = { forward: boolean; back: boolean; left: boolean; right: boolean; sprint: boolean; jump: boolean };
-export type PlayerState = { x: number; y: number; z: number; vy: number; yaw: number; speed: number; grounded: boolean };
+export type PlayerState = {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  yaw: number;
+  speed: number;
+  grounded: boolean;
+  airTime: number;
+  jumpBuffer: number;
+  jumpHeld?: boolean;
+};
 
 export const WALK_SPEED = 4.5;
 export const RUN_SPEED = 9;
 const JUMP_SPEED = 7.5;
 const GRAVITY = 22;
+const ACCEL_GROUND = 10;
+const DECEL_GROUND = 8;
+const ACCEL_AIR = 2;
+const TURN_GROUND = 12;
+const TURN_AIR = 4;
+const COYOTE = 0.12;
+const BUFFER = 0.12;
+const MAX_CLIMB = 1.0; // rise per metre (45 degrees)
+const SNAP_DOWN = 0.35;
 
 /** Unit move direction on the XZ plane, relative to a camera looking along -Z at yaw 0. */
 export function moveDirection(input: Input, cameraYaw: number): { x: number; z: number } {
@@ -36,31 +58,78 @@ export function stepPlayer(
 ): PlayerState {
   const dir = moveDirection(input, cameraYaw);
   const moving = dir.x !== 0 || dir.z !== 0;
-  const target = moving ? (input.sprint ? RUN_SPEED : WALK_SPEED) : 0;
-  const speed = s.speed + (target - s.speed) * Math.min(1, dt * 10);
-  const yaw = moving ? lerpAngle(s.yaw, Math.atan2(dir.x, dir.z), Math.min(1, dt * 12)) : s.yaw;
-  const mx = moving ? dir.x : Math.sin(yaw);
-  const mz = moving ? dir.z : Math.cos(yaw);
-  const x = Math.max(-bound, Math.min(bound, s.x + mx * speed * dt));
-  const z = Math.max(-bound, Math.min(bound, s.z + mz * speed * dt));
+  const max = input.sprint ? RUN_SPEED : WALK_SPEED;
+
+  let { x, y, z, vx, vy, vz, yaw, grounded, airTime, jumpBuffer } = s;
+
+  // slope-aware target velocity: uphill is slower
+  let target = moving ? max : 0;
+  if (moving && grounded) {
+    const rise = heightAt(x + dir.x * 0.5, z + dir.z * 0.5) - heightAt(x, z);
+    target *= Math.max(0.55, 1 - Math.max(0, rise / 0.5) * 0.6);
+  }
+  const k = grounded ? (moving ? ACCEL_GROUND : DECEL_GROUND) : ACCEL_AIR;
+  const blend = Math.min(1, dt * k);
+  if (grounded || moving) {
+    vx += (dir.x * target - vx) * blend;
+    vz += (dir.z * target - vz) * blend;
+  }
+  if (moving) yaw = lerpAngle(yaw, Math.atan2(dir.x, dir.z), Math.min(1, dt * (grounded ? TURN_GROUND : TURN_AIR)));
+
+  // horizontal move with steep-slope blocking
+  let nx = Math.max(-bound, Math.min(bound, x + vx * dt));
+  let nz = Math.max(-bound, Math.min(bound, z + vz * dt));
+  const stepLen = Math.hypot(nx - x, nz - z);
+  if (grounded && stepLen > 1e-6) {
+    const rise = heightAt(nx, nz) - heightAt(x, z);
+    if (rise / stepLen > MAX_CLIMB) {
+      nx = x;
+      nz = z;
+      vx = 0;
+      vz = 0;
+    }
+  }
+  x = nx;
+  z = nz;
   const ground = heightAt(x, z);
 
-  let { y, vy, grounded } = s;
-  if (grounded && input.jump) {
+  // jump with buffer (pressed slightly early) and coyote time (slightly late)
+  const pressed = input.jump && !s.jumpHeld;
+  jumpBuffer = pressed ? BUFFER : Math.max(0, jumpBuffer - dt);
+  const canJump = grounded || airTime < COYOTE;
+  if (jumpBuffer > 0 && canJump) {
     vy = JUMP_SPEED;
     grounded = false;
+    airTime = COYOTE;
+    jumpBuffer = 0;
   }
+
   if (grounded) {
-    y = ground;
-    vy = 0;
-  } else {
+    if (ground >= y - SNAP_DOWN) {
+      y = ground;
+      vy = 0;
+    } else {
+      grounded = false;
+      airTime = 0;
+    }
+  }
+  if (!grounded) {
+    airTime += dt;
     vy -= GRAVITY * dt;
     y += vy * dt;
     if (y <= ground) {
       y = ground;
       vy = 0;
       grounded = true;
+      airTime = 0;
+      if (jumpBuffer > 0) {
+        vy = JUMP_SPEED;
+        grounded = false;
+        airTime = COYOTE;
+        jumpBuffer = 0;
+      }
     }
   }
-  return { x, y, z, vy, yaw, speed, grounded };
+
+  return { x, y, z, vx, vy, vz, yaw, speed: Math.hypot(vx, vz), grounded, airTime, jumpBuffer, jumpHeld: input.jump };
 }

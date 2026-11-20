@@ -7,7 +7,7 @@ import argparse
 import random
 from pathlib import Path
 
-from characters import COMPANIONS, HEROES, NEGATIVE, STYLE
+from characters import COMPANIONS, HEROES, NEGATIVE, NEGATIVE_HERO, STYLE
 from comfy import download, run
 
 OUT = Path(__file__).resolve().parents[2] / "assets" / "concepts"
@@ -19,12 +19,12 @@ MODELS = {
 }
 
 
-def workflow(prompt, seed, model="sd15"):
+def workflow(prompt, seed, model="sd15", negative=NEGATIVE):
     ckpt, w, h, steps, cfg = MODELS[model]
     return {
         "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ckpt}},
         "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["1", 1]}},
-        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": NEGATIVE, "clip": ["1", 1]}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": ["1", 1]}},
         "4": {"class_type": "EmptyLatentImage", "inputs": {"width": w, "height": h, "batch_size": 1}},
         "5": {
             "class_type": "KSampler",
@@ -50,9 +50,9 @@ def main():
         prompt = f"{all_chars[name]}, {STYLE}"
         for _ in range(a.seeds):
             seed = random.randint(1, 2**31)
-            outputs = run(workflow(prompt, seed, a.model))
+            outputs = run(workflow(prompt, seed, a.model, NEGATIVE_HERO if name in HEROES else NEGATIVE))
             img = next(o["images"][0] for o in outputs.values() if "images" in o)
-            dest = OUT / f"{name}_{seed}.png"
+            dest = OUT / f"{name}_{a.model}_{seed}.png"
             download(img, dest)
             print("SAVED", dest)
 
