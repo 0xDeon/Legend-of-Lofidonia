@@ -1,54 +1,134 @@
 import * as THREE from 'three';
 import { createCharacter, type Character } from '../characters/character';
-import { HEROES } from '../data/roster';
+import { COMPANIONS, HEROES } from '../data/roster';
 import type { Selection } from '../data/types';
 import type { GameView } from '../engine/sceneManager';
 import { current, initialState } from '../picker/pickerState';
+import { buildWorld, regionName } from '../world/buildWorld';
+import { HUB_HEIGHT, WORLD_HALF, heightAt } from '../world/terrain';
+import { followTargets, stepFollower, type Follower } from './follow';
+import { createInput } from './input';
+import { RUN_SPEED, WALK_SPEED, stepPlayer, type PlayerState } from './movement';
+import { createThirdPersonCamera } from './thirdPersonCamera';
 
-export function createGameView(sel: Selection): GameView {
+const BOUND = WORLD_HALF - 6;
+const PLAYER_RADIUS = 0.5;
+
+function animFor(c: Character, speed: number) {
+  if (speed > (WALK_SPEED + RUN_SPEED) / 2) c.play('run');
+  else if (speed > 0.6) c.play('walk');
+  else c.play('idle');
+}
+
+export function createGameView(sel: Selection, onExit: () => void): GameView {
   const { species, skin } = current(initialState(HEROES, sel), HEROES);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-  camera.position.set(0, 8, 8);
-  camera.lookAt(0, 0.5, 0);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
+  const world = buildWorld(scene);
+  const canvas = document.querySelector('#app canvas') as HTMLCanvasElement;
+  const cam = createThirdPersonCamera(camera, canvas, heightAt);
+  const input = createInput();
 
-  scene.add(new THREE.HemisphereLight('#c9d4ff', '#5f8f5a', 1.4));
-  const sun = new THREE.DirectionalLight('#fff1dc', 2.2);
-  sun.position.set(-4, 8, 5);
-  sun.castShadow = true;
-  scene.add(sun);
-
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(14, 48),
-    new THREE.MeshStandardMaterial({ color: '#7cc576', roughness: 1 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
-
+  let player: PlayerState = { x: 0, y: HUB_HEIGHT, z: 6, vy: 0, yaw: Math.PI, speed: 0, grounded: true };
   let hero: Character | null = null;
   let alive = true;
+
+  const party = sel.companions
+    .map((id) => COMPANIONS.find((c) => c.id === id))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  const startSlots = followTargets(player, player.yaw, party.length);
+  const followers: { state: Follower; char: Character | null }[] = party.map((_, i) => ({
+    state: { x: startSlots[i].x, z: startSlots[i].z, yaw: player.yaw, speed: 0 },
+    char: null,
+  }));
+
   createCharacter(species, skin).then((c) => {
     if (!alive) return c.dispose();
     hero = c;
     scene.add(c.root);
   });
+  party.forEach((sp, i) =>
+    createCharacter(sp, sp.skins[0]).then((c) => {
+      if (!alive) return c.dispose();
+      followers[i].char = c;
+      scene.add(c.root);
+    }),
+  );
 
-  const overlay = document.createElement('div');
-  overlay.className = 'game-stub';
-  overlay.innerHTML = `<p>${species.name} sets out into Lophidonia</p><span>Movement and the hub arrive in the next milestone.</span>`;
-  document.getElementById('ui')!.appendChild(overlay);
+  const hud = document.createElement('div');
+  hud.className = 'hud';
+  hud.innerHTML = `
+    <div class="hud-region"><span class="hud-region-name"></span><span class="hud-hero">${species.name}${
+      party.length ? ` with ${party.map((p) => p.name).join(' and ')}` : ''
+    }</span></div>
+    <button class="hud-menu" type="button">Menu</button>
+    <p class="hud-hint">Click to look around. WASD to move, Shift to sprint, Space to jump, scroll to zoom. Esc frees the mouse.</p>
+  `;
+  document.getElementById('ui')!.appendChild(hud);
+  const regionEl = hud.querySelector('.hud-region-name') as HTMLElement;
+  const hint = hud.querySelector('.hud-hint') as HTMLElement;
+  hud.querySelector('.hud-menu')!.addEventListener('click', () => onExit());
+  const hideHint = setTimeout(() => hint.classList.add('is-hidden'), 12000);
+  let region = '';
+
+  const focus = new THREE.Vector3();
 
   return {
     scene,
     camera,
-    update(dt) {
-      hero?.update(dt);
+    update(dt, t) {
+      player = stepPlayer(player, input.state, cam.yaw, dt, heightAt, BOUND);
+      const pushed = world.colliders.resolve(player.x, player.z, PLAYER_RADIUS);
+      if (pushed.x !== player.x || pushed.z !== player.z) {
+        player = { ...player, x: pushed.x, z: pushed.z, y: player.grounded ? heightAt(pushed.x, pushed.z) : player.y };
+      }
+      focus.set(player.x, player.y, player.z);
+
+      if (hero) {
+        hero.root.position.copy(focus);
+        hero.root.rotation.y = player.yaw;
+        animFor(hero, player.speed);
+        hero.update(dt);
+      }
+
+      const slots = followTargets(player, player.yaw, followers.length);
+      followers.forEach((f, i) => {
+        f.state = stepFollower(f.state, slots[i], dt, RUN_SPEED * 1.15);
+        const p = world.colliders.resolve(f.state.x, f.state.z, 0.4);
+        f.state = { ...f.state, x: p.x, z: p.z };
+        if (!f.char) return;
+        f.char.root.position.set(f.state.x, heightAt(f.state.x, f.state.z), f.state.z);
+        f.char.root.rotation.y = f.state.yaw;
+        animFor(f.char, f.state.speed);
+        f.char.update(dt);
+      });
+
+      cam.update(focus, dt);
+      world.update(t, focus);
+
+      const name = regionName(player.x, player.z);
+      if (name !== region) {
+        region = name;
+        regionEl.textContent = name;
+        regionEl.classList.remove('is-new');
+        void regionEl.offsetWidth;
+        regionEl.classList.add('is-new');
+      }
     },
     dispose() {
       alive = false;
+      clearTimeout(hideHint);
       hero?.dispose();
-      overlay.remove();
+      followers.forEach((f) => f.char?.dispose());
+      cam.dispose();
+      input.dispose();
+      hud.remove();
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.geometry.dispose();
+        (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose());
+      });
     },
   };
 }
