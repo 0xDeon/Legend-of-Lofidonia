@@ -1,0 +1,260 @@
+"""Rig the Yeti Warrior mesh with the Universal Animation Library skeleton.
+
+blender -b --factory-startup -P tools/blender/rig_yeti_warrior.py -- OUT.glb [--blend OUT.blend]
+
+1. Fit the UAL skeleton (B) to the yeti: bone directions and rolls are kept exactly, only joint
+   positions and lengths change, so every UAL clip's rotations apply unchanged.
+2. A copy (A) has its arm bones aimed down the yeti's A-pose arms. The mesh is bound to A,
+   A's arms are swung up to B's T-pose directions, and that deformation is baked into the mesh.
+3. The T-posed mesh is bound to B and exported.
+"""
+import sys
+from pathlib import Path
+
+import bpy
+from mathutils import Matrix, Vector
+
+ROOT = Path(__file__).resolve().parents[2]
+UAL = ROOT / "assets" / "quaternius" / "ual" / "UAL1_Standard.glb"
+YETI = ROOT / "assets" / "yeti_warrior" / "yeti_warrior_static.glb"
+
+# yeti landmarks (left side, +x; front is -y), metres
+PELVIS = Vector((0.0, 0.02, 0.78))
+NECK_TOP = 1.6          # where the UAL neck_01 tail lands
+HIP = Vector((0.19, 0.0, 0.72))
+KNEE = Vector((0.2, -0.01, 0.36))
+ANKLE = Vector((0.2, 0.03, 0.09))
+ELBOW = Vector((0.72, 0.02, 1.05))
+WRIST = Vector((0.84, -0.03, 0.72))
+HAND_TIP = Vector((0.88, -0.06, 0.58))
+CLAVICLE_SCALE = 1.7
+FINGER_SCALE = 1.45
+FOOT_SCALE = 1.45
+
+
+def mirror(v, side):
+    return Vector((v.x if side == "l" else -v.x, v.y, v.z))
+
+
+def load_ual():
+    bpy.ops.import_scene.gltf(filepath=str(UAL))
+    rig = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
+    for o in list(bpy.context.scene.objects):
+        if o.type == "MESH":
+            bpy.data.objects.remove(o, do_unlink=True)
+    rig.animation_data_clear()
+    for a in list(bpy.data.actions):
+        bpy.data.actions.remove(a)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.select_all(action="DESELECT")
+    rig.select_set(True)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return rig
+
+
+def edit(rig):
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    return rig.data.edit_bones
+
+
+def fit_b(rig):
+    eb = edit(rig)
+    old = {b.name: (b.head.copy(), b.tail.copy()) for b in eb}
+    spine_s = (NECK_TOP - PELVIS.z) / (old["neck_01"][1].z - old["pelvis"][0].z)
+    lengths = {}
+    for side in "lr":
+        lengths[f"upperarm_{side}"] = (ELBOW - Vector((0.4, 0.06, 1.4))).length
+        lengths[f"lowerarm_{side}"] = (WRIST - ELBOW).length
+        lengths[f"hand_{side}"] = (HAND_TIP - WRIST).length * 0.45
+        lengths[f"thigh_{side}"] = (KNEE - HIP).length
+        lengths[f"calf_{side}"] = (ANKLE - KNEE).length
+
+    def scale_for(name):
+        if name.startswith(("pelvis", "spine", "neck", "Head")):
+            return spine_s
+        if name.startswith("clavicle"):
+            return CLAVICLE_SCALE
+        if name.startswith(("hand_", "index", "middle", "pinky", "ring", "thumb")):
+            return FINGER_SCALE
+        if name.startswith(("foot", "ball")):
+            return FOOT_SCALE
+        return 1.0
+
+    new_head = {}
+
+    def place(b):
+        oh, ot = old[b.name]
+        if b.name == "pelvis":
+            h = PELVIS.copy()
+        elif b.name.startswith("thigh_"):
+            h = mirror(HIP, b.name[-1])
+        elif b.parent is None:
+            h = oh.copy()
+        else:
+            p = b.parent
+            ph, pt = old[p.name]
+            # child heads at the parent's tail stay connected; other offsets scale with the parent
+            if (oh - pt).length < 1e-4:
+                h = new_head[p.name] + (pt - ph).normalized() * new_len[p.name]
+            else:
+                h = new_head[p.name] + (oh - ph) * scale_for(p.name)
+        new_head[b.name] = h
+        d = (ot - oh)
+        ln = lengths.get(b.name, d.length * scale_for(b.name))
+        new_len[b.name] = ln
+        b.head = h
+        b.tail = h + d.normalized() * ln
+        for c in b.children:
+            place(c)
+
+    new_len = {}
+    roots = [b for b in eb if b.parent is None]
+    for r in roots:
+        place(r)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return {n: v for n, v in new_head.items()}
+
+
+def make_a(rig_b):
+    a = rig_b.copy()
+    a.data = rig_b.data.copy()
+    a.name = "rigA"
+    bpy.context.collection.objects.link(a)
+    eb = edit(a)
+    for side in "lr":
+        up, lo, ha = eb[f"upperarm_{side}"], eb[f"lowerarm_{side}"], eb[f"hand_{side}"]
+        old_hand_head = ha.head.copy()
+        old_hand_dir = (ha.tail - ha.head).normalized()
+        shoulder = up.head.copy()
+        up.tail = mirror(ELBOW, side)
+        lo.head = up.tail.copy()
+        lo.tail = mirror(WRIST, side)
+        ha.head = lo.tail.copy()
+        ha.tail = ha.head + (mirror(HAND_TIP, side) - ha.head).normalized() * (ha.tail - old_hand_head).length
+        q = old_hand_dir.rotation_difference((ha.tail - ha.head).normalized())
+        for c in ha.children_recursive:
+            for attr in ("head", "tail"):
+                rel = getattr(c, attr) - old_hand_head
+                rel.rotate(q)
+                setattr(c, attr, ha.head + rel)
+        _ = shoulder
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return a
+
+
+def load_yeti():
+    before = set(bpy.context.scene.objects)
+    bpy.ops.import_scene.gltf(filepath=str(YETI))
+    mesh = next(o for o in bpy.context.scene.objects if o not in before and o.type == "MESH")
+    for o in list(bpy.context.scene.objects):
+        if o not in before and o is not mesh:
+            bpy.data.objects.remove(o, do_unlink=True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return mesh
+
+
+def bind(mesh, rig):
+    """Heat-weight a watertight voxel proxy of the mesh, then transfer its weights to the mesh."""
+    for m in [m for m in mesh.modifiers if m.type == "ARMATURE"]:
+        mesh.modifiers.remove(m)
+    mesh.vertex_groups.clear()
+    proxy = mesh.copy()
+    proxy.data = mesh.data.copy()
+    proxy.name = "proxy"
+    bpy.context.collection.objects.link(proxy)
+    bpy.ops.object.select_all(action="DESELECT")
+    proxy.select_set(True)
+    bpy.context.view_layer.objects.active = proxy
+    rem = proxy.modifiers.new("remesh", "REMESH")
+    rem.mode = "VOXEL"
+    rem.voxel_size = 0.018
+    bpy.ops.object.modifier_apply(modifier=rem.name)
+    dec = proxy.modifiers.new("dec", "DECIMATE")
+    dec.ratio = min(1.0, 40000 / max(1, len(proxy.data.polygons)))
+    bpy.ops.object.modifier_apply(modifier=dec.name)
+    rig.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+    pg = {g.group for v in proxy.data.vertices for g in v.groups if g.weight > 0.01}
+    print("PROXY", rig.name, "weighted groups:", len(pg))
+    for g in proxy.vertex_groups:
+        mesh.vertex_groups.new(name=g.name)
+    dt = mesh.modifiers.new("dt", "DATA_TRANSFER")
+    dt.object = proxy
+    dt.use_vert_data = True
+    dt.data_types_verts = {"VGROUP_WEIGHTS"}
+    dt.vert_mapping = "POLYINTERP_NEAREST"
+    dt.layers_vgroup_select_src = "ALL"
+    dt.layers_vgroup_select_dst = "NAME"
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.modifier_apply(modifier=dt.name)
+    bpy.data.objects.remove(proxy, do_unlink=True)
+    mesh.parent = rig
+    mesh.matrix_parent_inverse = rig.matrix_world.inverted()
+    mod = mesh.modifiers.new("Armature", "ARMATURE")
+    mod.object = rig
+    groups = {g.group for v in mesh.data.vertices for g in v.groups if g.weight > 0.01}
+    print("BIND", rig.name, "weighted vertex groups:", len(groups), "of", len(mesh.vertex_groups))
+    return len(groups)
+
+
+def aim_pose(rig_a, rig_b):
+    """Swing A's arm bones (pose mode) to point the same way as B's rest bones."""
+    bpy.context.view_layer.objects.active = rig_a
+    bpy.ops.object.mode_set(mode="POSE")
+    for side in "lr":
+        for n in (f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}"):
+            pb = rig_a.pose.bones[n]
+            bb = rig_b.data.bones[n]
+            target = (bb.tail_local - bb.head_local).normalized()
+            cur = (pb.tail - pb.head).normalized()
+            q = cur.rotation_difference(target)
+            head = pb.head.copy()
+            pb.matrix = Matrix.Translation(head) @ q.to_matrix().to_4x4() @ Matrix.Translation(-head) @ pb.matrix
+            bpy.context.view_layer.update()
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def bake(mesh):
+    bpy.context.view_layer.objects.active = mesh
+    mod = next(m for m in mesh.modifiers if m.type == "ARMATURE")
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:]
+    out = argv[0]
+    blend = argv[argv.index("--blend") + 1] if "--blend" in argv else None
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    rig_b = load_ual()
+    fit_b(rig_b)
+    rig_a = make_a(rig_b)
+    mesh = load_yeti()
+    if not bind(mesh, rig_a):
+        raise SystemExit("auto weights failed on A")
+    aim_pose(rig_a, rig_b)
+    bake(mesh)
+    bpy.data.objects.remove(rig_a, do_unlink=True)
+    if not bind(mesh, rig_b):
+        raise SystemExit("auto weights failed on B")
+    mesh.name = "YetiWarrior"
+    rig_b.name = "Armature"
+    bpy.ops.object.select_all(action="DESELECT")
+    rig_b.select_set(True)
+    mesh.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", use_selection=True, export_animations=False,
+                              export_image_format="JPEG", export_jpeg_quality=88)
+    if blend:
+        bpy.ops.wm.save_as_mainfile(filepath=blend)
+    print("RIGGED", out)
+
+
+main()

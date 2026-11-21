@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { emoteClip, findClip, fitToHeight, formatStat, modelUrl } from './character';
+import { emoteClip, findClip, fitToHeight, formatStat, modelUrl, retargetClip } from './character';
 import { COMPANIONS, HEROES } from '../data/roster';
 
 test('modelUrl uses the model override, else the id', () => {
@@ -66,4 +66,17 @@ test('findClip picks the right Universal Animation Library clips', () => {
   expect(findClip(ual, 'roll')).toBe('Roll');
   expect(findClip(ual, 'jump')).toBe('Jump_Loop');
   expect(findClip(ual, 'punch')).toBe('Punch_Jab');
+});
+
+test('retargetClip keeps rotations, drops limb positions, scales the pelvis', () => {
+  const clip = new THREE.AnimationClip('Walk_Loop', 1, [
+    new THREE.QuaternionKeyframeTrack('thigh_l.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1]),
+    new THREE.VectorKeyframeTrack('thigh_l.position', [0, 1], [1, 2, 3, 1, 2, 3]),
+    new THREE.VectorKeyframeTrack('pelvis.position', [0, 1], [0, 1, 0, 0, 2, 0]),
+    new THREE.VectorKeyframeTrack('pelvis.scale', [0, 1], [1, 1, 1, 1, 1, 1]),
+  ]);
+  const out = retargetClip(clip, 0.5);
+  expect(out.tracks.map((t) => t.name)).toEqual(['thigh_l.quaternion', 'pelvis.position']);
+  expect(Array.from(out.tracks[1].values)).toEqual([0, 0.5, 0, 0, 1, 0]);
+  expect(Array.from(clip.tracks[2].values)).toEqual([0, 1, 0, 0, 2, 0]);
 });

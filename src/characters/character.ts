@@ -54,6 +54,23 @@ export function emoteClip(names: string[], emote: string): string | null {
   return names.find((n) => n === `Emote_${emote}`) ?? names.find((n) => n.toLowerCase().includes(emote.toLowerCase())) ?? null;
 }
 
+/**
+ * Adapt a shared-library clip to a body with different proportions: keep bone rotations,
+ * drop per-bone translations (they encode the library body's bone lengths) and scale the
+ * pelvis translation by the hip-height ratio.
+ */
+export function retargetClip(clip: THREE.AnimationClip, pelvisRatio: number): THREE.AnimationClip {
+  const tracks = clip.tracks
+    .filter((t) => t.name.endsWith('.quaternion') || t.name === 'pelvis.position')
+    .map((t) => {
+      if (t.name !== 'pelvis.position') return t;
+      const c = t.clone();
+      c.values = c.values.map((v) => v * pelvisRatio) as typeof c.values;
+      return c;
+    });
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+
 export function fitToHeight(box: THREE.Box3, height: number): { scale: number; offset: THREE.Vector3 } {
   const h = box.isEmpty() ? 0 : box.max.y - box.min.y;
   const scale = h > 1e-6 ? height / h : 1;
@@ -130,7 +147,14 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
 
   const mixer = new THREE.AnimationMixer(model);
   // Heroes built on the Universal Base Character ship without clips and share the animation library.
-  const clips = gltf.animations.length ? gltf.animations : (await load(ANIM_LIBRARY_URL)).animations;
+  let clips = gltf.animations;
+  if (!clips.length) {
+    const lib = await load(ANIM_LIBRARY_URL);
+    const libPelvis = lib.scene.getObjectByName('pelvis');
+    const ownPelvis = gltf.scene.getObjectByName('pelvis');
+    const ratio = libPelvis && ownPelvis ? ownPelvis.position.length() / libPelvis.position.length() : 1;
+    clips = lib.animations.map((c) => retargetClip(c, ratio));
+  }
   const names = clips.map((a) => a.name);
   let active: THREE.AnimationAction | null = null;
   let emoteAction: THREE.AnimationAction | null = null;
