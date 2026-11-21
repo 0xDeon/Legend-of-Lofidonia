@@ -26,3 +26,10 @@ Each creature is a spec in `SPECS` (proportions, colors, face parts, antlers, le
 ## Upgrading with Meshy (optional)
 
 For a closer match to the official Lofi art: Meshy **Image to 3D** with `assets/source/lofi-yeti-ref.png`, then Rig and Animate (Idle, Walk, Run, Attack), export GLB as `public/models/lofi.glb`.
+
+## Yeti Warrior (hero base)
+
+"GART220 Yeti Warrior (Oskars Samovics)" by Selachi_art, concept by Oskars Samovics.
+https://sketchfab.com/3d-models/gart220-yeti-warrior-oskars-samovics-374e3c73b57048659eff223603e54926
+Licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Recoloured and re-dressed per hero family.
+Prepared with tools/blender/prep_yeti_warrior.py; rigged and animated with Adobe Mixamo.
