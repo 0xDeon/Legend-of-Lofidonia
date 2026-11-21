@@ -175,8 +175,8 @@ def face_bare(co_world):
         return False
     if not (CHIN_Z + 0.008 < co_world.z < BROW_Z + 0.004):
         return False
-    d = Vector((co_world.x / 0.088, (co_world.y + 0.072) / 0.075, (co_world.z - 1.668) / 0.098)).length
-    return d < 1.0 or (co_world.y < -0.06 and abs(co_world.x) < 0.07 and CHIN_Z < co_world.z < BROW_Z)
+    d = Vector((co_world.x / 0.086, (co_world.y + 0.074) / 0.06, (co_world.z - 1.664) / 0.09)).length
+    return d < 0.98
 
 
 def _ellipsoid(name, mat_, loc, scale, segs=24, rot=(0, 0, 0)):
@@ -189,40 +189,53 @@ def _ellipsoid(name, mat_, loc, scale, segs=24, rot=(0, 0, 0)):
     return o
 
 
+def _cut(o, keep):
+    """Delete vertices of a (unit) primitive where keep(co) is False."""
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.mode_set(mode="EDIT")
+    bm = bmesh.from_edit_mesh(o.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not keep(v.co)], context="VERTS")
+    bmesh.update_edit_mesh(o.data)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return o
+
+
 def cartoon_face(body, rig, spec):
-    """Stylized yeti face (Lofi-inspired) built from clean shapes, rigid to the head bone."""
+    """Yeti face in the style of the references: flat face patch set into the fur, big heavy-lidded
+    eyes, small flat nose with nostrils, wide flat lips, blue ears. Rigid to the head bone."""
     pal = spec["palette"]
-    skin = material("face_skin", pal["skin"], 0.55)
-    light = material("muzzle", pal.get("muzzle", pal["skin"]), 0.5)
+    skin = material("face_skin", pal["skin"], 0.6)
+    patch = material("face_patch", pal.get("muzzle", pal["skin"]), 0.6)
+    lips = material("lips", pal.get("lips", pal["skin"]), 0.5)
     dark = material("nose", pal.get("nose", "#1f2a44"), 0.55)
-    brow = material("brow", pal.get("fur_tip", pal["fur"]), 0.9)
-    white = material("eye_white", "#f4f6fb", 0.2)
-    iris = material("iris", pal.get("eyes", "#3a6fd8"), 0.15, 0.0, 0.3)
-    pupil = material("pupil", "#0b0f1c", 0.1)
-    lid = material("eyelid", pal["skin"], 0.55)
+    white = material("eye_white", "#f2f4f8", 0.25)
+    pupil = material("pupil", pal.get("pupil", "#0b0f1c"), 0.15)
     parts = [
-        _ellipsoid("face_plate", skin, (0, -0.072, 1.668), (0.082, 0.06, 0.09)),
-        _ellipsoid("muzzle", light, (0, -0.112, 1.626), (0.066, 0.046, 0.04)),
-        _ellipsoid("nose", dark, (0, -0.15, 1.652), (0.025, 0.016, 0.014)),
-        _ellipsoid("mouth", dark, (0, -0.148, 1.611), (0.04, 0.007, 0.0045)),
-        _ellipsoid("forehead", brow, (0, -0.06, 1.745), (0.085, 0.06, 0.045)),
+        # flat face patch, wider than tall, only slightly proud of the head
+        _ellipsoid("face_patch", patch, (0, -0.07, 1.662), (0.096, 0.046, 0.1), 32),
+        # Lofi-style wide flat lips
+        _ellipsoid("lip_upper", lips, (0, -0.108, 1.627), (0.058, 0.018, 0.0125)),
+        _ellipsoid("lip_lower", lips, (0, -0.104, 1.611), (0.052, 0.017, 0.0115)),
+        # small flat nose with two nostrils
+        _ellipsoid("nose", skin, (0, -0.116, 1.652), (0.024, 0.014, 0.0135)),
     ]
     for sgn in (1, -1):
-        parts.append(_ellipsoid("brow", brow, (sgn * 0.036, -0.112, 1.716), (0.04, 0.026, 0.017),
-                                rot=(math.radians(-10), 0, sgn * math.radians(-12))))
-    for sgn in (1, -1):
-        x = sgn * 0.033
-        parts.append(_ellipsoid("eye", white, (x, -0.118, 1.69), (0.02, 0.014, 0.019), 24))
-        parts.append(_ellipsoid("iris", iris, (x, -0.13, 1.688), (0.011, 0.005, 0.011), 16))
-        parts.append(_ellipsoid("pupil", pupil, (x, -0.1345, 1.688), (0.0055, 0.002, 0.0055), 12))
-        lid_o = _ellipsoid("lid", lid, (x, -0.119, 1.694), (0.0225, 0.0165, 0.0165), 24)
-        bpy.context.view_layer.objects.active = lid_o
-        bpy.ops.object.mode_set(mode="EDIT")
-        bm = bmesh.from_edit_mesh(lid_o.data)
-        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.15], context="VERTS")
-        bmesh.update_edit_mesh(lid_o.data)
-        bpy.ops.object.mode_set(mode="OBJECT")
-        parts.append(lid_o)
+        parts.append(_ellipsoid("nostril", dark, (sgn * 0.0085, -0.1285, 1.649), (0.0045, 0.002, 0.003), 12))
+        x = sgn * 0.034
+        parts.append(_ellipsoid("eye", white, (x, -0.1, 1.692), (0.025, 0.012, 0.022), 24))
+        parts.append(_ellipsoid("pupil", pupil, (x - sgn * 0.004, -0.111, 1.688), (0.0125, 0.0035, 0.0125), 16))
+        # heavy upper lid covering the top half of the eye (the Lofi look)
+        lid = _ellipsoid("lid", skin, (x, -0.1, 1.694), (0.0268, 0.0138, 0.0242), 24)
+        lid.modifiers.clear()
+        _cut(lid, lambda co: co.z > -0.05)
+        lid.modifiers.new("smooth", "SUBSURF").levels = 2
+        parts.append(lid)
+        # brow ridge in skin colour, slightly furrowed
+        parts.append(_ellipsoid("brow", skin, (sgn * 0.037, -0.096, 1.719), (0.036, 0.014, 0.011),
+                                rot=(0, sgn * math.radians(-8), 0)))
+        # blue ears at the sides
+        parts.append(_ellipsoid("ear", skin, (sgn * 0.096, -0.005, 1.68), (0.014, 0.026, 0.032),
+                                rot=(0, 0, sgn * math.radians(-15))))
     for o in parts:
         gear_done(o, body, rig, "Head")
 

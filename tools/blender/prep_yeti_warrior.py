@@ -72,4 +72,8 @@ print("STATS verts", len(body.data.vertices), "faces", len(body.data.polygons),
 bpy.ops.export_scene.fbx(filepath=str(OUT / "YetiWarrior_for_Mixamo.fbx"), use_selection=False,
                          path_mode="COPY", embed_textures=True, apply_unit_scale=True, bake_space_transform=False)
 bpy.ops.export_scene.gltf(filepath=str(OUT / "yeti_warrior_static.glb"), export_format="GLB")
+obj_dir = OUT / "mixamo_obj"
+obj_dir.mkdir(exist_ok=True)
+bpy.ops.wm.obj_export(filepath=str(obj_dir / "YetiWarrior.obj"), export_materials=True, path_mode="COPY",
+                      export_uv=True, export_normals=True, forward_axis="NEGATIVE_Z", up_axis="Y")
 print("EXPORTED")
