@@ -2,69 +2,50 @@ import type { Species } from './types';
 
 export const MAX_COMPANIONS = 2;
 
-export const EMOTES = ['Flex', 'ChestBeat', 'Dab', 'Victory', 'Wave', 'Spin', 'Roar', 'Floss', 'Salute', 'Groove'];
+export const EMOTES = ['Dance'];
 
-const SIGNATURE_EMOTE: Record<string, string> = {
-  'frost-1': 'Roar', 'frost-2': 'Wave', 'frost-3': 'Salute',
-  'ember-1': 'ChestBeat', 'ember-2': 'Flex', 'ember-3': 'Victory',
-  'grove-1': 'Groove', 'grove-2': 'Spin', 'grove-3': 'ChestBeat',
-  'storm-1': 'Dab', 'storm-2': 'Floss', 'storm-3': 'Victory',
-  'shard-1': 'Spin', 'shard-2': 'Wave', 'shard-3': 'Dab',
-};
 
-type HeroSpec = [n: number, name: string, lore: string, stats: [number, number, number, number], ability: string, desc: string];
+// Heroes are CC-BY Sketchfab characters rigged to the shared animation library (credits in docs/models.md).
+const hero = (
+  id: string,
+  family: string,
+  name: string,
+  model: string,
+  height: number,
+  theme: string,
+  lore: string,
+  stats: [number, number, number, number],
+  ability: string,
+  description: string,
+  emote: string,
+): Species => ({
+  id,
+  family,
+  name,
+  model: `chars/${model}`,
+  height,
+  theme,
+  lore,
+  emote,
+  stats: { hp: stats[0], atk: stats[1], def: stats[2], spd: stats[3] },
+  ability: { name: ability, description },
+  skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: [theme, '#ffffff'] }],
+});
 
-const FAMILY: Record<string, { theme: string; swatch: [string, string] }> = {
-  frost: { theme: '#7aa2e3', swatch: ['#f4f6ff', '#7aa2e3'] },
-  ember: { theme: '#ff6b3d', swatch: ['#2e2a2a', '#ff6b3d'] },
-  grove: { theme: '#5fbf6a', swatch: ['#6f8f4a', '#9fd29a'] },
-  storm: { theme: '#5ad2ff', swatch: ['#8a90a0', '#5ad2ff'] },
-  shard: { theme: '#b48cff', swatch: ['#c9b2f5', '#8b5cf6'] },
-};
-
-const SPECS: Record<string, HeroSpec[]> = {
-  frost: [
-    [1, 'Frost Herald', 'Sworn guard of the fallen princess. Its roar still carries the royal sigil.', [8, 7, 7, 6], 'Glacier Roar', 'A booming roar that freezes nearby foes in place.'],
-    [2, 'Frost Elder', 'Keeper of the old yeti songs. Remembers every winter since the first shard fell.', [9, 5, 8, 4], 'Hymn of Ice', 'Heals the party and coats them in protective frost.'],
-    [3, 'Frost Ranger', 'Tracker of the high passes. Never lost a trail, never lost a friend.', [7, 7, 6, 9], 'Snowblind Volley', 'Hurls a flurry of ice shards that blind and slow.'],
-  ],
-  ember: [
-    [1, 'Ember Brawler', 'Fights with fists first and an axe second. Usually both.', [8, 9, 6, 6], 'Magma Slam', 'Smashes the ground, leaving a pool of burning lava.'],
-    [2, 'Ember Reaver', 'Its chest burns hotter every time it is wronged. It has been wronged a lot.', [7, 10, 5, 6], 'Pyre Strike', 'A flaming overhead blow that ignites everything around it.'],
-    [3, 'Ember Ashwalker', 'Walked out of the burning palace alive. Saw a shape in the smoke.', [8, 7, 7, 6], 'Cinder Ward', 'Wraps the party in embers that burn attackers.'],
-  ],
-  grove: [
-    [1, 'Grove Wanderer', 'Drifts between meadows collecting stories. One of them is about the killer.', [7, 6, 7, 8], 'Pollen Drift', 'A cloud of spores that puts enemies to sleep.'],
-    [2, 'Grove Shaman', 'Speaks for the old trees. The trees are very angry.', [8, 8, 7, 5], 'Thornwall', 'Raises a wall of roots that blocks attacks and traps enemies.'],
-    [3, 'Grove Warden', 'Wears a bead for every promise kept. The necklace is long.', [10, 6, 9, 4], 'Ironbark', 'Hardens into living wood, shrugging off damage.'],
-  ],
-  storm: [
-    [1, 'Storm Phantom', 'Seen only in lightning flashes. Some say it is not one yeti but many.', [6, 8, 5, 10], 'Thunder Dash', 'Blinks forward in a bolt of lightning, shocking everything it passes.'],
-    [2, 'Storm Caller', 'Carries a lantern full of captured lightning. Do not ask how.', [7, 9, 5, 8], 'Chain Lightning', 'A bolt that leaps from enemy to enemy.'],
-    [3, 'Storm Tinkerer', 'Builds gadgets from storm-struck scrap. Half of them work.', [7, 7, 7, 8], 'Static Trap', 'Drops a charged coil that stuns anything that steps on it.'],
-  ],
-  shard: [
-    [1, 'Shard Seer', 'The shard in its heart glows brighter near the truth.', [6, 9, 5, 7], 'Crystal Storm', 'Fires a spray of crystal shards that seek out nearby enemies.'],
-    [2, 'Shard Monarch', 'Claims the empty throne by right of crystal. Not everyone agrees.', [8, 8, 7, 5], 'Prism Crown', 'A crown of light that empowers the whole party.'],
-    [3, 'Shard Oracle', 'Has foreseen how the war ends. Refuses to say.', [7, 8, 6, 7], 'Fate Mirror', 'Reflects the next attack back at its owner.'],
-  ],
-};
-
-// Each hero has its own AI-generated model at public/models/<id>.glb (concepts in assets/concepts).
-export const HEROES: Species[] = Object.entries(SPECS).flatMap(([family, list]) =>
-  list.map(([n, name, lore, [hp, atk, def, spd], ability, description]) => ({
-    id: `${family}-${n}`,
-    family,
-    emote: SIGNATURE_EMOTE[`${family}-${n}`],
-    name,
-    lore,
-    theme: FAMILY[family].theme,
-    height: 1.95,
-    stats: { hp, atk, def, spd },
-    ability: { name: ability, description },
-    skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: FAMILY[family].swatch }],
-  })),
-);
+export const HEROES: Species[] = [
+  hero('yeti-warlord', 'yetis', 'Tundra Warlord', 'yeti_warrior', 2.1, '#8b6cff',
+    'Horned chieftain of the high glaciers. Swore to find whoever killed the princess.', [9, 9, 7, 4],
+    'Glacier Slam', 'Smashes both fists down, cracking the ground and freezing nearby foes.', 'Dance'),
+  hero('frosty', 'yetis', 'Frosty', 'frosty_yeti', 1.9, '#7aa2e3',
+    'Gentle giant of the snow caves. Hugs friends, hurls boulders at everyone else.', [10, 7, 8, 5],
+    'Avalanche Roar', 'A roar that sends a wall of snow rolling over enemies.', 'Dance'),
+  hero('paladin', 'knights', 'Sir Bastion', 'paladin', 1.7, '#e6c35a',
+    'Last knight of the princess guard. Blames himself for the night she fell.', [8, 7, 10, 5],
+    'Shield of Dawn', 'Raises a radiant barrier that blocks attacks for the whole party.', 'Dance'),
+  hero('goblin-tinker', 'goblins', 'Grix', 'goblin', 1.6, '#5ad2ff',
+    'Sly goblin tinkerer. Knows every tunnel in Lophidonia and sells maps to all sides.', [6, 7, 5, 10],
+    'Bomb Toss', 'Lobs a sputtering bomb that knocks enemies off their feet.', 'Dance'),
+];
 
 export const COMPANIONS: Species[] = [
   {

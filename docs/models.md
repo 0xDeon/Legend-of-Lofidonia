@@ -33,3 +33,12 @@ For a closer match to the official Lofi art: Meshy **Image to 3D** with `assets/
 https://sketchfab.com/3d-models/gart220-yeti-warrior-oskars-samovics-374e3c73b57048659eff223603e54926
 Licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Recoloured and re-dressed per hero family.
 Prepared with tools/blender/prep_yeti_warrior.py; rigged and animated with Adobe Mixamo.
+
+## Playable heroes (CC BY 4.0, rigged to the Universal Animation Library)
+
+- Frosty: "Frosty Yeti" by abdul.hekim010 — https://sketchfab.com/3d-models/frosty-yeti-86dddeb0a51541419207a468cb3bcf23
+- Sir Bastion: "Stylized Paladin - Character Design" by Berk Gedik — https://sketchfab.com/3d-models/stylized-paladin-character-design-35929f9b6eb24419b1c27f5d72e6dc3c
+- Grix: "Goblin" by Groccel — https://sketchfab.com/3d-models/goblin-a9c552c5d45744aabb1354e3e07827a4
+- Tundra Warlord: see Yeti Warrior above.
+In progress: "Bulky Knight" by Arthur Krut — https://sketchfab.com/3d-models/bulky-knight-002a90cbf12941b792f9685546a7502c
+Licence for all: https://creativecommons.org/licenses/by/4.0/
