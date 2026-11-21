@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Skin, Species } from '../data/types';
@@ -84,6 +85,9 @@ export function formatStat(v: number): string {
 }
 
 const loader = new GLTFLoader();
+const draco = new DRACOLoader();
+draco.setDecoderPath('/draco/');
+loader.setDRACOLoader(draco);
 const cache = new Map<string, Promise<GLTF>>();
 
 function load(url: string): Promise<GLTF> {

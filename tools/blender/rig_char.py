@@ -36,6 +36,15 @@ def mirror(v, side):
     return Vector((v.x if side == "l" else -v.x, v.y, v.z))
 
 
+RAW = CHARS[CID]["rig"]
+
+
+def lm(key, side):
+    """Per-side landmark (key_l / key_r, real coordinates) or the mirrored symmetric one."""
+    k = f"{key}_{side}"
+    return Vector(RAW[k]) if k in RAW else mirror(L[key], side)
+
+
 def load_ual():
     bpy.ops.import_scene.gltf(filepath=str(UAL))
     rig = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
@@ -64,9 +73,9 @@ def fit_b(rig):
     spine_s = (NECK_TOP - PELVIS.z) / (old["neck_01"][1].z - old["pelvis"][0].z)
     lengths = {}
     for side in "lr":
-        lengths[f"upperarm_{side}"] = (ELBOW - SHOULDER).length
-        lengths[f"lowerarm_{side}"] = (WRIST - ELBOW).length
-        lengths[f"hand_{side}"] = (HAND_TIP - WRIST).length * 0.45
+        lengths[f"upperarm_{side}"] = (lm("elbow", side) - lm("shoulder", side)).length
+        lengths[f"lowerarm_{side}"] = (lm("wrist", side) - lm("elbow", side)).length
+        lengths[f"hand_{side}"] = (lm("hand_tip", side) - lm("wrist", side)).length * 0.45
         lengths[f"thigh_{side}"] = (KNEE - HIP).length
         lengths[f"calf_{side}"] = (ANKLE - KNEE).length
 
@@ -90,7 +99,7 @@ def fit_b(rig):
         elif b.name.startswith("thigh_"):
             h = mirror(HIP, b.name[-1])
         elif b.name.startswith("upperarm_"):
-            h = mirror(SHOULDER, b.name[-1])
+            h = lm("shoulder", b.name[-1])
         elif b.parent is None:
             h = oh.copy()
         else:
@@ -129,11 +138,11 @@ def make_a(rig_b):
         old_hand_head = ha.head.copy()
         old_hand_dir = (ha.tail - ha.head).normalized()
         shoulder = up.head.copy()
-        up.tail = mirror(ELBOW, side)
+        up.tail = lm("elbow", side)
         lo.head = up.tail.copy()
-        lo.tail = mirror(WRIST, side)
+        lo.tail = lm("wrist", side)
         ha.head = lo.tail.copy()
-        ha.tail = ha.head + (mirror(HAND_TIP, side) - ha.head).normalized() * (ha.tail - old_hand_head).length
+        ha.tail = ha.head + (lm("hand_tip", side) - ha.head).normalized() * (ha.tail - old_hand_head).length
         q = old_hand_dir.rotation_difference((ha.tail - ha.head).normalized())
         for c in ha.children_recursive:
             for attr in ("head", "tail"):
@@ -207,6 +216,66 @@ def distance_weights(proxy, rig):
 ARM_PREFIX = ("clavicle", "upperarm", "lowerarm", "hand", "index", "middle", "pinky", "ring", "thumb")
 
 
+def skirt(mesh):
+    """Skirts, tassets and loincloths: blend thigh with pelvis so they swing instead of tearing."""
+    rng = RAW.get("skirt")
+    if not rng:
+        return
+    z0, z1 = rng
+    pel = mesh.vertex_groups.get("pelvis") or mesh.vertex_groups.new(name="pelvis")
+    th = {s_: mesh.vertex_groups.get(f"thigh_{s_}") or mesh.vertex_groups.new(name=f"thigh_{s_}") for s_ in "lr"}
+    keep = {"pelvis", "thigh_l", "thigh_r"}
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    n = 0
+    for v in mesh.data.vertices:
+        p = mesh.matrix_world @ v.co
+        if not (z0 < p.z < z1) or abs(p.x) > HIP.x * 2.2:
+            continue
+        for g in list(v.groups):
+            if names[g.group] not in keep:
+                mesh.vertex_groups[names[g.group]].remove([v.index])
+        t = (p.z - z0) / (z1 - z0)              # 0 at hem, 1 at waist
+        centre = max(0.0, 1.0 - abs(p.x) / max(HIP.x * 0.6, 1e-3))
+        w_pel = min(1.0, 0.35 + 0.5 * t + 0.6 * centre)
+        side = "l" if p.x >= 0 else "r"
+        pel.add([v.index], w_pel, "REPLACE")
+        th[side].add([v.index], 1.0 - w_pel, "REPLACE")
+        th["r" if side == "l" else "l"].remove([v.index])
+        n += 1
+    print("SKIRT blended", n)
+
+
+def fill_empty(mesh, rig):
+    """Give every unweighted vertex its nearest region-appropriate bone (unweighted vertices collapse in game)."""
+    from mathutils.geometry import intersect_point_line
+    segs = {b.name: (rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local) for b in rig.data.bones
+            if b.name != "root"}
+    fixed = 0
+    for v in mesh.data.vertices:
+        if any(g.weight > 0.001 for g in v.groups):
+            continue
+        p = mesh.matrix_world @ v.co
+        best, bd = None, 1e9
+        for n, (h, t) in segs.items():
+            if n.endswith("_l") and p.x < -0.006 or n.endswith("_r") and p.x > 0.006:
+                continue
+            if p.z > NECK_TOP + 0.02 and n not in ("Head", "neck_01"):
+                continue
+            if p.z > KNEE.z and abs(p.x) > HIP.x * 2.0 and n.startswith(("thigh", "calf", "foot", "ball")):
+                continue
+            if p.z < (KNEE.z + ANKLE.z) / 2 + 0.04 and n.startswith(ARM_PREFIX):
+                continue
+            q, f = intersect_point_line(p, h, t)
+            f = min(1.0, max(0.0, f))
+            d = (p - (h + (t - h) * f)).length
+            if d < bd:
+                best, bd = n, d
+        g = mesh.vertex_groups.get(best) or mesh.vertex_groups.new(name=best)
+        g.add([v.index], 1.0, "REPLACE")
+        fixed += 1
+    print("FILL_EMPTY fixed", fixed)
+
+
 def clean_feet(mesh):
     """Feet and shins never follow arm bones (heat can leak from hanging hands into feet)."""
     limit = (KNEE.z + ANKLE.z) / 2 + 0.04
@@ -226,6 +295,26 @@ def clean_feet(mesh):
             if foot[side]:
                 foot[side].add([v.index], 1.0, "REPLACE")
         fixed += 1
+    # head region follows only head/neck; outstretched hands never follow legs
+    head_g = mesh.vertex_groups.get("Head")
+    regional = 0
+    for v in mesh.data.vertices:
+        p = mesh.matrix_world @ v.co
+        live = [g for g in v.groups if g.weight > 0]
+        if p.z > NECK_TOP + 0.02:
+            bad = [g for g in live if names[g.group] not in ("Head", "neck_01")]
+        elif p.z > KNEE.z and abs(p.x) > HIP.x * 2.0:
+            bad = [g for g in live if names[g.group].startswith(("thigh", "calf", "foot", "ball"))]
+        else:
+            continue
+        if not bad:
+            continue
+        for g in bad:
+            mesh.vertex_groups[names[g.group]].remove([v.index])
+        if not any(g.weight > 0.001 for g in v.groups) and p.z > NECK_TOP and head_g:
+            head_g.add([v.index], 1.0, "REPLACE")
+        regional += 1
+    print("CLEAN_REGIONS fixed", regional)
     # no vertex follows a limb bone of the opposite side
     sided = 0
     for v in mesh.data.vertices:
@@ -255,7 +344,7 @@ def bind(mesh, rig, prefer_heat=True):
         mesh.modifiers.remove(m)
     mesh.vertex_groups.clear()
     ok = False
-    if prefer_heat:
+    for voxel in ((0.024, 0.032, 0.02, 0.04) if prefer_heat else ()):
         proxy = mesh.copy()
         proxy.data = mesh.data.copy()
         proxy.name = "proxy"
@@ -265,13 +354,13 @@ def bind(mesh, rig, prefer_heat=True):
         bpy.context.view_layer.objects.active = proxy
         rem = proxy.modifiers.new("remesh", "REMESH")
         rem.mode = "VOXEL"
-        rem.voxel_size = 0.024
+        rem.voxel_size = voxel
         bpy.ops.object.modifier_apply(modifier=rem.name)
         rig.select_set(True)
         bpy.context.view_layer.objects.active = rig
         bpy.ops.object.parent_set(type="ARMATURE_AUTO")
         pg = {g.group for v in proxy.data.vertices for g in v.groups if g.weight > 0.01}
-        print("PROXY", rig.name, "heat groups:", len(pg))
+        print("PROXY", rig.name, "voxel", voxel, "heat groups:", len(pg))
         if len(pg) >= 20:
             ok = True
             for g in proxy.vertex_groups:
@@ -288,11 +377,15 @@ def bind(mesh, rig, prefer_heat=True):
             bpy.context.view_layer.objects.active = mesh
             bpy.ops.object.modifier_apply(modifier=dt.name)
         bpy.data.objects.remove(proxy, do_unlink=True)
+        if ok:
+            break
     if not ok:
         mesh.vertex_groups.clear()
         distance_weights(mesh, rig)
         print("DISTANCE weights on", mesh.name)
     clean_feet(mesh)
+    fill_empty(mesh, rig)
+    skirt(mesh)
     mesh.parent = rig
     mesh.matrix_parent_inverse = rig.matrix_world.inverted()
     mod = mesh.modifiers.new("Armature", "ARMATURE")

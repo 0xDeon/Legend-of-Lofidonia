@@ -85,7 +85,7 @@ export function createMenuUI(
         .map(
           (s, i) => `${
             s.family && s.family !== roster[i - 1]?.family
-              ? `<li class="family-head" style="--theme:${s.theme}">${esc(s.family)} family</li>`
+              ? `<li class="family-head" style="--theme:${s.theme}">${esc(s.family)}</li>`
               : ''
           }<li><button class="hero-card" type="button" data-i="${i}" style="--theme:${s.theme}" aria-label="${esc(s.name)}">
             <img src="/portraits/${s.id}.png" alt="" loading="lazy" onerror="this.remove()" />
@@ -214,7 +214,7 @@ export function createMenuUI(
     lore.textContent = species.lore;
     q<HTMLElement>('.emote-name').textContent = species.emote ? `/ ${species.emote.replace(/([a-z])([A-Z])/g, '$1 $2')}` : '';
     q<HTMLElement>('.hd-name').textContent = species.name;
-    q<HTMLElement>('.hd-family').textContent = species.family ? `${species.family} family` : '';
+    q<HTMLElement>('.hd-family').textContent = species.family ?? '';
     abilityName.textContent = species.ability.name;
     abilityDesc.textContent = species.ability.description;
     skinName.textContent = skin.name;
