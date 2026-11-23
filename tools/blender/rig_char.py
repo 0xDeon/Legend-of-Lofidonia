@@ -396,8 +396,20 @@ def clean_feet(mesh):
             bad = [g for g in live if names[g.group] not in ("Head", "neck_01")]
         elif T_POSED[0] and abs(p.x) > abs(SHOULDER.x) + 0.08 and abs(p.z - SHOULDER.z) < RAW.get("arm_band_z", 0.2) and abs(p.y - SHOULDER.y) < RAW.get("arm_band_y", 0.16):
             bad = [g for g in live if not names[g.group].startswith(ARM_PREFIX)]
-        elif RAW.get("a_hip_block") and not T_POSED[0] and p.z < HIP.z + 0.12 and abs(p.x) < HIP.x + RAW.get("thigh_halfwidth", 0.08):
-            bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
+        elif RAW.get("a_hip_block") and not T_POSED[0] and p.z < HIP.z + 0.15:
+            side = "l" if p.x >= 0 else "r"
+            from mathutils.geometry import intersect_point_line as _ipl
+
+            def _seg(q, a_, b_):
+                _, f_ = _ipl(q, a_, b_)
+                f_ = min(1.0, max(0.0, f_))
+                return (q - (a_ + (b_ - a_) * f_)).length
+            d_arm = min(_seg(p, lm("elbow", side), lm("wrist", side)), _seg(p, lm("wrist", side), lm("hand_tip", side)))
+            d_leg = _seg(p, mirror(HIP, side), mirror(KNEE, side))
+            if d_arm < d_leg:
+                bad = [g for g in live if not names[g.group].startswith(ARM_PREFIX)]
+            else:
+                bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
         elif RAW.get("skirt") and RAW["skirt"][0] < p.z < RAW["skirt"][1] and abs(p.x) < HIP.x * 2.4:
             bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
         elif p.z > KNEE.z and abs(p.x) > HIP.x * 2.0:
@@ -441,7 +453,7 @@ def bind(mesh, rig, prefer_heat=True):
         mesh.modifiers.remove(m)
     mesh.vertex_groups.clear()
     ok = False
-    for voxel in ((0.024, 0.032, 0.02, 0.04) if prefer_heat else ()):
+    for voxel in ((tuple(RAW["voxels"]) if RAW.get("voxels") else (0.024, 0.032, 0.02, 0.04)) if prefer_heat else ()):
         proxy = mesh.copy()
         proxy.data = mesh.data.copy()
         proxy.name = "proxy"
@@ -508,6 +520,7 @@ def remove_stretch(mesh, rig):
     worst = {}
     poses = [
         {"upperarm_l": (0, 0, -1.2), "upperarm_r": (0, 0, 1.2), "lowerarm_l": (0, 0, -0.6), "lowerarm_r": (0, 0, 0.6)},
+        {"upperarm_l": (0, 0, 0.9), "upperarm_r": (0, 0, -0.9), "lowerarm_l": (0, -1.2, 0), "lowerarm_r": (0, 1.2, 0)},
     ]
     rest = {v.index: v.co.copy() for v in mesh.data.vertices}
     edges = [(e.vertices[0], e.vertices[1], (rest[e.vertices[0]] - rest[e.vertices[1]]).length) for e in mesh.data.edges]
@@ -541,6 +554,29 @@ def remove_stretch(mesh, rig):
     bm.to_mesh(mesh.data)
     bm.free()
     print("STRETCH removed faces", len(kill), "verts flagged", len(bad))
+
+
+def drop_bake_stretch(mesh, lengths0):
+    """Delete faces that the A-pose -> T-pose bake stretched (tears between arms and body)."""
+    import bmesh
+    limit = RAW.get("bake_stretch_limit")
+    if not limit:
+        return
+    bad = set()
+    for e, l0 in zip(mesh.data.edges, lengths0):
+        if l0 < 1e-5:
+            continue
+        a_, b_ = e.vertices
+        if (mesh.data.vertices[a_].co - mesh.data.vertices[b_].co).length / l0 > limit:
+            bad.update((a_, b_))
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    kill = [f for f in bm.faces if sum(1 for v in f.verts if v.index in bad) >= 2]
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(mesh.data)
+    bm.free()
+    print("BAKE_STRETCH removed faces", len(kill))
 
 
 def aim_pose(rig_a, rig_b):
@@ -578,8 +614,10 @@ def main():
     mesh = load_yeti()
     if not bind(mesh, rig_a):
         raise SystemExit("auto weights failed on A")
+    lengths0 = [(mesh.data.vertices[e.vertices[0]].co - mesh.data.vertices[e.vertices[1]].co).length for e in mesh.data.edges]
     aim_pose(rig_a, rig_b)
     bake(mesh)
+    drop_bake_stretch(mesh, lengths0)
     bpy.data.objects.remove(rig_a, do_unlink=True)
     T_POSED[0] = True
     if not bind(mesh, rig_b):

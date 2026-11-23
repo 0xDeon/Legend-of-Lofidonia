@@ -4,6 +4,8 @@ import { COMPANIONS, HEROES as ROSTER, MAX_COMPANIONS } from '../data/roster';
 import type { Selection } from '../data/types';
 import type { GameView } from '../engine/sceneManager';
 import { loadSelection, toggleCompanion } from '../game/selection';
+import { WEAPON_INFO, type Weapon } from '../game/weapons';
+import { mounts } from '../game/weaponMounts';
 import { current, initialState, nextSkin, nextSpecies, toSelection, type PickerState } from '../picker/pickerState';
 import { createMenuUI, type Tab } from './menuUI';
 import { buildStage } from './stage';
@@ -55,6 +57,15 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
   let panelTarget = 0;
   let size = { w: 1, h: 1 };
 
+  let weapon: Weapon = saved?.weapon ?? 'fists';
+  async function mountBack(c: Character) {
+    c.unmountAll();
+    for (const part of WEAPON_INFO[weapon].parts) {
+      const m = mounts(part.hand, part.headUp).back;
+      await c.mount(`/models/weapons/${part.model}.glb`, m.bone, part.length, m.dir, m.face, m.offset);
+    }
+  }
+
   const ui = createMenuUI(document.getElementById('ui')!, ROSTER, COMPANIONS, MAX_COMPANIONS, saved !== null, {
     tab: setTab,
     species: (d) => {
@@ -64,7 +75,12 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     pickSpecies: (i) => set({ speciesIndex: i, skinIndex: 0 }),
     skin: (d) => set(nextSkin(state, ROSTER, d)),
     pickSkin: (i) => set({ speciesIndex: state.speciesIndex, skinIndex: i }),
-    begin: () => start(toSelection(state, ROSTER, party)),
+    begin: () => start({ ...toSelection(state, ROSTER, party), weapon }),
+    weapon: (w) => {
+      weapon = w as Weapon;
+      ui.renderWeapon(weapon);
+      if (character) void mountBack(character);
+    },
     emote: (name) => {
       const sp = current(state, ROSTER).species;
       const e = name ?? sp.emote;
@@ -75,7 +91,7 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
       ui.renderParty(party);
       syncParty();
     },
-    continueGame: () => start(toSelection(state, ROSTER, party)),
+    continueGame: () => start({ ...toSelection(state, ROSTER, party), weapon }),
   });
 
   function setTab(t: Tab) {
@@ -105,10 +121,12 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     character?.dispose();
     character = c;
     holder.add(c.root);
+    void mountBack(c);
     popT = 0;
     if (species.emote) setTimeout(() => character === c && c.emote(species.emote!), 350);
   }
   set(state, true);
+  ui.renderWeapon(weapon);
   ui.renderParty(party);
   syncParty();
 

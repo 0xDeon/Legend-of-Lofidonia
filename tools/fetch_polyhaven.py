@@ -21,7 +21,7 @@ TEXTURES = {  # game name -> poly haven id
 }
 MAPS = {"diff": "Diffuse", "nor_gl": "nor_gl", "rough": "Rough"}
 HDRI = "kloofendal_48d_partly_cloudy_puresky"
-MODELS = ["rock_moss_set_01", "rock_moss_set_02", "boulder_01", "fir_sapling", "pine_sapling_small", "tree_stump_01",
+MODELS = ["antique_katana_01", "kite_shield", "ornate_war_hammer", "wooden_axe_02", "rock_moss_set_01", "rock_moss_set_02", "boulder_01", "fir_sapling", "pine_sapling_small", "tree_stump_01",
           "fern_02", "dead_tree_trunk_02"]
 
 

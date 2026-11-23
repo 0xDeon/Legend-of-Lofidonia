@@ -1,4 +1,4 @@
-import type { Input } from './movement';
+import type { ActorInput as Input } from './actor';
 
 const KEYS: Record<string, keyof Input> = {
   KeyW: 'forward',
@@ -12,14 +12,17 @@ const KEYS: Record<string, keyof Input> = {
   ShiftLeft: 'sprint',
   ShiftRight: 'sprint',
   Space: 'jump',
+  KeyC: 'crouch',
+  ControlLeft: 'crouch',
 };
 
 export function createInput() {
-  const state: Input = { forward: false, back: false, left: false, right: false, sprint: false, jump: false };
+  const state: Input = { forward: false, back: false, left: false, right: false, sprint: false, jump: false, crouch: false, dive: false };
   const set = (e: KeyboardEvent, v: boolean) => {
     const k = KEYS[e.code];
     if (!k) return;
     state[k] = v;
+    if (k === 'crouch') state.dive = v;
     e.preventDefault();
   };
   const down = (e: KeyboardEvent) => set(e, true);
