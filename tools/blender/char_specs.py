@@ -10,7 +10,7 @@ Landmarks (filled after probing, left side +x, metres): pelvis, hip, knee, ankle
 
 CHARS = {
     "kelvin": {"dir": "kelvin__deadlock_hero_model", "height": 1.85, "turn": 0, "drop": ["Icosphere"], "faces": 60000,
-               "drop_bones": ["weapon_bone", "muzzle", "barrel", "lock_", "rack_", "front_grip"],
+               "drop_bones": ["weapon_bone", "muzzle", "barrel", "lock_", "rack_", "front_grip", "dangly", "back_strap"],
                "straighten": {"pelvis": "pelvis_80", "spine": ["spine_0_63", "spine_1_61", "spine_2_60", "spine_3_59", "neck_0_1", "head_0"],
                               "chest": "spine_3_59", "shoulders": ["arm_upper_L_19", "arm_upper_R_48"],
                               "legs": [["leg_upper_L_69", "leg_lower_L_66"], ["leg_upper_R_75", "leg_lower_R_72"]]},
@@ -18,7 +18,7 @@ CHARS = {
                          "upper_R": "arm_upper_R_48", "lower_R": "arm_lower_R_47", "hand_R": "hand_R_46"},
                "rig": {"pelvis": (0, -0.15, 0.8), "neck_top": 1.6, "hip": (0.12, -0.17, 0.7), "knee": (0.2, -0.2, 0.38),
                        "ankle": (0.28, -0.18, 0.1), "shoulder": (0.24, -0.06, 1.45), "elbow": (0.55, -0.06, 1.44),
-                       "wrist": (0.8, -0.06, 1.42), "hand_tip": (0.96, -0.06, 1.4), "skirt": (0.62, 0.95),
+                       "wrist": (0.8, -0.06, 1.42), "hand_tip": (0.96, -0.06, 1.4), "skirt": (0.62, 0.95), "rigid": {"backpack": "spine_03"}, "arm_band_y": 0.32, "arm_band_z": 0.3,
                        "finger_scale": 1.2, "foot_scale": 1.2}},
     "yeti_warrior": {"dir": None, "height": 2.0, "turn": 0, "drop": [], "faces": 20000, "rig": {"pelvis": (0, 0.02, 0.78), "neck_top": 1.6, "hip": (0.19, 0, 0.72), "knee": (0.2, -0.01, 0.36), "ankle": (0.2, 0.03, 0.09), "shoulder": (0.42, 0.04, 1.38), "elbow": (0.72, 0.02, 1.05), "wrist": (0.84, -0.03, 0.72), "hand_tip": (0.88, -0.06, 0.58), "finger_scale": 1.45, "foot_scale": 1.45}},
     "frosty_yeti": {"dir": "frosty_yeti", "height": 1.9, "turn": 0, "drop": [], "faces": 150000, "rig": {'pelvis': (0, 0, 0.62), 'neck_top': 1.55, 'hip': (0.25, 0, 0.5), 'knee': (0.3, -0.02, 0.24), 'ankle': (0.3, 0.02, 0.08), 'shoulder': (0.5, 0, 1.28), 'elbow': (0.62, 0, 0.92), 'wrist': (0.66, -0.02, 0.6), 'hand_tip': (0.68, -0.04, 0.45), 'finger_scale': 1.6, 'foot_scale': 1.6}},

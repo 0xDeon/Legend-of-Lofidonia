@@ -59,8 +59,8 @@ def main():
             for v in bm.verts:
                 d = v[dl]
                 if d:
-                    top = max(d.items(), key=lambda kv: kv[1])[0]
-                    if any(k in names.get(top, "") for k in drop_bones):
+                    w = sum(val for gi, val in d.items() if any(k in names.get(gi, "") for k in drop_bones))
+                    if w > 0.2:
                         kill.append(v)
             bmesh.ops.delete(bm, geom=kill, context="VERTS")
             bm.to_mesh(m.data)

@@ -2,7 +2,12 @@ import type { Species } from './types';
 
 export const MAX_COMPANIONS = 2;
 
-export const EMOTES = ['Dance'];
+export const EMOTES = [
+  'GangnamStyle', 'HipHop', 'RobotDance', 'ChickenDance', 'Salsa', 'Maraschino', 'Thriller', 'Breakdance',
+  'Flair', 'Uprock', 'Freeze', 'Victory', 'Taunt', 'Shrug', 'Battlecry', 'Flex',
+];
+
+const CREATURE = { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run', attack: 'Mutant_Swipe', jump: 'Mutant_Jump' };
 
 
 // Heroes are CC-BY Sketchfab characters rigged to the shared animation library (credits in docs/models.md).
@@ -18,6 +23,7 @@ const hero = (
   ability: string,
   description: string,
   emote: string,
+  clips?: Species['clips'],
 ): Species => ({
   id,
   family,
@@ -27,6 +33,7 @@ const hero = (
   theme,
   lore,
   emote,
+  clips,
   stats: { hp: stats[0], atk: stats[1], def: stats[2], spd: stats[3] },
   ability: { name: ability, description },
   skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: [theme, '#ffffff'] }],
@@ -35,19 +42,19 @@ const hero = (
 export const HEROES: Species[] = [
   hero('yeti-warlord', 'yetis', 'Tundra Warlord', 'yeti_warrior', 2.35, '#8b6cff',
     'Horned chieftain of the high glaciers. Swore to find whoever killed the princess.', [9, 9, 7, 4],
-    'Glacier Slam', 'Smashes both fists down, cracking the ground and freezing nearby foes.', 'Dance'),
+    'Glacier Slam', 'Smashes both fists down, cracking the ground and freezing nearby foes.', 'Battlecry', CREATURE),
   hero('frosty', 'yetis', 'Frosty', 'frosty_yeti', 2.35, '#7aa2e3',
     'Gentle giant of the snow caves. Hugs friends, hurls boulders at everyone else.', [10, 7, 8, 5],
-    'Avalanche Roar', 'A roar that sends a wall of snow rolling over enemies.', 'Dance'),
+    'Avalanche Roar', 'A roar that sends a wall of snow rolling over enemies.', 'Flex', CREATURE),
   hero('kelvin', 'frostfolk', 'Kelvin', 'kelvin', 2.35, '#5aa0e6',
     'Arctic tracker who has crossed every ice field in Lophidonia. Hunts yeti poachers for a living.', [8, 8, 7, 6],
-    'Frost Lance', 'Throws a spear of ice that pins the first enemy it hits.', 'Dance'),
+    'Frost Lance', 'Throws a spear of ice that pins the first enemy it hits.', 'GangnamStyle'),
   hero('paladin', 'knights', 'Sir Bastion', 'paladin', 2.3, '#e6c35a',
     'Last knight of the princess guard. Blames himself for the night she fell.', [8, 7, 10, 5],
-    'Shield of Dawn', 'Raises a radiant barrier that blocks attacks for the whole party.', 'Dance'),
+    'Shield of Dawn', 'Raises a radiant barrier that blocks attacks for the whole party.', 'Victory'),
   hero('goblin-tinker', 'goblins', 'Grix', 'goblin', 2.35, '#5ad2ff',
     'Sly goblin tinkerer. Knows every tunnel in Lophidonia and sells maps to all sides.', [6, 7, 5, 10],
-    'Bomb Toss', 'Lobs a sputtering bomb that knocks enemies off their feet.', 'Dance'),
+    'Bomb Toss', 'Lobs a sputtering bomb that knocks enemies off their feet.', 'Breakdance'),
 ];
 
 export const COMPANIONS: Species[] = [

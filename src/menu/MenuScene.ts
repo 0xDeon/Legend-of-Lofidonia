@@ -65,9 +65,10 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     skin: (d) => set(nextSkin(state, ROSTER, d)),
     pickSkin: (i) => set({ speciesIndex: state.speciesIndex, skinIndex: i }),
     begin: () => start(toSelection(state, ROSTER, party)),
-    emote: () => {
+    emote: (name) => {
       const sp = current(state, ROSTER).species;
-      if (sp.emote) character?.emote(sp.emote);
+      const e = name ?? sp.emote;
+      if (e) character?.emote(e);
     },
     toggleCompanion: (id) => {
       party = toggleCompanion(party, id, MAX_COMPANIONS);

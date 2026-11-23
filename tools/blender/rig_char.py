@@ -217,6 +217,29 @@ T_POSED = [False]
 ARM_PREFIX = ("clavicle", "upperarm", "lowerarm", "hand", "index", "middle", "pinky", "ring", "thumb")
 
 
+def rigid_parts(mesh):
+    """Accessories (backpacks, shields) bound 100% to one bone, by material name."""
+    spec = RAW.get("rigid") or {}
+    if not spec:
+        return
+    vmat = {}
+    for p in mesh.data.polygons:
+        mname = mesh.material_slots[p.material_index].material.name if mesh.material_slots else ""
+        for vi in p.vertices:
+            vmat[vi] = mname
+    groups = {g.index: g for g in mesh.vertex_groups}
+    n = 0
+    for v in mesh.data.vertices:
+        bone = next((b for k, b in spec.items() if k in vmat.get(v.index, "")), None)
+        if not bone:
+            continue
+        for g in list(v.groups):
+            groups[g.group].remove([v.index])
+        (mesh.vertex_groups.get(bone) or mesh.vertex_groups.new(name=bone)).add([v.index], 1.0, "REPLACE")
+        n += 1
+    print("RIGID parts", n)
+
+
 def skirt(mesh):
     """Skirts, tassets and loincloths: blend thigh with pelvis so they swing instead of tearing."""
     rng = RAW.get("skirt")
@@ -304,7 +327,7 @@ def clean_feet(mesh):
         live = [g for g in v.groups if g.weight > 0]
         if p.z > NECK_TOP + 0.02:
             bad = [g for g in live if names[g.group] not in ("Head", "neck_01")]
-        elif T_POSED[0] and abs(p.x) > abs(SHOULDER.x) + 0.08 and abs(p.z - SHOULDER.z) < 0.2 and abs(p.y - SHOULDER.y) < 0.16:
+        elif T_POSED[0] and abs(p.x) > abs(SHOULDER.x) + 0.08 and abs(p.z - SHOULDER.z) < RAW.get("arm_band_z", 0.2) and abs(p.y - SHOULDER.y) < RAW.get("arm_band_y", 0.16):
             bad = [g for g in live if not names[g.group].startswith(ARM_PREFIX)]
         elif not T_POSED[0] and p.z < HIP.z + 0.12 and abs(p.x) < HIP.x + RAW.get("thigh_halfwidth", 0.08):
             bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
@@ -393,6 +416,7 @@ def bind(mesh, rig, prefer_heat=True):
     clean_feet(mesh)
     fill_empty(mesh, rig)
     skirt(mesh)
+    rigid_parts(mesh)
     mesh.parent = rig
     mesh.matrix_parent_inverse = rig.matrix_world.inverted()
     mod = mesh.modifiers.new("Armature", "ARMATURE")
@@ -400,6 +424,54 @@ def bind(mesh, rig, prefer_heat=True):
     groups = {g.group for v in mesh.data.vertices for g in v.groups if g.weight > 0.01}
     print("BIND", rig.name, "weighted vertex groups:", len(groups), "of", len(mesh.vertex_groups))
     return len(groups)
+
+
+def remove_stretch(mesh, rig):
+    """Pose arms down and legs forward; delete faces whose edges stretch > STRETCH x (rig tears)."""
+    import bmesh
+    from mathutils import Euler
+    limit = RAW.get("stretch_limit", 3.0)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="POSE")
+    tests = []
+    for side, sg in (("l", 1), ("r", -1)):
+        tests.append((f"upperarm_{side}", Euler((0, 0, 0))))
+    worst = {}
+    poses = [
+        {"upperarm_l": (0, 0, -1.2), "upperarm_r": (0, 0, 1.2), "lowerarm_l": (0, 0, -0.6), "lowerarm_r": (0, 0, 0.6)},
+    ]
+    rest = {v.index: v.co.copy() for v in mesh.data.vertices}
+    edges = [(e.vertices[0], e.vertices[1], (rest[e.vertices[0]] - rest[e.vertices[1]]).length) for e in mesh.data.edges]
+    for pose in poses:
+        for pb in rig.pose.bones:
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = pose.get(pb.name, (0, 0, 0))
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = mesh.evaluated_get(dg).to_mesh()
+        co = [v.co.copy() for v in me.vertices]
+        mesh.evaluated_get(dg).to_mesh_clear()
+        for a_, b_, l0 in edges:
+            if l0 < 1e-5:
+                continue
+            r = (co[a_] - co[b_]).length / l0
+            for vi in (a_, b_):
+                if r > worst.get(vi, 0):
+                    worst[vi] = r
+    for pb in rig.pose.bones:
+        pb.rotation_euler = (0, 0, 0)
+        pb.rotation_mode = "QUATERNION"
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bad = {vi for vi, r in worst.items() if r > limit}
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    bm.verts.ensure_lookup_table()
+    kill = [f for f in bm.faces if sum(1 for v in f.verts if v.index in bad) >= 2]
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(mesh.data)
+    bm.free()
+    print("STRETCH removed faces", len(kill), "verts flagged", len(bad))
 
 
 def aim_pose(rig_a, rig_b):
@@ -443,6 +515,7 @@ def main():
     T_POSED[0] = True
     if not bind(mesh, rig_b):
         raise SystemExit("auto weights failed on B")
+    remove_stretch(mesh, rig_b)
     mesh.name = CID
     rig_b.name = "Armature"
     bpy.ops.object.select_all(action="DESELECT")
