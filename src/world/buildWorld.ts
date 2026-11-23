@@ -1,72 +1,35 @@
 import * as THREE from 'three';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { createGrass } from './grass';
+import { instanceProp, type Placement } from './props';
+import { grassDensity, splatWeights } from './splat';
+import { createTerrainMaterial } from './terrainMaterial';
+import { applyWind, wind } from './wind';
 import { Colliders } from './colliders';
 import { fbm, rng } from './noise';
 import { HUB_HEIGHT, HUB_RADIUS, WATER_LEVEL, WORLD_HALF, heightAt, slopeAt } from './terrain';
 
-const C = {
-  sand: new THREE.Color('#d8c99a'),
-  grass: new THREE.Color('#4a7a2e'),
-  grassDry: new THREE.Color('#8f9a4a'),
-  forest: new THREE.Color('#3f6b32'),
-  rock: new THREE.Color('#7a7470'),
-  snow: new THREE.Color('#f2f5fa'),
-  path: new THREE.Color('#8a7656'),
-};
-
-function groundColor(x: number, z: number, h: number, slope: number, out: THREE.Color) {
-  const v = fbm(x * 0.05, z * 0.05, 3);
-  if (h < WATER_LEVEL + 1.2) out.copy(C.sand);
-  else {
-    out.copy(C.grass).lerp(C.grassDry, Math.max(0, v) * 0.9).lerp(C.forest, Math.max(0, -v) * 0.8);
-    const r = Math.hypot(x, z);
-    if (r < HUB_RADIUS * 0.85) out.lerp(C.path, Math.max(0, 0.55 - r / (HUB_RADIUS * 2)) * 1.2);
-  }
-  if (slope > 0.55) out.lerp(C.rock, Math.min(1, (slope - 0.55) * 2.5));
-  if (h > 30) out.lerp(C.snow, Math.min(1, (h - 30) / 7 + v * 0.3));
-  out.offsetHSL(0, 0, v * 0.04);
-  return out;
-}
-
-function detailTexture(): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = 256;
-  const c = cv.getContext('2d')!;
-  const img = c.createImageData(256, 256);
-  for (let i = 0; i < 256 * 256; i++) {
-    const v = 200 + Math.random() * 55;
-    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
-    img.data[i * 4 + 3] = 255;
-  }
-  c.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(cv);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(160, 160);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 function buildTerrain(): THREE.Mesh {
   const size = WORLD_HALF * 2;
-  const seg = 256;
+  const seg = 320;
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-  const col = new THREE.Color();
+  const a = new Float32Array(pos.count * 4);
+  const b = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
     const h = heightAt(x, z);
     pos.setY(i, h);
-    groundColor(x, z, h, slopeAt(x, z), col).toArray(colors, i * 3);
+    const w = splatWeights(h, slopeAt(x, z), fbm(x * 0.02 + 3, z * 0.02 - 7, 3));
+    a.set([w[0], w[1], w[2], w[3]], i * 4);
+    b[i * 2] = w[4];
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('splatA', new THREE.BufferAttribute(a, 4));
+  geo.setAttribute('splatB', new THREE.BufferAttribute(b, 2));
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, map: detailTexture(), roughness: 0.95, metalness: 0 }),
-  );
+  const mesh = new THREE.Mesh(geo, createTerrainMaterial());
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -133,39 +96,31 @@ function trs(x: number, y: number, z: number, rot: number, sx: number, sy = sx, 
 function buildForest(colliders: Colliders): THREE.Group {
   const g = new THREE.Group();
   const bark = new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 1 });
-  const needles = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, flatShading: true });
-  const leaves = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, flatShading: true });
+  const needles = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 });
+  const leaves = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 });
+  applyWind(needles, 3.5, 0.35, -1.5);
+  applyWind(leaves, 3, 0.4, -1.2);
 
   const pines = scatter(11, 1500, (x, z, h, s) => h > 3 && h < 33 && s < 0.55 && fbm(x * 0.01 + 5, z * 0.01) > -0.15);
   const broad = scatter(23, 600, (x, z, h, s) => h > 1.8 && h < 16 && s < 0.35 && fbm(x * 0.012, z * 0.012 + 9) > 0.05);
-  const rocks = scatter(37, 450, (_x, _z, h) => h > WATER_LEVEL - 1);
 
   const pineTint = (p: Placed, c: THREE.Color) => c.setHSL(0.33 + (p.s - 1) * 0.04, 0.45, 0.13 + (p.s - 0.75) * 0.06);
   g.add(instanced(new THREE.CylinderGeometry(0.22, 0.34, 3, 6), bark, pines, (p, m) => m.copy(trs(p.x, p.h + 1.5 * p.s, p.z, p.rot, p.s))));
-  g.add(instanced(new THREE.ConeGeometry(2.2, 4.2, 7), needles, pines, (p, m) => m.copy(trs(p.x, p.h + 3.8 * p.s, p.z, p.rot, p.s)), pineTint));
-  g.add(instanced(new THREE.ConeGeometry(1.6, 3.4, 7), needles, pines, (p, m) => m.copy(trs(p.x, p.h + 6 * p.s, p.z, p.rot + 0.4, p.s)), pineTint));
+  for (const [r, hgt, y] of [[2.6, 3.2, 3.2], [2.1, 3.0, 4.9], [1.55, 2.7, 6.5], [0.95, 2.3, 7.9]] as const) {
+    g.add(instanced(new THREE.ConeGeometry(r, hgt, 14, 3), needles, pines, (p, m) => m.copy(trs(p.x, p.h + y * p.s, p.z, p.rot + y, p.s)), pineTint));
+  }
   g.add(instanced(new THREE.CylinderGeometry(0.25, 0.4, 3.2, 6), bark, broad, (p, m) => m.copy(trs(p.x, p.h + 1.6 * p.s, p.z, p.rot, p.s))));
   g.add(
     instanced(
-      new THREE.IcosahedronGeometry(2.4, 1),
+      new THREE.IcosahedronGeometry(2.4, 3),
       leaves,
       broad,
       (p, m) => m.copy(trs(p.x, p.h + 4.4 * p.s, p.z, p.rot, p.s * 1.1, p.s * 0.9, p.s * 1.1)),
       (p, c) => c.setHSL(0.25 + (p.s - 1) * 0.06, 0.5, 0.2),
     ),
   );
-  g.add(
-    instanced(
-      new THREE.DodecahedronGeometry(1, 0),
-      new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, flatShading: true }),
-      rocks,
-      (p, m) => m.copy(trs(p.x, p.h + 0.2, p.z, p.rot, p.s * 1.4, p.s * 0.9, p.s * 1.2)),
-      (p, c) => c.setHSL(0.08, 0.05, 0.38 + (p.s - 1) * 0.15),
-    ),
-  );
   for (const p of pines) colliders.add(p.x, p.z, 0.45 * p.s);
   for (const p of broad) colliders.add(p.x, p.z, 0.5 * p.s);
-  for (const p of rocks) colliders.add(p.x, p.z, 1.1 * p.s);
   return g;
 }
 
@@ -250,23 +205,42 @@ function buildHub(colliders: Colliders) {
   };
 }
 
+async function addProps(scene: THREE.Scene, colliders: Colliders) {
+  const at = (seed: number, n: number, ok: (x: number, z: number, h: number, s: number) => boolean, size: [number, number]): Placement[] =>
+    scatter(seed, n, ok).map((p) => ({ x: p.x, y: p.h - 0.05, z: p.z, rot: p.rot, scale: size[0] + (p.s - 0.75) / 0.6 * (size[1] - size[0]) }));
+  const specs: [string, Placement[], { wind?: number; targetSize?: number }, number][] = [
+    ['rock_moss_set_01', at(37, 260, (_x, _z, h) => h > WATER_LEVEL + 0.3, [0.8, 2.2]), { targetSize: 2.2 }, 0.8],
+    ['rock_moss_set_02', at(41, 260, (_x, _z, h, s) => h > WATER_LEVEL + 0.3 && s < 0.9, [0.8, 2.2]), { targetSize: 2.2 }, 0.8],
+    ['boulder_01', at(43, 70, (_x, _z, h) => h > 2, [3, 7]), { targetSize: 4 }, 1.6],
+    ['tree_stump_01', at(47, 120, (_x, _z, h, s) => h > 2 && h < 25 && s < 0.4, [0.8, 1.3]), { targetSize: 1 }, 0.4],
+    ['dead_tree_trunk_02', at(53, 60, (_x, _z, h, s) => h > 2 && h < 25 && s < 0.35, [3, 5]), { targetSize: 4 }, 0],
+    ['fern_02', at(59, 1400, (x, z, h, s) => h > 2 && h < 26 && s < 0.5 && fbm(x * 0.01 + 5, z * 0.01) > -0.25, [0.7, 1.4]), { targetSize: 1, wind: 0.25 }, 0],
+  ];
+  for (const [name, places, opts, radius] of specs) {
+    try {
+      scene.add(await instanceProp(`/world/props/${name}.glb`, places, opts));
+      if (radius) for (const p of places) colliders.add(p.x, p.z, radius * p.scale);
+    } catch (e) {
+      console.warn('prop failed', name, e);
+    }
+  }
+}
+
 export function buildWorld(scene: THREE.Scene) {
   const colliders = new Colliders();
 
-  const sky = new Sky();
-  sky.scale.setScalar(4000);
-  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(58), THREE.MathUtils.degToRad(140));
-  const u = sky.material.uniforms;
-  u.turbidity.value = 3;
-  u.rayleigh.value = 1.4;
-  u.mieCoefficient.value = 0.004;
-  u.mieDirectionalG.value = 0.85;
-  u.sunPosition.value.copy(sunDir);
-  scene.add(sky);
-  scene.fog = new THREE.Fog('#b9d0ea', 160, 520);
+  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(55), THREE.MathUtils.degToRad(140));
+  new RGBELoader().load('/world/sky.hdr', (hdr) => {
+    hdr.mapping = THREE.EquirectangularReflectionMapping;
+    scene.background = hdr;
+    scene.environment = hdr;
+    scene.backgroundIntensity = 1.0;
+    scene.environmentIntensity = 0.9;
+  });
+  scene.fog = new THREE.FogExp2('#a9bfd6', 0.0042);
 
-  scene.add(new THREE.HemisphereLight('#bcd6ff', '#4a5a32', 0.55));
-  const sun = new THREE.DirectionalLight('#fff0d6', 2.1);
+  scene.add(new THREE.HemisphereLight('#bcd6ff', '#4a5a32', 0.25));
+  const sun = new THREE.DirectionalLight('#fff0d6', 2.6);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
   const sc = sun.shadow.camera;
@@ -279,6 +253,13 @@ export function buildWorld(scene: THREE.Scene) {
   scene.add(sun, sun.target);
 
   scene.add(buildTerrain(), buildWater(), buildForest(colliders));
+  const grass = createGrass(heightAt, (x, z) => {
+    const h = heightAt(x, z);
+    if (Math.hypot(x, z) < HUB_RADIUS * 0.55) return 0;
+    return grassDensity(splatWeights(h, slopeAt(x, z), fbm(x * 0.02 + 3, z * 0.02 - 7, 3)), h);
+  });
+  scene.add(grass.mesh);
+  void addProps(scene, colliders);
   const hub = buildHub(colliders);
   scene.add(hub.group);
 
@@ -286,6 +267,8 @@ export function buildWorld(scene: THREE.Scene) {
     colliders,
     update(t: number, focus: THREE.Vector3) {
       hub.update(t);
+      wind.time.value = t;
+      grass.update(focus);
       sun.target.position.copy(focus);
       sun.position.copy(focus).addScaledVector(sunDir, 90);
     },
