@@ -14,7 +14,7 @@ test('heroes are the rigged Sketchfab characters, grouped by family', () => {
 });
 
 test('emote set is the retargeted Mixamo library', () => {
-  expect(EMOTES.length).toBeGreaterThanOrEqual(16);
+  expect(EMOTES.length).toBeGreaterThanOrEqual(14);
   expect(new Set(EMOTES).size).toBe(EMOTES.length);
   expect(new Set(HEROES.map((h) => h.emote)).size).toBe(HEROES.length);
 });

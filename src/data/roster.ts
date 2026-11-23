@@ -4,7 +4,7 @@ export const MAX_COMPANIONS = 2;
 
 export const EMOTES = [
   'GangnamStyle', 'HipHop', 'RobotDance', 'ChickenDance', 'Salsa', 'Maraschino', 'Thriller', 'Breakdance',
-  'Flair', 'Uprock', 'Freeze', 'Victory', 'Taunt', 'Shrug', 'Battlecry', 'Flex',
+  'Uprock', 'Victory', 'Taunt', 'Shrug', 'Battlecry', 'Flex',
 ];
 
 const CREATURE = { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run', attack: 'Mutant_Swipe', jump: 'Mutant_Jump' };
