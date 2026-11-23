@@ -74,12 +74,12 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
       ui.renderParty(party);
       syncParty();
     },
-    continueGame: () => saved && start(saved),
+    continueGame: () => start(toSelection(state, ROSTER, party)),
   });
 
   function setTab(t: Tab) {
     ui.setTab(t);
-    panelTarget = t === 'home' ? 0 : t === 'character' ? -1 : 1;
+    panelTarget = t === 'home' || t === 'character' ? 0 : 1;
   }
 
   function start(sel: Selection) {
