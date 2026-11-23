@@ -217,6 +217,70 @@ T_POSED = [False]
 ARM_PREFIX = ("clavicle", "upperarm", "lowerarm", "hand", "index", "middle", "pinky", "ring", "thumb")
 
 
+def rigid_islands(mesh):
+    """Small loose pieces (plates, pouches, buckles, gems) move as one solid unit with their main bone."""
+    if RAW.get("rigid_islands") is False:
+        return
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    bm.verts.ensure_lookup_table()
+    seen = set()
+    islands = []
+    for v in bm.verts:
+        if v.index in seen:
+            continue
+        stack, isl = [v], []
+        seen.add(v.index)
+        while stack:
+            x = stack.pop()
+            isl.append(x.index)
+            for e in x.link_edges:
+                o = e.other_vert(x)
+                if o.index not in seen:
+                    seen.add(o.index)
+                    stack.append(o)
+        islands.append(isl)
+    bm.free()
+    total = len(mesh.data.vertices)
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    mw = mesh.matrix_world
+    made = 0
+    for isl in islands:
+        if len(isl) > total * RAW.get("island_frac", 0.04):
+            continue
+        pts = [mw @ mesh.data.vertices[i].co for i in isl]
+        diag = (Vector([max(p[k] for p in pts) for k in range(3)]) - Vector([min(p[k] for p in pts) for k in range(3)])).length
+        if diag > RAW.get("island_diag", 0.35):
+            continue
+        acc = {}
+        for i in isl:
+            for g in mesh.data.vertices[i].groups:
+                acc[names[g.group]] = acc.get(names[g.group], 0) + g.weight
+        if not acc:
+            continue
+        bone = max(acc, key=acc.get)
+        if acc[bone] / sum(acc.values()) < 0.6:
+            continue
+        grp = mesh.vertex_groups[bone]
+        for i in isl:
+            for g in list(mesh.data.vertices[i].groups):
+                mesh.vertex_groups[names[g.group]].remove([i])
+            grp.add([i], 1.0, "REPLACE")
+        made += 1
+    print("RIGID islands", made, "of", len(islands))
+
+
+def limit_influences(mesh, n=4):
+    if RAW.get("limit_influences") is False:
+        return
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=n)
+    bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+
+
 def rigid_parts(mesh):
     """Accessories (backpacks, shields) bound 100% to one bone, by material name."""
     spec = RAW.get("rigid") or {}
@@ -325,11 +389,14 @@ def clean_feet(mesh):
     for v in mesh.data.vertices:
         p = mesh.matrix_world @ v.co
         live = [g for g in v.groups if g.weight > 0]
-        if p.z > NECK_TOP + 0.02:
+        bc = RAW.get("back_cloth")
+        if bc and bc[0] < p.z < bc[1] and p.y > bc[2]:
+            bad = [g for g in live if names[g.group] not in ("pelvis", "spine_01", "spine_02", "spine_03")]
+        elif p.z > NECK_TOP + 0.02:
             bad = [g for g in live if names[g.group] not in ("Head", "neck_01")]
         elif T_POSED[0] and abs(p.x) > abs(SHOULDER.x) + 0.08 and abs(p.z - SHOULDER.z) < RAW.get("arm_band_z", 0.2) and abs(p.y - SHOULDER.y) < RAW.get("arm_band_y", 0.16):
             bad = [g for g in live if not names[g.group].startswith(ARM_PREFIX)]
-        elif not T_POSED[0] and p.z < HIP.z + 0.12 and abs(p.x) < HIP.x + RAW.get("thigh_halfwidth", 0.08):
+        elif RAW.get("a_hip_block") and not T_POSED[0] and p.z < HIP.z + 0.12 and abs(p.x) < HIP.x + RAW.get("thigh_halfwidth", 0.08):
             bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
         elif RAW.get("skirt") and RAW["skirt"][0] < p.z < RAW["skirt"][1] and abs(p.x) < HIP.x * 2.4:
             bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
@@ -416,7 +483,9 @@ def bind(mesh, rig, prefer_heat=True):
     clean_feet(mesh)
     fill_empty(mesh, rig)
     skirt(mesh)
+    rigid_islands(mesh)
     rigid_parts(mesh)
+    limit_influences(mesh)
     mesh.parent = rig
     mesh.matrix_parent_inverse = rig.matrix_world.inverted()
     mod = mesh.modifiers.new("Armature", "ARMATURE")
