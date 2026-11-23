@@ -206,6 +206,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         const drawn = t - lastFight < 6;
         held.forEach((o) => (o.visible = drawn && player.mode !== 'swim'));
         backed.forEach((o) => (o.visible = !drawn || player.mode === 'swim'));
+        hero.setGrounding(player.mode !== 'swim' && (player.grounded || player.airTime < 0.15));
         if (player.mode === 'swim') hero.play(player.speed > 0.5 ? 'swim' : 'swimIdle', clamp(player.speed / SWIM_SPEED, 0.7, 1.4));
         else if (player.mode === 'crouch' || player.mode === 'slide')
           hero.play(player.speed > 0.3 && player.mode === 'crouch' ? 'crawl' : 'crouch', clamp(player.speed / CROUCH_SPEED, 0.6, 1.3));

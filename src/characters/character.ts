@@ -123,6 +123,8 @@ export type Character = {
   mount(url: string, bone: string, length: number, dir: THREE.Vector3, face: THREE.Vector3, offset: THREE.Vector3): Promise<THREE.Object3D | null>;
   unmountAll(): void;
   setStance(stance: string | null): void;
+  /** Pin the lowest foot to the floor (off while swimming or airborne). */
+  setGrounding(on: boolean): void;
   readonly locked: boolean;
   readonly emoting: boolean;
   update(dt: number): void;
@@ -261,6 +263,20 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
   const mounted: THREE.Object3D[] = [];
 
+  // Foot grounding: keep the lowest foot at its rest height so feet meet the floor in every clip.
+  const feet = ['ball_l', 'ball_r', 'foot_l', 'foot_r'].map((n) => model.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
+  const tmp = new THREE.Vector3();
+  const lowestFoot = () => {
+    let m = Infinity;
+    for (const f of feet) m = Math.min(m, root.worldToLocal(f.getWorldPosition(tmp)).y);
+    return m;
+  };
+  root.updateMatrixWorld(true);
+  const restFoot = feet.length ? lowestFoot() : 0;
+  const baseY = model.position.y;
+  let lift = 0;
+  let grounding = true;
+
   /**
    * Attach a model to a bone. `dir` is where the model's +Y points and `face` where its +Z points,
    * both in rest-pose world space (character faces +Z, arms out along ±X); `offset` is from the bone origin.
@@ -319,7 +335,21 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     get emoting() {
       return emoteAction !== null;
     },
-    update: (dt) => mixer.update(dt),
+    update(dt) {
+      mixer.update(dt);
+      if (!feet.length) return;
+      if (!grounding) {
+        lift += (0 - lift) * Math.min(1, dt * 8);
+      } else {
+        root.updateMatrixWorld(true);
+        const want = Math.min(0.3, Math.max(-0.8, lift + (restFoot - lowestFoot())));
+        lift += (want - lift) * Math.min(1, dt * 14);
+      }
+      model.position.y = baseY + lift;
+    },
+    setGrounding(on: boolean) {
+      grounding = on;
+    },
     dispose() {
       mixer.stopAllAction();
       root.traverse((o) => {

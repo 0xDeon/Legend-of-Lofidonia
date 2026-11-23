@@ -19,12 +19,13 @@ test('emote set is the retargeted Mixamo library', () => {
   expect(new Set(HEROES.map((h) => h.emote)).size).toBe(HEROES.length);
 });
 
-test('yetis move like creatures', () => {
-  for (const h of HEROES.filter((x) => x.family === 'yetis')) {
-    expect(h.clips?.walk).toBe('Mutant_Walk');
-    expect(h.clips?.run).toBe('Mutant_Run');
-    expect(h.clips?.attack).toBe('Mutant_Swipe');
+test('every hero has its own idle, walk and run', () => {
+  for (const k of ['idle', 'walk', 'run']) {
+    const clips = HEROES.map((h) => h.clips?.[k]);
+    expect(clips.every(Boolean)).toBe(true);
   }
+  expect(new Set(HEROES.map((h) => h.clips?.run)).size).toBe(HEROES.length);
+  expect(new Set(HEROES.map((h) => h.clips?.idle)).size).toBe(HEROES.length);
 });
 
 test('every hero has its own name, ability and an emote from the set', () => {
