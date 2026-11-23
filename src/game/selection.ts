@@ -19,7 +19,8 @@ export function loadSelection(storage?: Storage): Selection | null {
     const v = JSON.parse(raw);
     if (typeof v?.speciesId !== 'string' || typeof v?.skinId !== 'string') return null;
     const companions = Array.isArray(v.companions) ? v.companions.filter((c: unknown) => typeof c === 'string') : [];
-    return { speciesId: v.speciesId, skinId: v.skinId, companions };
+    const weapon = ['fists', 'sword', 'great', 'axe'].includes(v.weapon) ? v.weapon : undefined;
+    return weapon ? { speciesId: v.speciesId, skinId: v.skinId, companions, weapon } : { speciesId: v.speciesId, skinId: v.skinId, companions };
   } catch {
     return null;
   }

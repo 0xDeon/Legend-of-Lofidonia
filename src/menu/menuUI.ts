@@ -1,3 +1,4 @@
+import { WEAPONS, WEAPON_INFO } from '../game/weapons';
 import { EMOTES } from '../data/roster';
 import type { Skin, Species, Stats } from '../data/types';
 import { CHAPTERS } from '../data/chapters';
@@ -13,6 +14,7 @@ export type MenuHandlers = {
   begin(): void;
   continueGame(): void;
   emote(name?: string): void;
+  weapon(w: string): void;
   toggleCompanion(id: string): void;
 };
 
@@ -103,6 +105,9 @@ export function createMenuUI(
       <dl class="sp-stats"></dl>
       <div class="sp-ability-box"><h3></h3><p></p></div>
       <button class="emote-btn" type="button">Emote <span class="emote-name"></span></button>
+      <div class="weapon-grid" role="radiogroup" aria-label="Weapon">${WEAPONS.map(
+        (w) => `<button type="button" role="radio" data-weapon="${w}" aria-checked="false">${WEAPON_INFO[w].label}</button>`,
+      ).join('')}</div>
       <div class="emote-grid" aria-label="Emotes">${EMOTES.map(
         (e) => `<button type="button" data-emote="${e}">${e.replace(/([a-z])([A-Z])/g, '$1 $2')}</button>`,
       ).join('')}</div>
@@ -178,6 +183,10 @@ export function createMenuUI(
   q<HTMLButtonElement>('[data-act="continue"]').addEventListener('click', () => h.continueGame());
   q<HTMLButtonElement>('.begin').addEventListener('click', () => h.begin());
   q<HTMLButtonElement>('.emote-btn').addEventListener('click', () => h.emote());
+  q<HTMLElement>('.weapon-grid').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-weapon]');
+    if (b) h.weapon(b.dataset.weapon!);
+  });
   q<HTMLElement>('.emote-grid').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-emote]');
     if (b) h.emote(b.dataset.emote);
@@ -252,8 +261,13 @@ export function createMenuUI(
     homeParty.textContent = names.length ? `With ${names.join(' and ')}` : 'Travelling alone';
   }
 
+  function renderWeapon(w: string) {
+    el.querySelectorAll<HTMLButtonElement>('.weapon-grid button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.weapon === w)));
+  }
+
   return {
     render,
+    renderWeapon,
     renderParty,
     setTab,
     dispose() {

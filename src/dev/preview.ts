@@ -25,6 +25,18 @@ c.root.rotation.y = Number(q.get('yaw') ?? 0);
 scene.add(c.root);
 c.play((q.get('clip') ?? 'idle') as ClipKind);
 if (q.get('emote')) c.emote(q.get('emote')!);
+if (q.get('weapon')) {
+  const { WEAPON_INFO } = await import('../game/weapons');
+  const { mounts } = await import('../game/weaponMounts');
+  const w = q.get('weapon') as keyof typeof WEAPON_INFO;
+  const where = q.get('where') === 'back' ? 'back' : 'held';
+  c.setStance(WEAPON_INFO[w].stance);
+  for (const part of WEAPON_INFO[w].parts) {
+    const m = mounts(part.hand, part.headUp)[where];
+    await c.mount(`/models/weapons/${part.model}.glb`, m.bone, part.length, m.dir, m.face, m.offset);
+  }
+  if (q.get('attack')) c.oneShot(WEAPON_INFO[w].attacks[Number(q.get('attack')) - 1]);
+}
 const clock = new THREE.Clock();
 const t = Number(q.get('t') ?? 0);
 if (t) c.update(t);

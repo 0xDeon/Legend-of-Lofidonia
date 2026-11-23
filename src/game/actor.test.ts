@@ -1,0 +1,60 @@
+import { CROUCH_SPEED, SWIM_SPEED, initActor, startRoll, stepActor, type ActorInput } from './actor';
+
+const none: ActorInput = { forward: false, back: false, left: false, right: false, sprint: false, jump: false, crouch: false, dive: false };
+const flat = (h: number) => () => h;
+const run = (s: ReturnType<typeof initActor>, input: ActorInput, frames: number, hAt: (x: number, z: number) => number = flat(2), water = 0) => {
+  for (let i = 0; i < frames; i++) s = stepActor(s, input, 0, 1 / 60, hAt, 100, water);
+  return s;
+};
+
+test('deep water switches to swimming at the surface and moves at swim speed', () => {
+  const s = run(initActor(0, -5, 0), { ...none, forward: true }, 90, flat(-5), 0);
+  expect(s.mode).toBe('swim');
+  expect(s.y).toBeCloseTo(-1.25, 1);
+  expect(s.speed).toBeGreaterThan(SWIM_SPEED * 0.8);
+  expect(s.speed).toBeLessThan(SWIM_SPEED * 1.2);
+});
+
+test('holding dive sinks toward the bottom, releasing floats back up', () => {
+  let s = run(initActor(0, -6, 0), none, 30, flat(-6), 0);
+  s = run(s, { ...none, dive: true }, 120, flat(-6), 0);
+  expect(s.y).toBeLessThan(-3);
+  expect(s.y).toBeGreaterThan(-6);
+  s = run(s, none, 240, flat(-6), 0);
+  expect(s.y).toBeCloseTo(-1.25, 1);
+});
+
+test('walking out of deep water onto land returns to the ground', () => {
+  const slope = (x: number) => -4 + x * 0.6;
+  const s = run(initActor(0, -4, 0), { ...none, right: true, sprint: true }, 600, slope, 0);
+  expect(s.mode).not.toBe('swim');
+  expect(s.y).toBeCloseTo(slope(s.x), 1);
+});
+
+test('crouching caps speed', () => {
+  const s = run(initActor(0, 2, 0), { ...none, forward: true, crouch: true }, 120);
+  expect(s.mode).toBe('crouch');
+  expect(s.speed).toBeLessThanOrEqual(CROUCH_SPEED + 0.01);
+});
+
+test('crouching while sprinting starts a slide that keeps momentum then ends', () => {
+  let s = run(initActor(0, 2, 0), { ...none, forward: true, sprint: true }, 90);
+  s = run(s, { ...none, forward: true, sprint: true, crouch: true }, 1);
+  expect(s.mode).toBe('slide');
+  s = run(s, { ...none, forward: true, sprint: true, crouch: true }, 24);
+  expect(s.speed).toBeGreaterThan(CROUCH_SPEED * 1.5);
+  s = run(s, { ...none, forward: true, crouch: true }, 90);
+  expect(s.mode).toBe('crouch');
+});
+
+test('a roll bursts forward and then ends; it is ignored while swimming', () => {
+  let s = startRoll(run(initActor(0, 2, 0), none, 2));
+  expect(s.mode).toBe('roll');
+  const x0 = s.z;
+  s = run(s, none, 20);
+  expect(Math.abs(s.z - x0)).toBeGreaterThan(2.5);
+  s = run(s, none, 40);
+  expect(s.mode).toBe('ground');
+  const wet = run(initActor(0, -5, 0), none, 30, flat(-5), 0);
+  expect(startRoll(wet).mode).toBe('swim');
+});

@@ -5,7 +5,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { Skin, Species } from '../data/types';
 
 export type ClipKind =
-  | 'idle' | 'walk' | 'run' | 'attack' | 'swim' | 'swimIdle' | 'crouch' | 'crawl' | 'roll' | 'jump' | 'punch';
+  | 'idle' | 'walk' | 'run' | 'attack' | 'swim' | 'swimIdle' | 'crouch' | 'crawl' | 'roll' | 'jump' | 'punch' | 'fall';
 
 /** Exact clip names from the Universal Animation Library, tried first. */
 const PREFERRED: Record<ClipKind, string[]> = {
@@ -13,13 +13,14 @@ const PREFERRED: Record<ClipKind, string[]> = {
   walk: ['Walk_Loop'],
   run: ['Sprint_Loop', 'Jog_Fwd_Loop'],
   attack: ['Punch_Cross', 'Sword_Attack'],
-  swim: ['Swim_Fwd_Loop'],
-  swimIdle: ['Swim_Idle_Loop'],
-  crouch: ['Crouch_Idle_Loop'],
-  crawl: ['Crouch_Fwd_Loop'],
-  roll: ['Roll'],
+  swim: ['Move_Swim', 'Swim_Fwd_Loop'],
+  swimIdle: ['Move_Tread', 'Swim_Idle_Loop'],
+  crouch: ['Move_CrouchIdle', 'Crouch_Idle_Loop'],
+  crawl: ['Move_Crouch', 'Crouch_Fwd_Loop'],
+  roll: ['Move_Roll', 'Roll'],
   jump: ['Jump_Loop'],
   punch: ['Punch_Jab'],
+  fall: ['Move_Fall', 'Jump_Loop'],
 };
 
 /** Loose fallbacks for other models (robot, fox, generated creatures). */
@@ -35,10 +36,12 @@ const CLIP_WORDS: Record<ClipKind, string[]> = {
   roll: ['roll'],
   jump: ['jump'],
   punch: ['punch', 'attack'],
+  fall: ['fall', 'jump'],
 };
 
 export const ANIM_LIBRARY_URL = '/models/anim/ual.glb';
 export const EMOTE_LIBRARY_URL = '/models/anim/emotes.glb';
+export const MOVES_LIBRARY_URL = '/models/anim/moves.glb';
 
 export const PLACEHOLDER_URL = '/models/placeholder.glb';
 
@@ -116,6 +119,11 @@ export type Character = {
   play(kind: ClipKind, rate?: number): void;
   /** Play an emote once, then return to idle. Movement (walk/run) cancels it. */
   emote(name: string): boolean;
+  oneShot(name: string, rate?: number): number;
+  mount(url: string, bone: string, length: number, dir: THREE.Vector3, face: THREE.Vector3, offset: THREE.Vector3): Promise<THREE.Object3D | null>;
+  unmountAll(): void;
+  setStance(stance: string | null): void;
+  readonly locked: boolean;
   readonly emoting: boolean;
   update(dt: number): void;
   dispose(): void;
@@ -166,19 +174,31 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const libPelvis = lib.scene.getObjectByName('pelvis');
     const ownPelvis = gltf.scene.getObjectByName('pelvis');
     const ratio = libPelvis && ownPelvis ? ownPelvis.position.length() / libPelvis.position.length() : 1;
-    const emotes = await load(EMOTE_LIBRARY_URL).catch(() => null);
-    clips = [...lib.animations, ...(emotes?.animations ?? [])].map((c) => retargetClip(c, ratio));
+    const [emotes, moves] = await Promise.all([
+      load(EMOTE_LIBRARY_URL).catch(() => null),
+      load(MOVES_LIBRARY_URL).catch(() => null),
+    ]);
+    clips = [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? [])].map((c) => retargetClip(c, ratio));
   }
   const names = clips.map((a) => a.name);
   let active: THREE.AnimationAction | null = null;
   let emoteAction: THREE.AnimationAction | null = null;
+  let lockAction: THREE.AnimationAction | null = null;
+  let stance: string | null = null;
+
+  function stanceClip(kind: ClipKind): string | null {
+    if (!stance) return null;
+    const want = kind === 'idle' ? `${stance}_Idle` : kind === 'run' || kind === 'walk' ? `${stance}_Run` : null;
+    return want && names.includes(want) ? want : null;
+  }
 
   function play(kind: ClipKind, rate = 1) {
+    if (lockAction) return;
     if (emoteAction) {
       if (kind === 'idle') return;
       emoteAction = null;
     }
-    const name = findClip(names, kind, species.clips) ?? (kind === 'idle' ? names[0] ?? null : null);
+    const name = stanceClip(kind) ?? findClip(names, kind, species.clips) ?? (kind === 'idle' ? names[0] ?? null : null);
     const clip = name ? clips.find((a) => a.name === name) : undefined;
     if (!clip) return;
     const next = mixer.clipAction(clip);
@@ -204,17 +224,98 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     emoteAction = action;
     return true;
   }
+  /** Play a clip once (attack, roll, hit) and block locomotion changes until it ends. Returns its length in seconds. */
+  function oneShot(name: string, rate = 1): number {
+    const clip = clips.find((a) => a.name === name);
+    if (!clip) return 0;
+    const action = mixer.clipAction(clip);
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.timeScale = rate;
+    action.reset().fadeIn(0.08).play();
+    if (active && active !== action) active.fadeOut(0.08);
+    active = action;
+    emoteAction = null;
+    lockAction = action;
+    return clip.duration / rate;
+  }
+
   mixer.addEventListener('finished', (e) => {
+    if (e.action === lockAction) {
+      lockAction = null;
+      active = null;
+      play('idle');
+      return;
+    }
     if (e.action !== emoteAction) return;
     emoteAction = null;
     play('idle');
   });
+
+  // Rest-pose world matrices of mount bones, captured before any animation runs.
+  model.updateMatrixWorld(true);
+  const restWorld = new Map<string, THREE.Matrix4>();
+  for (const n of ['hand_r', 'hand_l', 'lowerarm_l', 'spine_03']) {
+    const b = model.getObjectByName(n);
+    if (b) restWorld.set(n, b.matrixWorld.clone());
+  }
+  const mounted: THREE.Object3D[] = [];
+
+  /**
+   * Attach a model to a bone. `dir` is where the model's +Y points and `face` where its +Z points,
+   * both in rest-pose world space (character faces +Z, arms out along ±X); `offset` is from the bone origin.
+   */
+  async function mount(url: string, bone: string, length: number, dir: THREE.Vector3, face: THREE.Vector3, offset: THREE.Vector3) {
+    const rest = restWorld.get(bone);
+    const target = model.getObjectByName(bone);
+    if (!rest || !target) return null;
+    const g = await load(url);
+    const obj = g.scene.clone(true);
+    obj.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.castShadow = true;
+    });
+    const box = new THREE.Box3().setFromObject(obj);
+    const len = box.max.y - box.min.y || 1;
+    const k = (length * species.height) / 1.9 / len;
+    const y = dir.clone().normalize();
+    const z = face.clone().sub(y.clone().multiplyScalar(face.dot(y))).normalize();
+    const x = new THREE.Vector3().crossVectors(y, z);
+    const world = new THREE.Matrix4()
+      .makeBasis(x, y, z)
+      .scale(new THREE.Vector3(k, k, k))
+      .setPosition(new THREE.Vector3().setFromMatrixPosition(rest).add(offset.clone().multiplyScalar(species.height / 1.9)));
+    const local = rest.clone().invert().multiply(world);
+    local.decompose(obj.position, obj.quaternion, obj.scale);
+    target.add(obj);
+    mounted.push(obj);
+    return obj;
+  }
+
+  function unmountAll() {
+    for (const o of mounted.splice(0)) o.removeFromParent();
+  }
 
   return {
     root,
     isPlaceholder,
     play,
     emote,
+    oneShot,
+    mount,
+    unmountAll,
+    setStance(s: string | null) {
+      if (s === stance) return;
+      stance = s;
+      if (!lockAction && !emoteAction) {
+        active?.fadeOut(0.2);
+        active = null;
+        play('idle');
+      }
+    },
+    get locked() {
+      return lockAction !== null;
+    },
     get emoting() {
       return emoteAction !== null;
     },
