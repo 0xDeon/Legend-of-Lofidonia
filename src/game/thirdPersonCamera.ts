@@ -67,9 +67,13 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
     return max;
   }
 
+  let shakeAmt = 0;
   return {
     get yaw() {
       return yaw;
+    },
+    shake(amount: number) {
+      shakeAmt = Math.max(shakeAmt, amount);
     },
     update(target: THREE.Vector3, dt: number, sprint01 = 0) {
       look.set(target.x, target.y + 1.55, target.z);
@@ -90,6 +94,11 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
       } else pos.lerp(want, Math.min(1, dt * 18));
       camera.position.copy(pos);
       camera.lookAt(smoothLook);
+      if (shakeAmt > 0.001) {
+        camera.rotation.x += (Math.random() - 0.5) * shakeAmt * 0.06;
+        camera.rotation.y += (Math.random() - 0.5) * shakeAmt * 0.06;
+        shakeAmt *= Math.exp(-dt * 9);
+      }
 
       const fov = BASE_FOV + Math.max(0, sprint01 - 0.6) * 18;
       if (Math.abs(camera.fov - fov) > 0.05) {

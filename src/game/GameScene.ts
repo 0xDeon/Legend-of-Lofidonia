@@ -10,12 +10,17 @@ import { followTargets, stepFollower, type Follower } from './follow';
 import { createInput } from './input';
 import { CROUCH_SPEED, SWIM_SPEED, initActor, startRoll, stepActor, type ActorState } from './actor';
 import { RUN_SPEED, WALK_SPEED } from './movement';
-import { WEAPON_INFO, comboNext, nextWeapon, type Weapon } from './weapons';
+import { WEAPONS, WEAPON_INFO, comboNext, nextWeapon, type Weapon } from './weapons';
+import { inArc, weaponHit } from './combat';
+import { createEnemies } from './enemies';
+import { createMinimap } from './minimap';
 import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
 
 const BOUND = WORLD_HALF - 6;
 const PLAYER_RADIUS = 0.5;
+const MAX_HP = 100;
+const SPAWN = { x: 0, z: 6 };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -73,12 +78,16 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   let busyUntil = 0;
   let lastFight = -100;
   let now = 0;
+  let hp = MAX_HP;
+  let hurtAt = -100;
+  let deadUntil = 0;
+  let pending: { at: number; w: Weapon }[] = [];
   let held: THREE.Object3D[] = [];
   let backed: THREE.Object3D[] = [];
 
   async function equip(w: Weapon) {
     weapon = w;
-    weaponEl.textContent = WEAPON_INFO[w].label;
+    slotEls.forEach((b) => b.classList.toggle('is-on', b.dataset.weapon === w));
     if (!hero) return;
     hero.unmountAll();
     held = [];
@@ -96,20 +105,25 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   }
 
   function attack() {
-    if (!hero || hero.locked || player.mode === 'swim' || player.mode === 'roll' || !player.grounded) return;
+    if (!hero || deadUntil || hero.locked || player.mode === 'swim' || player.mode === 'roll' || !player.grounded) return;
     const info = WEAPON_INFO[weapon];
     combo = comboNext(combo, now, info.attacks.length);
     const d = hero.oneShot(info.attacks[combo.step], 1.25);
     if (!d) return;
     busyUntil = now + d * 0.8;
+    pending.push({ at: now + weaponHit(weapon).delay / 1.25, w: weapon });
     lastFight = now;
-    player = { ...player, yaw: Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw)), vx: 0, vz: 0 };
+    const target = enemies.nearest(player.x, player.z, weaponHit(weapon).range + 2.5);
+    const yaw = target ? Math.atan2(target.x - player.x, target.z - player.z) : Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw));
+    player = { ...player, yaw, vx: 0, vz: 0 };
   }
 
   const onAction = (e: KeyboardEvent) => {
     if (!wheel.hidden) return;
+    const slot = /^Digit([1-4])$/.exec(e.code);
     if (e.code === 'KeyF') attack();
     else if (e.code === 'KeyQ') void equip(nextWeapon(weapon));
+    else if (slot && WEAPONS[Number(slot[1]) - 1] !== weapon) void equip(WEAPONS[Number(slot[1]) - 1]);
     else if (e.code === 'KeyR' && hero && !hero.locked) {
       const r = startRoll(player);
       if (r.mode === 'roll' && player.mode !== 'roll') {
@@ -156,15 +170,30 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       party.length ? ` with ${party.map((p) => p.name).join(' and ')}` : ''
     }</span></div>
     <button class="hud-menu" type="button">Menu</button>
-    <div class="hud-weapon"><span>Weapon</span><strong class="hud-weapon-name"></strong><kbd>Q</kbd></div>
-    <p class="hud-hint">Click to steer the camera. WASD move, Shift sprint, Space jump, C crouch / slide / dive, R roll, click or F attack, Q weapon, B emotes. Esc frees the mouse.</p>
+    <div class="hud-loadout">
+      <div class="hud-hp"><span class="hud-hp-label">${species.name}</span><div class="hud-hp-bar"><i></i><b></b></div><strong class="hud-hp-num">${MAX_HP}</strong></div>
+      <div class="hud-slots">${WEAPONS.map(
+        (w, i) => `<div class="hud-slot" data-weapon="${w}"><kbd>${i + 1}</kbd><img src="/icons/${w}.svg" alt="" /><span>${WEAPON_INFO[w].label}</span></div>`,
+      ).join('')}<div class="hud-slot hud-slot-key"><kbd>Q</kbd><span>Swap</span></div></div>
+    </div>
+    <div class="hud-vignette"></div>
+    <div class="hud-dead" hidden><strong>Defeated</strong><span>Returning to Frostfall Village</span></div>
+    <p class="hud-hint">Click to steer the camera. WASD move, Shift sprint, Space jump, C crouch / slide / dive, R roll, click or F attack, 1-4 or Q weapon, B emotes. Esc frees the mouse.</p>
     <div class="hud-cursor" aria-hidden="true"></div>
   `;
   document.getElementById('ui')!.appendChild(hud);
   hud.appendChild(wheel);
   const regionEl = hud.querySelector('.hud-region-name') as HTMLElement;
-  const weaponEl = hud.querySelector('.hud-weapon-name') as HTMLElement;
-  weaponEl.textContent = WEAPON_INFO[weapon].label;
+  const slotEls = [...hud.querySelectorAll<HTMLElement>('.hud-slot[data-weapon]')];
+  slotEls.forEach((b) => b.classList.toggle('is-on', b.dataset.weapon === weapon));
+  const hpBar = hud.querySelector('.hud-hp-bar b') as HTMLElement;
+  const hpLag = hud.querySelector('.hud-hp-bar i') as HTMLElement;
+  const hpNum = hud.querySelector('.hud-hp-num') as HTMLElement;
+  const vignette = hud.querySelector('.hud-vignette') as HTMLElement;
+  const deadEl = hud.querySelector('.hud-dead') as HTMLElement;
+  const enemies = createEnemies(scene, hud);
+  const map = createMinimap(hud);
+  let lagHp = MAX_HP;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   hud.querySelector('.hud-menu')!.addEventListener('click', () => onExit());
   const hideHint = setTimeout(() => hint.classList.add('is-hidden'), 12000);
@@ -177,7 +206,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     camera,
     update(dt, t) {
       now = t;
-      const busy = t < busyUntil;
+      const busy = t < busyUntil || deadUntil > 0;
       const move = busy ? { ...input.state, forward: false, back: false, left: false, right: false, jump: false } : input.state;
       player = stepActor(player, move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL);
       const pushed = world.colliders.resolve(player.x, player.z, PLAYER_RADIUS);
@@ -216,6 +245,41 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         hero.update(dt);
       }
 
+      for (const h of pending.filter((p) => t >= p.at)) {
+        const w = weaponHit(h.w);
+        const from = { x: player.x, z: player.z, yaw: player.yaw };
+        if (enemies.hit((e) => inArc(from, e, w.range, w.arc), w.damage, w.knock, from, camera)) cam.shake(0.5 + w.damage / 40);
+      }
+      pending = pending.filter((p) => t < p.at);
+
+      if (deadUntil && t > deadUntil) {
+        deadUntil = 0;
+        hp = MAX_HP;
+        player = initActor(SPAWN.x, HUB_HEIGHT, SPAWN.z);
+        deadEl.hidden = true;
+        hero?.setStance(null);
+      }
+      enemies.update(dt, t, focus, camera, (dmg) => {
+        if (deadUntil || player.mode === 'roll') return;
+        hp = Math.max(0, hp - dmg);
+        hurtAt = t;
+        hero?.flash();
+        cam.shake(1);
+        if (hp === 0) {
+          deadUntil = t + 3.5;
+          pending = [];
+          deadEl.hidden = false;
+          hero?.oneShot('Sword_Death', 1);
+        } else if (hero && !hero.locked) hero.oneShot('Fight_Hit', 1.4);
+      });
+      if (!deadUntil && t - hurtAt > 6 && hp < MAX_HP) hp = Math.min(MAX_HP, hp + dt * 5);
+      lagHp = t - hurtAt > 0.6 ? Math.max(hp, lagHp - dt * 40) : lagHp;
+      hpBar.style.width = `${hp}%`;
+      hpLag.style.width = `${lagHp}%`;
+      hpNum.textContent = `${Math.ceil(hp)}`;
+      hpBar.classList.toggle('is-low', hp < 30);
+      vignette.style.opacity = `${Math.max(0, 1 - (t - hurtAt) * 2) * 0.9 + (hp < 30 ? 0.25 + Math.sin(t * 5) * 0.1 : 0)}`;
+
       const slots = followTargets(player, player.yaw, followers.length);
       followers.forEach((f, i) => {
         f.state = stepFollower(f.state, slots[i], dt, RUN_SPEED * 1.15);
@@ -232,6 +296,17 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       world.update(t, focus);
 
       const name = regionName(player.x, player.z);
+      map.update(
+        player.x,
+        player.z,
+        player.yaw,
+        cam.yaw,
+        [
+          ...enemies.slots.filter((e) => !e.enemy.dead).map((e) => ({ x: e.enemy.x, z: e.enemy.z, kind: 'enemy' as const })),
+          ...followers.map((f) => ({ x: f.state.x, z: f.state.z, kind: 'ally' as const })),
+        ],
+        name,
+      );
       if (name !== region) {
         region = name;
         regionEl.textContent = name;
@@ -250,6 +325,8 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       window.removeEventListener('keydown', onEmoteKey);
       window.removeEventListener('keydown', onAction);
       canvas.removeEventListener('mousedown', onMouse);
+      enemies.dispose();
+      map.dispose();
       hud.remove();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;

@@ -91,6 +91,7 @@ export function formatStat(v: number): string {
 }
 
 const loader = new GLTFLoader();
+const retargetCache = new Map<string, THREE.AnimationClip[]>();
 const draco = new DRACOLoader();
 draco.setDecoderPath('/draco/');
 loader.setDRACOLoader(draco);
@@ -125,6 +126,8 @@ export type Character = {
   setStance(stance: string | null): void;
   /** Pin the lowest foot to the floor (off while swimming or airborne). */
   setGrounding(on: boolean): void;
+  /** Brief red hit flash. */
+  flash(): void;
   readonly locked: boolean;
   readonly emoting: boolean;
   update(dt: number): void;
@@ -180,7 +183,13 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       load(EMOTE_LIBRARY_URL).catch(() => null),
       load(MOVES_LIBRARY_URL).catch(() => null),
     ]);
-    clips = [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? [])].map((c) => retargetClip(c, ratio));
+    const key = ratio.toFixed(3);
+    let cached = retargetCache.get(key);
+    if (!cached) {
+      cached = [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? [])].map((c) => retargetClip(c, ratio));
+      retargetCache.set(key, cached);
+    }
+    clips = cached;
   }
   const names = clips.map((a) => a.name);
   let active: THREE.AnimationAction | null = null;
@@ -276,6 +285,19 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   const baseY = model.position.y;
   let lift = 0;
   let grounding = true;
+  let flashT = 0;
+  const flashMats: THREE.MeshStandardMaterial[] = [];
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      const sm = mat as THREE.MeshStandardMaterial;
+      if (sm.emissive) {
+        sm.userData.baseEmissive = sm.emissive.clone();
+        flashMats.push(sm);
+      }
+    }
+  });
 
   /**
    * Attach a model to a bone. `dir` is where the model's +Y points and `face` where its +Z points,
@@ -337,6 +359,11 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     },
     update(dt) {
       mixer.update(dt);
+      if (flashT > 0) {
+        flashT = Math.max(0, flashT - dt);
+        const k = flashT / 0.18;
+        for (const m of flashMats) m.emissive.copy(m.userData.baseEmissive).lerp(new THREE.Color('#ff3b2f'), k);
+      }
       if (!feet.length) return;
       if (!grounding) {
         lift += (0 - lift) * Math.min(1, dt * 8);
@@ -346,6 +373,9 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
         lift += (want - lift) * Math.min(1, dt * 14);
       }
       model.position.y = baseY + lift;
+    },
+    flash() {
+      flashT = 0.18;
     },
     setGrounding(on: boolean) {
       grounding = on;
