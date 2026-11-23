@@ -134,6 +134,12 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     m.castShadow = true;
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'] as const) {
+        const t = (mat as THREE.MeshStandardMaterial)[k];
+        if (t) t.anisotropy = 16;
+      }
+    }
     m.receiveShadow = true;
     m.frustumCulled = false;
     if (!m.geometry.getAttribute('normal')) m.geometry.computeVertexNormals();

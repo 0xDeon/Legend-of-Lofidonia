@@ -16,7 +16,9 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
   const key = new THREE.SpotLight('#dfe8ff', 55, 14, Math.PI / 8, 0.6, 1.4);
   key.position.set(0, 7.5, 1.2);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.bias = -0.0004;
+  key.shadow.normalBias = 0.02;
   scene.add(key, key.target);
   const rim = new THREE.DirectionalLight('#6f8fff', 1.8);
   rim.position.set(-2, 3, -5);
@@ -162,8 +164,8 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     resize(w, h) {
       size = { w, h };
       const wide = w / h > 1.1;
-      camera.position.set(0, 1.8, wide ? 8.2 : 11);
-      camera.lookAt(0, 1.25, 0);
+      camera.position.set(0, 1.7, wide ? 6.9 : 9.4);
+      camera.lookAt(0, 1.3, 0);
       frame();
     },
     update(dt, t) {

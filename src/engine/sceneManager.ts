@@ -12,13 +12,14 @@ export interface GameView {
 export function createApp(container: HTMLElement): { setView(v: GameView): void } {
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   } catch {
     container.innerHTML =
       '<p class="no-webgl">Lophidonia needs WebGL. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
     return { setView: (v) => v.dispose() };
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Supersample on low-DPI screens so 1080p monitors render at ~1440p+ internally.
+  renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio, 1) * 1.5, 2.5));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

@@ -21,8 +21,8 @@ for img in bpy.data.images:
         img.pack()
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_animations=False,
-                          export_image_format=fmt, export_jpeg_quality=85,
+                          export_image_format=fmt, export_jpeg_quality=92,
                           export_draco_mesh_compression_enable=use_draco, export_draco_mesh_compression_level=6,
-                          export_draco_position_quantization=14, export_draco_normal_quantization=10,
+                          export_draco_position_quantization=16, export_draco_normal_quantization=12,
                           export_draco_texcoord_quantization=12)
 print("SHRUNK", out)

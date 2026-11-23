@@ -33,19 +33,19 @@ const hero = (
 });
 
 export const HEROES: Species[] = [
-  hero('yeti-warlord', 'yetis', 'Tundra Warlord', 'yeti_warrior', 2.1, '#8b6cff',
+  hero('yeti-warlord', 'yetis', 'Tundra Warlord', 'yeti_warrior', 2.35, '#8b6cff',
     'Horned chieftain of the high glaciers. Swore to find whoever killed the princess.', [9, 9, 7, 4],
     'Glacier Slam', 'Smashes both fists down, cracking the ground and freezing nearby foes.', 'Dance'),
-  hero('frosty', 'yetis', 'Frosty', 'frosty_yeti', 1.9, '#7aa2e3',
+  hero('frosty', 'yetis', 'Frosty', 'frosty_yeti', 2.35, '#7aa2e3',
     'Gentle giant of the snow caves. Hugs friends, hurls boulders at everyone else.', [10, 7, 8, 5],
     'Avalanche Roar', 'A roar that sends a wall of snow rolling over enemies.', 'Dance'),
-  hero('kelvin', 'frostfolk', 'Kelvin', 'kelvin', 1.85, '#5aa0e6',
+  hero('kelvin', 'frostfolk', 'Kelvin', 'kelvin', 2.0, '#5aa0e6',
     'Arctic tracker who has crossed every ice field in Lophidonia. Hunts yeti poachers for a living.', [8, 8, 7, 6],
     'Frost Lance', 'Throws a spear of ice that pins the first enemy it hits.', 'Dance'),
-  hero('paladin', 'knights', 'Sir Bastion', 'paladin', 1.7, '#e6c35a',
+  hero('paladin', 'knights', 'Sir Bastion', 'paladin', 1.85, '#e6c35a',
     'Last knight of the princess guard. Blames himself for the night she fell.', [8, 7, 10, 5],
     'Shield of Dawn', 'Raises a radiant barrier that blocks attacks for the whole party.', 'Dance'),
-  hero('goblin-tinker', 'goblins', 'Grix', 'goblin', 1.6, '#5ad2ff',
+  hero('goblin-tinker', 'goblins', 'Grix', 'goblin', 1.8, '#5ad2ff',
     'Sly goblin tinkerer. Knows every tunnel in Lophidonia and sells maps to all sides.', [6, 7, 5, 10],
     'Bomb Toss', 'Lobs a sputtering bomb that knocks enemies off their feet.', 'Dance'),
 ];
