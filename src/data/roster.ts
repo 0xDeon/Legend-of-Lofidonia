@@ -10,10 +10,10 @@ export const EMOTES = [
 /** Each hero moves differently: idle, walk and run clips per character. */
 const STYLE = {
   brute: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run', attack: 'Mutant_Swipe', jump: 'Mutant_Jump' },
-  gentleGiant: { idle: 'Loco_IdleE', walk: 'Mutant_Walk', run: 'Loco_RunB', attack: 'Mutant_Swipe' },
+  gentleGiant: { idle: 'Idle_Loop', walk: 'Mutant_Walk', run: 'Loco_RunB', attack: 'Mutant_Swipe' },
   tracker: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Loco_RunC' },
   knight: { idle: 'Loco_IdleB', walk: 'Loco_WalkA', run: 'Loco_RunA' },
-  rogue: { idle: 'Loco_IdleC', walk: 'Walk_Loop', run: 'Loco_RunD' },
+  rogue: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Loco_RunD' },
 };
 
 
