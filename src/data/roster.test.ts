@@ -3,13 +3,13 @@ import { COMPANIONS, EMOTES, HEROES, MAX_COMPANIONS } from './roster';
 const HEX = /^#[0-9a-f]{6}$/i;
 const ALL = [...HEROES, ...COMPANIONS];
 
-const HERO_IDS = ['yeti-warlord', 'frosty', 'paladin', 'goblin-tinker'];
+const HERO_IDS = ['yeti-warlord', 'frosty', 'kelvin', 'paladin', 'goblin-tinker'];
 
 test('heroes are the rigged Sketchfab characters, grouped by family', () => {
   expect(HEROES.map((h) => h.id)).toEqual(HERO_IDS);
   for (const h of HEROES) {
     expect(h.model).toMatch(/^chars\//);
-    expect(['yetis', 'knights', 'goblins']).toContain(h.family);
+    expect(['yetis', 'frostfolk', 'knights', 'goblins']).toContain(h.family);
   }
 });
 

@@ -42,3 +42,6 @@ Prepared with tools/blender/prep_yeti_warrior.py; rigged and animated with Adobe
 - Tundra Warlord: see Yeti Warrior above.
 In progress: "Bulky Knight" by Arthur Krut — https://sketchfab.com/3d-models/bulky-knight-002a90cbf12941b792f9685546a7502c
 Licence for all: https://creativecommons.org/licenses/by/4.0/
+- Kelvin: "Kelvin | DEADLOCK Hero Model" by gettan — https://sketchfab.com/3d-models/kelvin-deadlock-hero-model-e016bf97a2c14ab5bb37e11259f8d275
+  WARNING: Kelvin is a Valve character (Deadlock). The uploader's CC-BY licence does not cover Valve's rights.
+  Kept at the owner's request for the prototype; replace before any public release.

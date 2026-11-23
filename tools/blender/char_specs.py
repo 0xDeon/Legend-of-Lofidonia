@@ -9,6 +9,17 @@ Landmarks (filled after probing, left side +x, metres): pelvis, hip, knee, ankle
 """
 
 CHARS = {
+    "kelvin": {"dir": "kelvin__deadlock_hero_model", "height": 1.85, "turn": 0, "drop": ["Icosphere"], "faces": 60000,
+               "drop_bones": ["weapon_bone", "muzzle", "barrel", "lock_", "rack_", "front_grip"],
+               "straighten": {"pelvis": "pelvis_80", "spine": ["spine_0_63", "spine_1_61", "spine_2_60", "spine_3_59", "neck_0_1", "head_0"],
+                              "chest": "spine_3_59", "shoulders": ["arm_upper_L_19", "arm_upper_R_48"],
+                              "legs": [["leg_upper_L_69", "leg_lower_L_66"], ["leg_upper_R_75", "leg_lower_R_72"]]},
+               "tpose": {"upper_L": "arm_upper_L_19", "lower_L": "arm_lower_L_18", "hand_L": "hand_L_17",
+                         "upper_R": "arm_upper_R_48", "lower_R": "arm_lower_R_47", "hand_R": "hand_R_46"},
+               "rig": {"pelvis": (0, -0.15, 0.8), "neck_top": 1.6, "hip": (0.12, -0.17, 0.7), "knee": (0.2, -0.2, 0.38),
+                       "ankle": (0.28, -0.18, 0.1), "shoulder": (0.24, -0.06, 1.45), "elbow": (0.55, -0.06, 1.44),
+                       "wrist": (0.8, -0.06, 1.42), "hand_tip": (0.96, -0.06, 1.4), "skirt": (0.62, 0.95),
+                       "finger_scale": 1.2, "foot_scale": 1.2}},
     "yeti_warrior": {"dir": None, "height": 2.0, "turn": 0, "drop": [], "faces": 20000, "rig": {"pelvis": (0, 0.02, 0.78), "neck_top": 1.6, "hip": (0.19, 0, 0.72), "knee": (0.2, -0.01, 0.36), "ankle": (0.2, 0.03, 0.09), "shoulder": (0.42, 0.04, 1.38), "elbow": (0.72, 0.02, 1.05), "wrist": (0.84, -0.03, 0.72), "hand_tip": (0.88, -0.06, 0.58), "finger_scale": 1.45, "foot_scale": 1.45}},
     "frosty_yeti": {"dir": "frosty_yeti", "height": 1.9, "turn": 0, "drop": [], "faces": 150000, "rig": {'pelvis': (0, 0, 0.62), 'neck_top': 1.55, 'hip': (0.25, 0, 0.5), 'knee': (0.3, -0.02, 0.24), 'ankle': (0.3, 0.02, 0.08), 'shoulder': (0.5, 0, 1.28), 'elbow': (0.62, 0, 0.92), 'wrist': (0.66, -0.02, 0.6), 'hand_tip': (0.68, -0.04, 0.45), 'finger_scale': 1.6, 'foot_scale': 1.6}},
     "bulky_knight": {"dir": "bulky_knight", "height": 1.95, "turn": 0, "drop": ["Axe_LP"], "faces": 50000, "rig": {"pelvis": (0, 0.12, 1.0), "neck_top": 1.62, "hip": (0.16, 0.1, 0.92), "knee": (0.22, 0.08, 0.5), "ankle": (0.28, 0.1, 0.1), "shoulder": (0.36, 0.12, 1.45), "elbow": (0.45, 0.15, 1.08), "wrist": (0.45, 0.12, 0.82), "hand_tip": (0.42, 0.12, 0.68), "elbow_l": (0.44, 0.12, 1.18), "wrist_l": (0.46, -0.18, 1.24), "hand_tip_l": (0.46, -0.33, 1.25), "skirt": (0.55, 1.02), "finger_scale": 1.3, "foot_scale": 1.3}},
@@ -16,5 +27,5 @@ CHARS = {
     "draconic_sorceress": {"dir": "draconic_sorceress_character_rig", "height": 1.85, "turn": 0, "drop": ["Icosphere"], "faces": 50000, "rig": {'pelvis': (0, 0, 1.0), 'neck_top': 1.55, 'hip': (0.09, 0, 0.93), 'knee': (0.1, -0.03, 0.55), 'ankle': (0.08, 0.03, 0.14), 'shoulder': (0.2, 0, 1.36), 'elbow': (0.27, 0, 1.0), 'wrist': (0.28, 0, 0.68), 'hand_tip': (0.27, 0, 0.57), 'finger_scale': 1.0, 'foot_scale': 1.0}},
     "goblin": {"dir": "goblin", "height": 1.6, "turn": 0, "drop": ["Icosphere"], "faces": 40000, "rig": {'pelvis': (0, 0, 0.72), 'neck_top': 1.36, 'hip': (0.13, 0, 0.66), 'knee': (0.15, -0.01, 0.35), 'ankle': (0.16, 0.01, 0.08), 'shoulder': (0.22, 0, 1.27), 'elbow': (0.27, 0, 0.98), 'wrist': (0.29, 0, 0.74), 'hand_tip': (0.28, 0, 0.62), 'finger_scale': 1.0, 'foot_scale': 1.0}},
     "paladin": {"dir": "stylized_paladin_-_character_design", "height": 1.7, "turn": 0, "drop": ["Circle.003_"], "faces": 50000, "rig": {'pelvis': (0, 0, 0.55), 'neck_top': 1.22, 'hip': (0.14, 0, 0.47), 'knee': (0.15, -0.01, 0.26), 'ankle': (0.16, 0.01, 0.07), 'shoulder': (0.38, 0, 0.95), 'elbow': (0.64, 0, 0.95), 'wrist': (0.88, 0, 0.93), 'hand_tip': (1.1, 0, 0.86), 'finger_scale': 1.5, 'foot_scale': 1.1}},
-    "witch": {"dir": "witch_apprentice", "height": 1.7, "turn": 0, "drop": ["Broom", "ground", "T_LP", "Diamond_L"], "faces": 40000},
+    "witch": {"dir": "witch_apprentice", "height": 1.7, "turn": 0, "drop": ["Broom", "ground", "T_LP", "Diamond_L", "Dress_L", "Cape_"], "faces": 40000, "drop_materials": ["Broom"], "opaque": True, "alpha_clip": ["hair", "lash", "cloth"], "rig": {"pelvis": (0, 0, 0.72), "neck_top": 1.32, "hip": (0.09, 0, 0.66), "knee": (0.1, 0, 0.38), "ankle": (0.12, 0.01, 0.12), "shoulder": (0.13, 0, 1.17), "elbow": (0.24, 0, 0.96), "wrist": (0.27, 0, 0.8), "hand_tip": (0.28, -0.01, 0.72), "skirt": (0.42, 0.9), "finger_scale": 0.9, "foot_scale": 0.9}},
 }
