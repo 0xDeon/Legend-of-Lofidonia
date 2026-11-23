@@ -20,6 +20,31 @@ export type Part = { geo: THREE.BufferGeometry; mat: THREE.Material };
 
 type PartOpts = { wind?: number };
 
+/**
+ * Cutout foliage without the see-through look: alpha is boosted per mip level (so leaves don't thin
+ * out at distance) and sharpened to a one-pixel edge, so anything above the cutoff is fully solid.
+ */
+export function crispAlpha(mat: THREE.Material) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, r) => {
+    prev.call(mat, shader, r);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      `#ifdef USE_MAP
+  {
+    vec2 tx = vMapUv * vec2(textureSize(map, 0));
+    float lod = max(0.0, 0.5 * log2(max(dot(dFdx(tx), dFdx(tx)), dot(dFdy(tx), dFdy(tx)))));
+    diffuseColor.a *= 1.0 + lod * 0.3;
+  }
+#endif
+  diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.0001) + 0.5, 0.0, 1.0);
+  if (diffuseColor.a < 0.02) discard;`,
+    );
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|crisp`;
+}
+
 function toParts(root: THREE.Object3D, opts: PartOpts): Part[] {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -49,9 +74,11 @@ function toParts(root: THREE.Object3D, opts: PartOpts): Part[] {
     const cutout = src.transparent || src.alphaTest > 0;
     if (cutout) {
       mat.transparent = false;
-      mat.alphaTest = 0.45;
+      mat.depthWrite = true;
+      mat.alphaTest = 0.5;
       mat.side = THREE.DoubleSide;
       mat.alphaToCoverage = true;
+      crispAlpha(mat);
       (mat as THREE.MeshStandardMaterial).color?.multiplyScalar(0.78);
       (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.55;
     }

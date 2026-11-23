@@ -22,7 +22,10 @@ vec2 windOffset(vec3 wp, float flex) {
  * (object space, scaled by 1/height) so roots stay planted.
  */
 export function applyWind(mat: THREE.Material, height: number, amount: number, pivotY = 0) {
-  mat.onBeforeCompile = (shader) => {
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (shader, r) => {
+    prev.call(mat, shader, r);
     shader.uniforms.uWindTime = wind.time;
     shader.uniforms.uWindDir = wind.dir;
     shader.uniforms.uWindStrength = wind.strength;
@@ -46,5 +49,5 @@ export function applyWind(mat: THREE.Material, height: number, amount: number, p
 }`,
       );
   };
-  mat.customProgramCacheKey = () => `wind-${height}-${amount}-${pivotY}`;
+  mat.customProgramCacheKey = () => `${prevKey()}|wind-${height}-${amount}-${pivotY}`;
 }
