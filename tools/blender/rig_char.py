@@ -304,7 +304,7 @@ def clean_feet(mesh):
         live = [g for g in v.groups if g.weight > 0]
         if p.z > NECK_TOP + 0.02:
             bad = [g for g in live if names[g.group] not in ("Head", "neck_01")]
-        elif T_POSED[0] and abs(p.x) > abs(SHOULDER.x) + 0.08 and abs(p.z - SHOULDER.z) < 0.2:
+        elif T_POSED[0] and abs(p.x) > abs(SHOULDER.x) + 0.08 and abs(p.z - SHOULDER.z) < 0.2 and abs(p.y - SHOULDER.y) < 0.16:
             bad = [g for g in live if not names[g.group].startswith(ARM_PREFIX)]
         elif not T_POSED[0] and p.z < HIP.z + 0.12 and abs(p.x) < HIP.x + RAW.get("thigh_halfwidth", 0.08):
             bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]

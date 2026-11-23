@@ -268,7 +268,7 @@ export function buildWorld(scene: THREE.Scene) {
   scene.add(new THREE.HemisphereLight('#bcd6ff', '#4a5a32', 0.55));
   const sun = new THREE.DirectionalLight('#fff0d6', 2.1);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(4096, 4096);
   const sc = sun.shadow.camera;
   sc.left = sc.bottom = -45;
   sc.right = sc.top = 45;
