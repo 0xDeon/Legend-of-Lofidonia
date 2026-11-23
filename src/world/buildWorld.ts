@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { createGrass } from './grass';
-import { instanceProp, type Placement } from './props';
+import { loadPack, loadProp, scatterField, type Field, type Part, type Placement } from './props';
 import { grassDensity, splatWeights } from './splat';
 import { createTerrainMaterial } from './terrainMaterial';
 import { applyWind, wind } from './wind';
@@ -53,75 +53,19 @@ function buildWater(): THREE.Mesh {
 
 type Placed = { x: number; z: number; h: number; s: number; rot: number };
 
-function scatter(seed: number, count: number, ok: (x: number, z: number, h: number, slope: number) => boolean): Placed[] {
+function scatter(seed: number, count: number, ok: (x: number, z: number, h: number, slope: number) => boolean, clear = HUB_RADIUS + 6): Placed[] {
   const r = rng(seed);
   const out: Placed[] = [];
   let tries = 0;
   while (out.length < count && tries++ < count * 30) {
     const x = (r() * 2 - 1) * (WORLD_HALF - 8);
     const z = (r() * 2 - 1) * (WORLD_HALF - 8);
-    if (Math.hypot(x, z) < HUB_RADIUS + 6) continue;
+    if (Math.hypot(x, z) < clear) continue;
     const h = heightAt(x, z);
     if (!ok(x, z, h, slopeAt(x, z))) continue;
     out.push({ x, z, h, s: 0.75 + r() * 0.6, rot: r() * Math.PI * 2 });
   }
   return out;
-}
-
-function instanced(geo: THREE.BufferGeometry, mat: THREE.Material, items: Placed[], place: (p: Placed, m: THREE.Matrix4) => void, tint?: (p: Placed, c: THREE.Color) => void) {
-  const mesh = new THREE.InstancedMesh(geo, mat, items.length);
-  const m = new THREE.Matrix4();
-  const c = new THREE.Color();
-  items.forEach((p, i) => {
-    place(p, m);
-    mesh.setMatrixAt(i, m);
-    if (tint) {
-      tint(p, c);
-      mesh.setColorAt(i, c);
-    }
-  });
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function trs(x: number, y: number, z: number, rot: number, sx: number, sy = sx, sz = sx) {
-  return new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot),
-    new THREE.Vector3(sx, sy, sz),
-  );
-}
-
-function buildForest(colliders: Colliders): THREE.Group {
-  const g = new THREE.Group();
-  const bark = new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 1 });
-  const needles = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 });
-  const leaves = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 });
-  applyWind(needles, 3.5, 0.35, -1.5);
-  applyWind(leaves, 3, 0.4, -1.2);
-
-  const pines = scatter(11, 1500, (x, z, h, s) => h > 3 && h < 33 && s < 0.55 && fbm(x * 0.01 + 5, z * 0.01) > -0.15);
-  const broad = scatter(23, 600, (x, z, h, s) => h > 1.8 && h < 16 && s < 0.35 && fbm(x * 0.012, z * 0.012 + 9) > 0.05);
-
-  const pineTint = (p: Placed, c: THREE.Color) => c.setHSL(0.33 + (p.s - 1) * 0.04, 0.45, 0.13 + (p.s - 0.75) * 0.06);
-  g.add(instanced(new THREE.CylinderGeometry(0.22, 0.34, 3, 6), bark, pines, (p, m) => m.copy(trs(p.x, p.h + 1.5 * p.s, p.z, p.rot, p.s))));
-  for (const [r, hgt, y] of [[2.6, 3.2, 3.2], [2.1, 3.0, 4.9], [1.55, 2.7, 6.5], [0.95, 2.3, 7.9]] as const) {
-    g.add(instanced(new THREE.ConeGeometry(r, hgt, 14, 3), needles, pines, (p, m) => m.copy(trs(p.x, p.h + y * p.s, p.z, p.rot + y, p.s)), pineTint));
-  }
-  g.add(instanced(new THREE.CylinderGeometry(0.25, 0.4, 3.2, 6), bark, broad, (p, m) => m.copy(trs(p.x, p.h + 1.6 * p.s, p.z, p.rot, p.s))));
-  g.add(
-    instanced(
-      new THREE.IcosahedronGeometry(2.4, 3),
-      leaves,
-      broad,
-      (p, m) => m.copy(trs(p.x, p.h + 4.4 * p.s, p.z, p.rot, p.s * 1.1, p.s * 0.9, p.s * 1.1)),
-      (p, c) => c.setHSL(0.25 + (p.s - 1) * 0.06, 0.5, 0.2),
-    ),
-  );
-  for (const p of pines) colliders.add(p.x, p.z, 0.45 * p.s);
-  for (const p of broad) colliders.add(p.x, p.z, 0.5 * p.s);
-  return g;
 }
 
 function buildHub(colliders: Colliders) {
@@ -170,29 +114,27 @@ function buildHub(colliders: Colliders) {
   g.add(fire);
   colliders.add(7, 5, 0.9);
 
-  const wall = new THREE.MeshStandardMaterial({ color: '#b8a58a', roughness: 0.95 });
-  const roof = new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 1, flatShading: true });
-  const door = new THREE.MeshStandardMaterial({ color: '#3a2a1e', roughness: 1 });
-  const huts = [0.6, 1.5, 2.6, 3.7, 4.8, 5.7];
-  for (const a of huts) {
-    const hx = Math.cos(a) * 19;
-    const hz = Math.sin(a) * 19;
-    const hut = new THREE.Group();
-    hut.position.set(hx, heightAt(hx, hz), hz);
-    hut.lookAt(0, hut.position.y, 0);
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.4, 2.4, 10), wall);
-    w.position.y = 1.2;
-    const r = new THREE.Mesh(new THREE.ConeGeometry(3, 2.4, 10), roof);
-    r.position.y = 3.6;
-    const d = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.6, 0.2), door);
-    d.position.set(0, 0.8, 2.3);
-    for (const m of [w, r, d]) {
-      m.castShadow = m.receiveShadow = true;
-      hut.add(m);
+  // Farmhouses with windmills around the plaza, doors facing the crystal.
+  void loadPack('/world/env/house.glb').then((pack) => {
+    const parts = pack.get('house_0');
+    if (!parts) return;
+    for (const a of [0.9, 2.95, 5.0]) {
+      const hx = Math.cos(a) * 20;
+      const hz = Math.sin(a) * 20;
+      const house = new THREE.Group();
+      house.position.set(hx, heightAt(hx, hz) - 0.15, hz);
+      house.lookAt(0, house.position.y, 0);
+      house.scale.setScalar(10);
+      for (const part of parts) {
+        const m = new THREE.Mesh(part.geo, part.mat);
+        m.castShadow = m.receiveShadow = true;
+        house.add(m);
+      }
+      g.add(house);
+      const side = new THREE.Vector3(Math.cos(a + Math.PI / 2), 0, Math.sin(a + Math.PI / 2));
+      for (const k of [-4.2, -1.4, 1.4, 4.2]) colliders.add(hx + side.x * k, hz + side.z * k, 2.6);
     }
-    g.add(hut);
-    colliders.add(hx, hz, 2.5);
-  }
+  });
 
   return {
     group: g,
@@ -205,25 +147,91 @@ function buildHub(colliders: Colliders) {
   };
 }
 
-async function addProps(scene: THREE.Scene, colliders: Colliders) {
-  const at = (seed: number, n: number, ok: (x: number, z: number, h: number, s: number) => boolean, size: [number, number]): Placement[] =>
-    scatter(seed, n, ok).map((p) => ({ x: p.x, y: p.h - 0.05, z: p.z, rot: p.rot, scale: size[0] + (p.s - 0.75) / 0.6 * (size[1] - size[0]) }));
-  const specs: [string, Placement[], { wind?: number; targetSize?: number }, number][] = [
-    ['rock_moss_set_01', at(37, 260, (_x, _z, h) => h > WATER_LEVEL + 0.3, [0.8, 2.2]), { targetSize: 2.2 }, 0.8],
-    ['rock_moss_set_02', at(41, 260, (_x, _z, h, s) => h > WATER_LEVEL + 0.3 && s < 0.9, [0.8, 2.2]), { targetSize: 2.2 }, 0.8],
-    ['boulder_01', at(43, 70, (_x, _z, h) => h > 2, [3, 7]), { targetSize: 4 }, 1.6],
-    ['tree_stump_01', at(47, 120, (_x, _z, h, s) => h > 2 && h < 25 && s < 0.4, [0.8, 1.3]), { targetSize: 1 }, 0.4],
-    ['dead_tree_trunk_02', at(53, 60, (_x, _z, h, s) => h > 2 && h < 25 && s < 0.35, [3, 5]), { targetSize: 4 }, 0],
-    ['fern_02', at(59, 1400, (x, z, h, s) => h > 2 && h < 26 && s < 0.5 && fbm(x * 0.01 + 5, z * 0.01) > -0.25, [0.7, 1.4]), { targetSize: 1, wind: 0.25 }, 0],
-  ];
-  for (const [name, places, opts, radius] of specs) {
+type Spec = {
+  pack: string;
+  names: string[];
+  count: number;
+  ok: (x: number, z: number, h: number, slope: number) => boolean;
+  height: [number, number];
+  far: number;
+  lod?: { pack: string; names: string[]; at: number };
+  shadow?: number;
+  cast?: boolean;
+  wind?: number;
+  sink?: number;
+  collide?: number;
+};
+
+const forest = (x: number, z: number) => fbm(x * 0.01 + 5, z * 0.01);
+const grove = (x: number, z: number) => fbm(x * 0.012, z * 0.012 + 9);
+const dry = (h: number) => h > WATER_LEVEL + 1.2;
+
+const SPECS: Spec[] = [
+  // trees
+  { pack: 'pine', names: ['pine_0'], count: 900, ok: (x, z, h, s) => h > 3 && h < 34 && s < 0.55 && forest(x, z) > -0.1, height: [10, 17], far: 300, lod: { pack: 'lowpoly', names: ['lowpoly_18'], at: 75 }, shadow: 45, wind: 0.35, sink: 0.3, collide: 0.035 },
+  { pack: 'conifer', names: ['conifer_10', 'conifer_8', 'conifer_7'], count: 450, ok: (x, z, h, s) => h > 3 && h < 30 && s < 0.5 && forest(x, z) > 0, height: [9, 18], far: 300, lod: { pack: 'lowpoly', names: ['lowpoly_16', 'lowpoly_17', 'lowpoly_14'], at: 75 }, shadow: 45, wind: 0.3, sink: 0.2, collide: 0.025 },
+  { pack: 'lowpoly', names: ['lowpoly_22', 'lowpoly_23', 'lowpoly_24'], count: 350, ok: (_x, _z, h, s) => h > 8 && h < 36 && s < 0.6, height: [12, 22], far: 320, shadow: 45, wind: 0.3, sink: 0.2, collide: 0.02 },
+  { pack: 'veg', names: ['veg_9', 'veg_12'], count: 380, ok: (x, z, h, s) => dry(h) && h < 16 && s < 0.35 && grove(x, z) > 0.05 && z < 40, height: [7, 11], far: 190, shadow: 45, wind: 0.45, sink: 0.2, collide: 0.04 },
+  { pack: 'lowpoly', names: ['lowpoly_25', 'lowpoly_20', 'lowpoly_19'], count: 320, ok: (x, z, h, s) => dry(h) && h < 18 && s < 0.4 && grove(x, z) > 0 && z > -20, height: [9, 15], far: 280, shadow: 45, wind: 0.4, sink: 0.2, collide: 0.03 },
+  { pack: 'conifer', names: ['conifer_6', 'conifer_5'], count: 70, ok: (_x, _z, h, s) => h > 3 && h < 28 && s < 0.45, height: [8, 14], far: 220, shadow: 50, sink: 0.3, collide: 0.03 },
+  { pack: 'cracked', names: ['cracked_0'], count: 60, ok: (_x, _z, h, s) => dry(h) && h < 25 && s < 0.4, height: [2.2, 3.4], far: 160, shadow: 45, sink: 0.25, collide: 0.3 },
+  { pack: 'conifer', names: ['conifer_4'], count: 70, ok: (_x, _z, h, s) => dry(h) && h < 25 && s < 0.3, height: [0.6, 0.9], far: 120, shadow: 40, sink: 0.1 },
+  // shrubs
+  { pack: 'lowpoly', names: ['lowpoly_7'], count: 420, ok: (x, z, h, s) => dry(h) && h < 22 && s < 0.5 && grove(x, z) > -0.2, height: [1.4, 2.6], far: 150, shadow: 35, wind: 0.25 },
+  { pack: 'lowpoly', names: ['lowpoly_6', 'lowpoly_5'], count: 380, ok: (x, z, h, s) => h > 3 && h < 30 && s < 0.5 && forest(x, z) > -0.25, height: [1.6, 4], far: 160, shadow: 35, wind: 0.3 },
+  { pack: 'lowpoly', names: ['lowpoly_8'], count: 300, ok: (_x, _z, h, s) => dry(h) && h < 20 && s < 0.5, height: [1.2, 2], far: 120, shadow: 30, wind: 0.35 },
+  // ground cover (casts no shadows)
+  { pack: 'veg', names: ['veg_3', 'veg_1'], count: 1600, ok: (x, z, h, s) => h > 2 && h < 26 && s < 0.5 && forest(x, z) > -0.3, height: [0.45, 0.9], far: 80, cast: false, wind: 0.2 },
+  { pack: 'veg', names: ['veg_0', 'veg_6'], count: 1200, ok: (_x, _z, h, s) => dry(h) && h < 20 && s < 0.45, height: [0.6, 1.1], far: 80, cast: false, wind: 0.3 },
+  { pack: 'lowpoly', names: ['lowpoly_9'], count: 700, ok: (_x, _z, h, s) => dry(h) && h < 18 && s < 0.4, height: [0.8, 1.3], far: 90, cast: false, wind: 0.3 },
+  { pack: 'veg', names: ['veg_4', 'veg_5', 'veg_7', 'veg_8'], count: 900, ok: (_x, _z, h) => h > WATER_LEVEL - 0.2 && h < WATER_LEVEL + 2.2, height: [0.9, 1.6], far: 80, cast: false, wind: 0.4, sink: 0.05 },
+  { pack: 'veg', names: ['veg_2'], count: 260, ok: (x, z, h, s) => h > 3 && h < 24 && s < 0.35 && forest(x, z) > 0, height: [0.2, 0.35], far: 50, cast: false },
+  // rocks
+  { pack: 'conifer', names: ['conifer_0', 'conifer_1', 'conifer_13'], count: 150, ok: (_x, _z, h) => h > 1, height: [1.5, 4], far: 220, shadow: 50, sink: 0.25, collide: 0.55 },
+  { pack: 'lowpoly', names: ['lowpoly_0', 'lowpoly_1', 'lowpoly_2', 'lowpoly_3', 'lowpoly_4', 'lowpoly_10', 'lowpoly_11', 'lowpoly_12', 'lowpoly_13'], count: 500, ok: (_x, _z, h) => h > WATER_LEVEL + 0.3, height: [0.4, 1.4], far: 120, shadow: 35, sink: 0.08 },
+  { pack: 'props/rock_moss_set_01', names: [''], count: 120, ok: (_x, _z, h) => h > WATER_LEVEL + 0.3, height: [0.6, 1.6], far: 80, shadow: 40, sink: 0.05, collide: 0.4 },
+  { pack: 'props/tree_stump_01', names: [''], count: 90, ok: (_x, _z, h, s) => h > 2 && h < 25 && s < 0.4, height: [0.5, 0.9], far: 100, shadow: 35, collide: 0.5 },
+];
+
+async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: Field[]) {
+  const packs = new Map<string, Promise<Map<string, Part[]>>>();
+  const pack = (name: string) => {
+    let p = packs.get(name);
+    if (!p) {
+      p = name.startsWith('props/')
+        ? loadProp(`/world/${name}.glb`).then((parts) => new Map([['', parts]]))
+        : loadPack(`/world/env/${name}.glb`);
+      packs.set(name, p);
+    }
+    return p;
+  };
+  let seed = 101;
+  for (const spec of SPECS) {
+    seed += 17;
     try {
-      scene.add(await instanceProp(`/world/props/${name}.glb`, places, opts));
-      if (radius) for (const p of places) colliders.add(p.x, p.z, radius * p.scale);
+      const [near, far] = await Promise.all([pack(spec.pack), spec.lod ? pack(spec.lod.pack) : null]);
+      const all = scatter(seed, spec.count, spec.ok, spec.height[1] > 5 ? HUB_RADIUS + 22 : HUB_RADIUS + 6);
+      const r = rng(seed * 3);
+      spec.names.forEach((name, ni) => {
+        const parts = near.get(name);
+        if (!parts) return console.warn('missing env part', spec.pack, name);
+        if (spec.wind) for (const p of parts) if (p.mat.side === THREE.DoubleSide) applyWind(p.mat, 1, spec.wind);
+        const mine = all.filter((_, i) => i % spec.names.length === ni);
+        const places: Placement[] = mine.map((p) => {
+          const hgt = spec.height[0] + r() * (spec.height[1] - spec.height[0]);
+          return { x: p.x, y: p.h - (spec.sink ?? 0) * hgt * 0.2, z: p.z, rot: p.rot, scale: hgt };
+        });
+        const farName = spec.lod ? spec.lod.names[ni % spec.lod.names.length] : null;
+        const farParts = farName && far ? far.get(farName) : undefined;
+        const f = scatterField(parts, places, { far: spec.far, lod: spec.lod?.at, farParts, shadow: spec.shadow, castShadow: spec.cast });
+        fields.push(f);
+        if (spec.collide) for (const p of places) colliders.add(p.x, p.z, spec.collide * p.scale);
+      });
     } catch (e) {
-      console.warn('prop failed', name, e);
+      console.warn('vegetation failed', spec.pack, e);
     }
   }
+  for (const f of fields) scene.add(f.group);
 }
 
 export function buildWorld(scene: THREE.Scene) {
@@ -242,33 +250,36 @@ export function buildWorld(scene: THREE.Scene) {
   scene.add(new THREE.HemisphereLight('#bcd6ff', '#4a5a32', 0.25));
   const sun = new THREE.DirectionalLight('#fff0d6', 2.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = sc.bottom = -45;
-  sc.right = sc.top = 45;
+  sc.left = sc.bottom = -36;
+  sc.right = sc.top = 36;
   sc.near = 1;
-  sc.far = 200;
+  sc.far = 180;
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
 
-  scene.add(buildTerrain(), buildWater(), buildForest(colliders));
+  scene.add(buildTerrain(), buildWater());
+  const fields: Field[] = [];
   const grass = createGrass(heightAt, (x, z) => {
     const h = heightAt(x, z);
     if (Math.hypot(x, z) < HUB_RADIUS * 0.55) return 0;
     return grassDensity(splatWeights(h, slopeAt(x, z), fbm(x * 0.02 + 3, z * 0.02 - 7, 3)), h);
   });
   scene.add(grass.mesh);
-  void addProps(scene, colliders);
+  void addVegetation(scene, colliders, fields);
   const hub = buildHub(colliders);
   scene.add(hub.group);
 
+  let tick = 0;
   return {
     colliders,
     update(t: number, focus: THREE.Vector3) {
       hub.update(t);
       wind.time.value = t;
       grass.update(focus);
+      if (tick++ % 8 === 0) for (const f of fields) f.update(focus);
       sun.target.position.copy(focus);
       sun.position.copy(focus).addScaledVector(sunDir, 90);
     },

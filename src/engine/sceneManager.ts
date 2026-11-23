@@ -18,8 +18,11 @@ export function createApp(container: HTMLElement): { setView(v: GameView): void 
       '<p class="no-webgl">Lophidonia needs WebGL. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
     return { setView: (v) => v.dispose() };
   }
-  // Supersample on low-DPI screens so 1080p monitors render at ~1440p+ internally.
-  renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio, 1) * 1.5, 2.5));
+  // Dynamic resolution: start sharp, drop render scale when frames run long, climb back when there is headroom.
+  const maxRatio = Math.min(Math.max(window.devicePixelRatio, 1) * 1.25, 2);
+  const minRatio = Math.max(0.6, Math.min(window.devicePixelRatio, 1) * 0.6);
+  let ratio = Math.min(maxRatio, Math.max(window.devicePixelRatio, 1));
+  renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -43,9 +46,44 @@ export function createApp(container: HTMLElement): { setView(v: GameView): void 
   }
   window.addEventListener('resize', resize);
 
+  // Frame pacing: median frame time per second. Holding the display rate (vsync) counts as headroom.
+  // A climb that causes drops sets a ceiling so the scale does not oscillate.
+  let samples: number[] = [];
+  let calm = 0;
+  let ceiling = maxRatio;
+  let raisedAt = -100;
+  let warmUntil = 0;
+  let refresh = 1000 / 60;
+  function adapt(raw: number, now: number) {
+    if (now < warmUntil) return;
+    samples.push(raw * 1000);
+    if (samples.length < 45) return;
+    samples.sort((a, b) => a - b);
+    const ms = samples[Math.floor(samples.length * 0.5)];
+    const slow = samples[Math.floor(samples.length * 0.9)];
+    refresh = Math.min(refresh, samples[0] * 0.98 + refresh * 0.02);
+    samples = [];
+    let next = ratio;
+    if (ms > Math.max(20, refresh * 1.25) || slow > 34) {
+      if (now - raisedAt < 2.5) ceiling = Math.max(minRatio, ratio - 0.1);
+      next = Math.max(minRatio, ratio - (ms > 33 ? 0.2 : 0.1));
+      calm = 0;
+    } else if (ms < refresh * 1.12 && ++calm >= 3 && ratio < ceiling - 0.01) {
+      next = Math.min(ceiling, ratio + 0.1);
+      raisedAt = now;
+      calm = 0;
+    }
+    if (Math.abs(next - ratio) > 0.01) {
+      ratio = next;
+      renderer.setPixelRatio(ratio);
+    }
+  }
+
   renderer.setAnimationLoop(() => {
-    const dt = Math.min(clock.getDelta(), 0.1);
+    const raw = clock.getDelta();
+    const dt = Math.min(raw, 0.1);
     if (!view) return;
+    if (!document.hidden && raw < 0.5) adapt(raw, clock.elapsedTime);
     view.update(dt, clock.elapsedTime);
     renderer.render(view.scene, view.camera);
   });
@@ -54,6 +92,8 @@ export function createApp(container: HTMLElement): { setView(v: GameView): void 
     setView(v) {
       view?.dispose();
       view = v;
+      warmUntil = clock.elapsedTime + 6;
+      samples = [];
       if (!v.scene.environment) v.scene.environment = envMap;
       resize();
     },

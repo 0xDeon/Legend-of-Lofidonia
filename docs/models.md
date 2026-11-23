@@ -45,3 +45,14 @@ Licence for all: https://creativecommons.org/licenses/by/4.0/
 - Kelvin: "Kelvin | DEADLOCK Hero Model" by gettan — https://sketchfab.com/3d-models/kelvin-deadlock-hero-model-e016bf97a2c14ab5bb37e11259f8d275
   WARNING: Kelvin is a Valve character (Deadlock). The uploader's CC-BY licence does not cover Valve's rights.
   Kept at the owner's request for the prototype; replace before any public release.
+
+## Environment (Sketchfab, CC Attribution)
+
+Processed by `tools/blender/env_assets.py` into `public/world/env/*.glb`.
+
+- "Coniferous Forest Assets Pack" by Dari — https://sketchfab.com/dariiiii
+- "little house (game ready)" by XiaolingPan (Célinepan) — https://sketchfab.com/celinepan
+- "Low Poly Forest Tree Pack" by 99.Miles — https://sketchfab.com/99.Miles
+- "Low poly vegetation for games" by denoises — https://sketchfab.com/denoises
+- "Pine Tree [Game-ready]" by Oskar "K1TT3N" Adamczyk — https://sketchfab.com/K1TT3N
+- "Realistic Cracked Tree Game-Ready prop" by Aliosa — https://sketchfab.com/aliosa123

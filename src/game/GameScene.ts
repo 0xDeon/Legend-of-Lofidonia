@@ -194,6 +194,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   const enemies = createEnemies(scene, hud);
   const map = createMinimap(hud);
   let lagHp = MAX_HP;
+  let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   hud.querySelector('.hud-menu')!.addEventListener('click', () => onExit());
   const hideHint = setTimeout(() => hint.classList.add('is-hidden'), 12000);
@@ -296,7 +297,8 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       world.update(t, focus);
 
       const name = regionName(player.x, player.z);
-      map.update(
+      if (frame++ % 3 === 0)
+        map.update(
         player.x,
         player.z,
         player.yaw,
