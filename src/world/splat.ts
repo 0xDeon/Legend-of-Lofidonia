@@ -12,10 +12,10 @@ const smooth = (a: number, b: number, x: number) => {
  * Blend weights [grass, forest, rock, snow, sand] for a terrain point.
  * h: height (m), slope: |gradient| (rise per metre), n: low-frequency noise in [-1, 1].
  */
-export function splatWeights(h: number, slope: number, n: number): number[] {
+export function splatWeights(h: number, slope: number, n: number, snowBiome = 0): number[] {
   const sand = 1 - smooth(WATER_LEVEL + 0.6, WATER_LEVEL + 1.8, h);
   const rock = smooth(0.55, 0.95, slope);
-  const snow = smooth(28, 36, h + n * 3) * (1 - rock * 0.7);
+  const snow = Math.max(smooth(28, 36, h + n * 3), snowBiome * (0.75 + n * 0.25)) * (1 - rock * 0.7) * (1 - sand * 0.6);
   const meadow = Math.max(0, 1 - sand - rock - snow);
   const forestShare = smooth(-0.35, 0.35, -n);
   const w = [meadow * (1 - forestShare), meadow * forestShare, rock, snow, sand].map((x) => Math.max(0, x));

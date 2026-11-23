@@ -42,7 +42,9 @@ function campSpots(n: number): { x: number; z: number }[] {
   return out;
 }
 
-export function createEnemies(scene: THREE.Scene, ui: HTMLElement) {
+type EnemySfx = { hit(kind: EnemyKind, at: THREE.Vector3, died: boolean): void; windup(kind: EnemyKind, at: THREE.Vector3): void };
+
+export function createEnemies(scene: THREE.Scene, ui: HTMLElement, sfx?: EnemySfx) {
   const slots: Slot[] = [];
   let id = 0;
   const r = rng(7);
@@ -114,6 +116,7 @@ export function createEnemies(scene: THREE.Scene, ui: HTMLElement) {
         const d = Math.hypot(dx, dz) || 1;
         s.enemy = { ...res, x: s.enemy.x + (dx / d) * knock * 0.4, z: s.enemy.z + (dz / d) * knock * 0.4, stagger: 0.45, state: 'chase' };
         n++;
+        sfx?.hit(s.enemy.kind, new THREE.Vector3(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + 1, s.enemy.z), res.died);
         if (s.char) {
           s.char.flash();
           if (res.died) {
@@ -145,7 +148,10 @@ export function createEnemies(scene: THREE.Scene, ui: HTMLElement) {
           c.root.rotation.y = s.enemy.yaw;
           c.root.visible = near < 90 && !(s.enemy.dead && s.diedAt > 0 && performance.now() / 1000 - s.diedAt > 4);
           if (!s.enemy.dead) {
-            if (s.enemy.state === 'windup' && s.wasState !== 'windup') c.oneShot(ATTACK[s.enemy.kind], 1.1);
+            if (s.enemy.state === 'windup' && s.wasState !== 'windup') {
+              c.oneShot(ATTACK[s.enemy.kind], 1.1);
+              sfx?.windup(s.enemy.kind, c.root.position);
+            }
             else if (!c.locked) {
               if (s.enemy.speed > 3) c.play('run', s.enemy.speed / 5);
               else if (s.enemy.speed > 0.2) c.play('walk', s.enemy.speed / 1.8);
