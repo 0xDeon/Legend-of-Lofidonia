@@ -38,6 +38,7 @@ const CLIP_WORDS: Record<ClipKind, string[]> = {
 };
 
 export const ANIM_LIBRARY_URL = '/models/anim/ual.glb';
+export const EMOTE_LIBRARY_URL = '/models/anim/emotes.glb';
 
 export const PLACEHOLDER_URL = '/models/placeholder.glb';
 
@@ -45,7 +46,9 @@ export function modelUrl(species: Species): string {
   return `/models/${species.model ?? species.id}.glb`;
 }
 
-export function findClip(names: string[], kind: ClipKind): string | null {
+export function findClip(names: string[], kind: ClipKind, overrides?: Partial<Record<string, string>>): string | null {
+  const o = overrides?.[kind];
+  if (o && names.includes(o)) return o;
   for (const p of PREFERRED[kind]) if (names.includes(p)) return p;
   const words = CLIP_WORDS[kind];
   return names.find((n) => words.some((w) => n.toLowerCase().includes(w))) ?? null;
@@ -163,7 +166,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const libPelvis = lib.scene.getObjectByName('pelvis');
     const ownPelvis = gltf.scene.getObjectByName('pelvis');
     const ratio = libPelvis && ownPelvis ? ownPelvis.position.length() / libPelvis.position.length() : 1;
-    clips = lib.animations.map((c) => retargetClip(c, ratio));
+    const emotes = await load(EMOTE_LIBRARY_URL).catch(() => null);
+    clips = [...lib.animations, ...(emotes?.animations ?? [])].map((c) => retargetClip(c, ratio));
   }
   const names = clips.map((a) => a.name);
   let active: THREE.AnimationAction | null = null;
@@ -174,7 +178,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       if (kind === 'idle') return;
       emoteAction = null;
     }
-    const name = findClip(names, kind) ?? (kind === 'idle' ? names[0] ?? null : null);
+    const name = findClip(names, kind, species.clips) ?? (kind === 'idle' ? names[0] ?? null : null);
     const clip = name ? clips.find((a) => a.name === name) : undefined;
     if (!clip) return;
     const next = mixer.clipAction(clip);

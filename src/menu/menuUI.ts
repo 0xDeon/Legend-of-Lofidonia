@@ -1,3 +1,4 @@
+import { EMOTES } from '../data/roster';
 import type { Skin, Species, Stats } from '../data/types';
 import { CHAPTERS } from '../data/chapters';
 
@@ -11,7 +12,7 @@ export type MenuHandlers = {
   pickSkin(index: number): void;
   begin(): void;
   continueGame(): void;
-  emote(): void;
+  emote(name?: string): void;
   toggleCompanion(id: string): void;
 };
 
@@ -102,6 +103,9 @@ export function createMenuUI(
       <dl class="sp-stats"></dl>
       <div class="sp-ability-box"><h3></h3><p></p></div>
       <button class="emote-btn" type="button">Emote <span class="emote-name"></span></button>
+      <div class="emote-grid" aria-label="Emotes">${EMOTES.map(
+        (e) => `<button type="button" data-emote="${e}">${e.replace(/([a-z])([A-Z])/g, '$1 $2')}</button>`,
+      ).join('')}</div>
       <div class="sp-skins">
         <span class="sp-skins-label">Skin <strong></strong></span>
         <div class="swatches" role="radiogroup" aria-label="Skin"></div>
@@ -174,6 +178,10 @@ export function createMenuUI(
   q<HTMLButtonElement>('[data-act="continue"]').addEventListener('click', () => h.continueGame());
   q<HTMLButtonElement>('.begin').addEventListener('click', () => h.begin());
   q<HTMLButtonElement>('.emote-btn').addEventListener('click', () => h.emote());
+  q<HTMLElement>('.emote-grid').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-emote]');
+    if (b) h.emote(b.dataset.emote);
+  });
   speciesButtons.forEach((b) => b.addEventListener('click', () => h.pickSpecies(Number(b.dataset.i))));
   swatches.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-i]');

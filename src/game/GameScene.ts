@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createCharacter, type Character } from '../characters/character';
-import { COMPANIONS, HEROES } from '../data/roster';
+import { COMPANIONS, EMOTES, HEROES } from '../data/roster';
 import type { Selection } from '../data/types';
 import type { GameView } from '../engine/sceneManager';
 import { current, initialState } from '../picker/pickerState';
@@ -32,9 +32,35 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   const canvas = document.querySelector('#app canvas') as HTMLCanvasElement;
   const cam = createThirdPersonCamera(camera, canvas, heightAt);
   const input = createInput();
+  // Emote wheel: B opens it; click or press 1-9/0 to play; B or Esc closes. Moving cancels an emote.
+  const wheel = document.createElement('div');
+  wheel.className = 'emote-wheel';
+  const order = species.emote ? [species.emote, ...EMOTES.filter((x) => x !== species.emote)] : EMOTES;
+  wheel.innerHTML = `<p>Emotes</p><div>${order
+    .map((e, i) => `<button type="button" data-emote="${e}"><kbd>${i < 10 ? (i + 1) % 10 : ''}</kbd>${e.replace(/([a-z])([A-Z])/g, '$1 $2')}</button>`)
+    .join('')}</div>`;
+  wheel.hidden = true;
+  const playEmote = (name: string) => {
+    wheel.hidden = true;
+    if (hero && player.grounded) hero.emote(name);
+  };
+  wheel.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-emote]');
+    if (b) playEmote(b.dataset.emote!);
+  });
   const onEmoteKey = (e: KeyboardEvent) => {
-    if (e.code !== 'KeyB' || !hero || !species.emote) return;
-    if (player.grounded && player.speed < 0.5) hero.emote(species.emote);
+    if (e.code === 'KeyB') {
+      wheel.hidden = !wheel.hidden;
+      if (!wheel.hidden && document.pointerLockElement) document.exitPointerLock();
+      return;
+    }
+    if (wheel.hidden) return;
+    if (e.code === 'Escape') wheel.hidden = true;
+    const m = /^Digit(\d)$/.exec(e.code);
+    if (m) {
+      const i = (Number(m[1]) + 9) % 10;
+      if (order[i]) playEmote(order[i]);
+    }
   };
   window.addEventListener('keydown', onEmoteKey);
 
@@ -71,10 +97,11 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       party.length ? ` with ${party.map((p) => p.name).join(' and ')}` : ''
     }</span></div>
     <button class="hud-menu" type="button">Menu</button>
-    <p class="hud-hint">Click the world to steer the camera with your mouse. WASD to move, Shift to sprint, Space to jump, B to emote, scroll to zoom. Esc frees the mouse.</p>
+    <p class="hud-hint">Click the world to steer the camera with your mouse. WASD to move, Shift to sprint, Space to jump, B for the emote wheel, scroll to zoom. Esc frees the mouse.</p>
     <div class="hud-cursor" aria-hidden="true"></div>
   `;
   document.getElementById('ui')!.appendChild(hud);
+  hud.appendChild(wheel);
   const regionEl = hud.querySelector('.hud-region-name') as HTMLElement;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   hud.querySelector('.hud-menu')!.addEventListener('click', () => onExit());

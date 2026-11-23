@@ -13,6 +13,20 @@ test('heroes are the rigged Sketchfab characters, grouped by family', () => {
   }
 });
 
+test('emote set is the retargeted Mixamo library', () => {
+  expect(EMOTES.length).toBeGreaterThanOrEqual(16);
+  expect(new Set(EMOTES).size).toBe(EMOTES.length);
+  expect(new Set(HEROES.map((h) => h.emote)).size).toBe(HEROES.length);
+});
+
+test('yetis move like creatures', () => {
+  for (const h of HEROES.filter((x) => x.family === 'yetis')) {
+    expect(h.clips?.walk).toBe('Mutant_Walk');
+    expect(h.clips?.run).toBe('Mutant_Run');
+    expect(h.clips?.attack).toBe('Mutant_Swipe');
+  }
+});
+
 test('every hero has its own name, ability and an emote from the set', () => {
   expect(new Set(HEROES.map((h) => h.name)).size).toBe(HEROES.length);
   expect(new Set(HEROES.map((h) => h.ability.name)).size).toBe(HEROES.length);

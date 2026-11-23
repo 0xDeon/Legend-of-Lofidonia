@@ -9,6 +9,8 @@ export type Species = {
   model?: string;
   family?: string;
   emote?: string;
+  /** Clip-name overrides for this species, e.g. creature locomotion for yetis. */
+  clips?: Partial<Record<string, string>>;
   stats: Stats;
   ability: { name: string; description: string };
   skins: Skin[];

@@ -80,3 +80,10 @@ test('retargetClip keeps rotations, drops limb positions, scales the pelvis', ()
   expect(Array.from(out.tracks[1].values)).toEqual([0, 0.5, 0, 0, 1, 0]);
   expect(Array.from(clip.tracks[2].values)).toEqual([0, 1, 0, 0, 2, 0]);
 });
+
+test('findClip honours per-species clip overrides when the clip exists', () => {
+  const names = ['Idle_Loop', 'Walk_Loop', 'Sprint_Loop', 'Mutant_Walk', 'Mutant_Run'];
+  expect(findClip(names, 'walk', { walk: 'Mutant_Walk' })).toBe('Mutant_Walk');
+  expect(findClip(names, 'run', { run: 'Mutant_Run' })).toBe('Mutant_Run');
+  expect(findClip(names, 'idle', { idle: 'Mutant_Idle' })).toBe('Idle_Loop');
+});

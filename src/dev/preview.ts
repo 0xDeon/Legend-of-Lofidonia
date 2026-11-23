@@ -24,6 +24,7 @@ const c = await createCharacter(species, species.skins[0]);
 c.root.rotation.y = Number(q.get('yaw') ?? 0);
 scene.add(c.root);
 c.play((q.get('clip') ?? 'idle') as ClipKind);
+if (q.get('emote')) c.emote(q.get('emote')!);
 const clock = new THREE.Clock();
 const t = Number(q.get('t') ?? 0);
 if (t) c.update(t);
