@@ -27,13 +27,12 @@ const SPAWN = { x: 0, z: 6 };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-/** Pick a clip and scale its playback to ground speed so feet don't slide. */
-function animFor(c: Character, speed: number, grounded = true) {
-  if (!grounded) c.play('idle', 0.4);
-  else if (speed > (WALK_SPEED + RUN_SPEED) / 2) c.play('run', clamp(speed / RUN_SPEED, 0.7, 1.4));
-  else if (speed > 0.4) c.play('walk', clamp(speed / WALK_SPEED, 0.5, 1.5));
-  else c.play('idle');
+/** Continuous gait blended by ground speed, strides scaled so feet don't slide. */
+function animFor(c: Character, speed: number) {
+  c.locomote(speed, WALK_SPEED, RUN_SPEED);
 }
+
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function createGameView(sel: Selection, onExit: () => void): GameView {
   const { species, skin } = current(initialState(HEROES, sel), HEROES);
@@ -216,6 +215,10 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   let region = '';
 
   const focus = new THREE.Vector3();
+  let prevYaw = 0;
+  let prevSpeed = 0;
+  let wasAir = false;
+  let airPeak = 0;
 
   return {
     scene,
@@ -256,8 +259,26 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         else if (player.mode === 'crouch' || player.mode === 'slide')
           hero.play(player.speed > 0.3 && player.mode === 'crouch' ? 'crawl' : 'crouch', clamp(player.speed / CROUCH_SPEED, 0.6, 1.3));
         else if (player.mode === 'roll') void 0;
-        else if (!player.grounded && player.airTime > 0.25) hero.play('fall');
-        else if (!(hero.emoting && player.speed < 0.5)) animFor(hero, player.speed, true);
+        else if (!player.grounded && player.airTime > 0.12) hero.play('fall', 1);
+        else if (!(hero.emoting && player.speed < 0.5)) animFor(hero, player.speed);
+        // landing: a short settle on top of whatever the legs are doing
+        const air = !player.grounded && player.mode !== 'swim';
+        if (air && !wasAir && player.vy > 2) hero.jump();
+        if (air) airPeak = Math.max(airPeak, player.airTime);
+        if (wasAir && !air && airPeak > 0.3 && !hero.locked) hero.oneShot(airPeak > 0.8 ? 'Move_Land' : 'Jump_Land', 1.35, false);
+        if (!air) airPeak = 0;
+        wasAir = air;
+        const camFacing = cam.yaw + Math.PI;
+        const rel = wrapAngle(camFacing - player.yaw);
+        hero.drive({
+          speed: player.speed,
+          turn: dt > 0 ? wrapAngle(player.yaw - prevYaw) / dt : 0,
+          accel: dt > 0 ? (player.speed - prevSpeed) / dt : 0,
+          look: Math.abs(rel) < 1.7 ? rel * 0.6 : 0,
+          airborne: air,
+        });
+        prevYaw = player.yaw;
+        prevSpeed = player.speed;
         hero.update(dt);
       }
 
@@ -307,6 +328,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         f.state = { ...f.state, x: p.x, z: p.z };
         if (!f.char) return;
         f.char.root.position.set(f.state.x, heightAt(f.state.x, f.state.z), f.state.z);
+        f.char.drive({ speed: f.state.speed, turn: dt > 0 ? wrapAngle(f.state.yaw - f.char.root.rotation.y) / dt : 0 });
         f.char.root.rotation.y = f.state.yaw;
         animFor(f.char, f.state.speed);
         f.char.update(dt);

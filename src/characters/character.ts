@@ -3,6 +3,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Skin, Species } from '../data/types';
+import { createSecondaryMotion, faceForward, gaitWeights, type Drive } from './motion';
 
 export type ClipKind =
   | 'idle' | 'walk' | 'run' | 'attack' | 'swim' | 'swimIdle' | 'crouch' | 'crawl' | 'roll' | 'jump' | 'punch' | 'fall';
@@ -18,7 +19,7 @@ const PREFERRED: Record<ClipKind, string[]> = {
   crouch: ['Move_CrouchIdle', 'Crouch_Idle_Loop'],
   crawl: ['Move_Crouch', 'Crouch_Fwd_Loop'],
   roll: ['Move_Roll', 'Roll'],
-  jump: ['Jump_Loop'],
+  jump: ['Move_Jump', 'Jump_Loop'],
   punch: ['Punch_Jab'],
   fall: ['Move_Fall', 'Jump_Loop'],
 };
@@ -120,7 +121,13 @@ export type Character = {
   play(kind: ClipKind, rate?: number): void;
   /** Play an emote once, then return to idle. Movement (walk/run) cancels it. */
   emote(name: string): boolean;
-  oneShot(name: string, rate?: number): number;
+  oneShot(name: string, rate?: number, lock?: boolean): number;
+  /** Continuous gait for a ground speed; walk/run reference speeds match the clips' natural pace. */
+  locomote(speed: number, walkRef: number, runRef: number): void;
+  /** Take-off: plays the hero's jump once on top of whatever comes next. */
+  jump(): void;
+  /** Body state for the secondary-motion layer (lean, banking, head look). */
+  drive(d: Partial<Drive>): void;
   mount(url: string, bone: string, length: number, dir: THREE.Vector3, face: THREE.Vector3, offset: THREE.Vector3): Promise<THREE.Object3D | null>;
   unmountAll(): void;
   setStance(stance: string | null): void;
@@ -186,82 +193,193 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const key = ratio.toFixed(3);
     let cached = retargetCache.get(key);
     if (!cached) {
-      cached = [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? [])].map((c) => retargetClip(c, ratio));
+      const pelvis = model.getObjectByName('pelvis');
+      const parentQ = new THREE.Quaternion();
+      if (pelvis?.parent) {
+        model.updateMatrixWorld(true);
+        const mq = model.getWorldQuaternion(new THREE.Quaternion()).invert();
+        pelvis.parent.getWorldQuaternion(parentQ).premultiply(mq);
+      }
+      const restQ = pelvis ? pelvis.quaternion.clone() : new THREE.Quaternion();
+      cached = [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? [])].map((c) =>
+        faceForward(retargetClip(c, ratio), parentQ, restQ),
+      );
       retargetCache.set(key, cached);
     }
     clips = cached;
   }
   const names = clips.map((a) => a.name);
-  let active: THREE.AnimationAction | null = null;
-  let emoteAction: THREE.AnimationAction | null = null;
+  const clipByName = new Map(clips.map((c) => [c.name, c]));
+  const action = (name: string | null) => {
+    const c = name ? clipByName.get(name) : undefined;
+    return c ? mixer.clipAction(c) : null;
+  };
+
+  // Loop layer: weighted blend of looping clips (idle/walk/run, swim, crouch, air). Weights ease toward
+  // their targets and always sum to one, so changes are fluid instead of hard switches.
+  const loopW = new Map<THREE.AnimationAction, number>();
+  const loopTarget = new Map<THREE.AnimationAction, number>();
+  // Overlay layer: one-shot clips (attacks, hits, emotes, landings, idle fidgets) on top of the loops.
+  let overlay: THREE.AnimationAction | null = null;
+  let overlayW = 0;
+  let overlayOn = false;
   let lockAction: THREE.AnimationAction | null = null;
+  let emoteAction: THREE.AnimationAction | null = null;
   let stance: string | null = null;
+  let gait: { idle: THREE.AnimationAction | null; walk: THREE.AnimationAction | null; run: THREE.AnimationAction | null } | null = null;
+  let idleTime = 0;
+  let nextFidget = 8 + Math.random() * 8;
+  const FIDGETS = ['Loco_IdleA', 'Loco_IdleC', 'Idle_Talking_Loop', 'Emote_Shrug', 'Interact'].filter((n) => names.includes(n));
 
   function stanceClip(kind: ClipKind): string | null {
     if (!stance) return null;
     const want = kind === 'idle' ? `${stance}_Idle` : kind === 'run' || kind === 'walk' ? `${stance}_Run` : null;
     return want && names.includes(want) ? want : null;
   }
+  const clipFor = (kind: ClipKind) => stanceClip(kind) ?? findClip(names, kind, species.clips) ?? (kind === 'idle' ? names[0] ?? null : null);
+
+  function setLoops(targets: [THREE.AnimationAction | null, number][]) {
+    for (const a of loopTarget.keys()) loopTarget.set(a, 0);
+    for (const [a, w] of targets) {
+      if (!a) continue;
+      loopTarget.set(a, (loopTarget.get(a) ?? 0) + w);
+      if (!loopW.has(a)) {
+        loopW.set(a, 0);
+        a.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(0).play();
+        a.time = Math.random() * a.getClip().duration;
+      }
+    }
+  }
+
+  let overlayCancels = false;
+  function startOverlay(a: THREE.AnimationAction, rate: number, lock: boolean, fade = 0.08, cancelOnMove = false) {
+    overlayCancels = cancelOnMove;
+    if (overlay && overlay !== a) overlay.stop();
+    a.reset().setLoop(THREE.LoopOnce, 1);
+    a.clampWhenFinished = true;
+    a.timeScale = rate;
+    a.setEffectiveWeight(overlayW).play();
+    overlay = a;
+    overlayOn = true;
+    overlayFade = fade;
+    lockAction = lock ? a : null;
+  }
+  let overlayFade = 0.08;
+  function endOverlay() {
+    overlayOn = false;
+    lockAction = null;
+    emoteAction = null;
+  }
 
   function play(kind: ClipKind, rate = 1) {
     if (lockAction) return;
     if (emoteAction) {
       if (kind === 'idle') return;
-      emoteAction = null;
+      endOverlay();
     }
-    const name = stanceClip(kind) ?? findClip(names, kind, species.clips) ?? (kind === 'idle' ? names[0] ?? null : null);
-    const clip = name ? clips.find((a) => a.name === name) : undefined;
-    if (!clip) return;
-    const next = mixer.clipAction(clip);
-    next.timeScale = rate;
-    if (next === active) return;
-    next.reset().fadeIn(0.2).play();
-    active?.fadeOut(0.2);
-    active = next;
+    if (kind === 'idle' || kind === 'walk' || kind === 'run') {
+      locomote(kind === 'idle' ? 0 : kind === 'walk' ? 2 * rate : 6 * rate, 2, 6);
+      return;
+    }
+    gait = null;
+    const a = action(clipFor(kind));
+    if (!a) return;
+    a.timeScale = rate;
+    setLoops([[a, 1]]);
   }
+
+  /** Continuous gait: idle, walk and run blended by speed with strides kept in step. */
+  function locomote(speed: number, walkRef: number, runRef: number) {
+    if (lockAction) return;
+    const g = { idle: action(clipFor('idle')), walk: action(clipFor('walk')), run: action(clipFor('run')) };
+    const w = gaitWeights(speed, walkRef, runRef);
+    const fresh = !gait || gait.walk !== g.walk || gait.run !== g.run;
+    gait = g;
+    setLoops([[g.idle, w.idle], [g.walk, w.walk], [g.run, w.run]]);
+    if (g.walk && g.run) {
+      const wd = g.walk.getClip().duration;
+      const rd = g.run.getClip().duration;
+      if (fresh) g.run.time = (g.walk.time / wd) * rd;
+      // one shared stride phase: cycles per second blended from each clip's natural pace
+      const walkRate = THREE.MathUtils.clamp(speed / walkRef, 0.55, 1.5) / wd;
+      const runRate = THREE.MathUtils.clamp(speed / runRef, 0.75, 1.35) / rd;
+      const sum = w.walk + w.run || 1;
+      const phase = ((w.walk * walkRate + w.run * runRate) / sum) * stride;
+      g.walk.timeScale = phase * wd;
+      g.run.timeScale = phase * rd;
+    }
+    if (g.idle) g.idle.timeScale = 1;
+    // stop an emote or fidget when we start moving
+    if (speed > 0.6 && overlayOn && overlayCancels) endOverlay();
+    if (speed < 0.25 && !overlayOn) {
+      idleTime += 1 / 60;
+      if (idleTime > nextFidget && FIDGETS.length) {
+        idleTime = 0;
+        nextFidget = 9 + Math.random() * 10;
+        const f = action(FIDGETS[Math.floor(Math.random() * FIDGETS.length)]);
+        if (f) startOverlay(f, 0.9 + Math.random() * 0.2, false, 0.5, true);
+      }
+    } else idleTime = 0;
+  }
+  let stride = 1;
   play('idle');
 
   function emote(name: string): boolean {
-    const clipName = emoteClip(names, name);
-    const clip = clipName ? clips.find((a) => a.name === clipName) : undefined;
-    if (!clip) return false;
-    const action = mixer.clipAction(clip);
-    action.setLoop(THREE.LoopOnce, 1);
-    action.clampWhenFinished = true;
-    action.timeScale = 1;
-    action.reset().fadeIn(0.15).play();
-    if (active && active !== action) active.fadeOut(0.15);
-    active = action;
-    emoteAction = action;
+    const a = action(emoteClip(names, name));
+    if (!a) return false;
+    startOverlay(a, 1, false, 0.15, true);
+    emoteAction = a;
     return true;
   }
-  /** Play a clip once (attack, roll, hit) and block locomotion changes until it ends. Returns its length in seconds. */
-  function oneShot(name: string, rate = 1): number {
-    const clip = clips.find((a) => a.name === name);
-    if (!clip) return 0;
-    const action = mixer.clipAction(clip);
-    action.setLoop(THREE.LoopOnce, 1);
-    action.clampWhenFinished = true;
-    action.timeScale = rate;
-    action.reset().fadeIn(0.08).play();
-    if (active && active !== action) active.fadeOut(0.08);
-    active = action;
+  /** Play a clip once over the loops. Locking clips (attacks, rolls, hits) hold locomotion until done. */
+  function oneShot(name: string, rate = 1, lock = true): number {
+    const a = action(name);
+    if (!a) return 0;
+    startOverlay(a, rate, lock);
     emoteAction = null;
-    lockAction = action;
-    return clip.duration / rate;
+    return a.getClip().duration / rate;
   }
 
   mixer.addEventListener('finished', (e) => {
-    if (e.action === lockAction) {
-      lockAction = null;
-      active = null;
-      play('idle');
-      return;
-    }
-    if (e.action !== emoteAction) return;
-    emoteAction = null;
-    play('idle');
+    if (e.action === overlay) endOverlay();
   });
+
+  function blend(dt: number) {
+    const fadeK = Math.min(1, dt / Math.max(0.04, overlayFade));
+    overlayW += ((overlayOn ? 1 : 0) - overlayW) * Math.min(1, fadeK * 2.5);
+    if (overlay) {
+      overlay.setEffectiveWeight(overlayW);
+      if (!overlayOn && overlayW < 0.01) {
+        overlay.stop();
+        overlay = null;
+        overlayW = 0;
+      }
+    }
+    const k = Math.min(1, dt * 7);
+    let total = 0;
+    for (const [a, w] of loopW) {
+      const nw = w + ((loopTarget.get(a) ?? 0) - w) * k;
+      loopW.set(a, nw);
+      total += nw;
+    }
+    for (const [a, w] of loopW) {
+      const tgt = loopTarget.get(a) ?? 0;
+      if (tgt === 0 && w < 0.002) {
+        a.stop();
+        loopW.delete(a);
+        loopTarget.delete(a);
+        continue;
+      }
+      a.setEffectiveWeight((w / (total || 1)) * (1 - overlayW));
+    }
+  }
+
+  // Secondary motion: lean, banking, head look, breathing and per-character drift on top of the clips.
+  let seedN = 0;
+  for (const ch of species.id) seedN = (seedN * 31 + ch.charCodeAt(0)) % 997;
+  const secondary = createSecondaryMotion(model, seedN + 1 + Math.floor(Math.random() * 500));
+  const drive: Drive = { speed: 0, turn: 0, accel: 0, look: 0, airborne: false };
+  let strideT = 0;
 
   // Rest-pose world matrices of mount bones, captured before any animation runs.
   model.updateMatrixWorld(true);
@@ -301,7 +419,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
 
   /**
    * Attach a model to a bone. `dir` is where the model's +Y points and `face` where its +Z points,
-   * both in rest-pose world space (character faces +Z, arms out along ±X); `offset` is from the bone origin.
+   * both in rest-pose world space (character faces +Z, arms out along +/-X); `offset` is from the bone origin.
    */
   async function mount(url: string, bone: string, length: number, dir: THREE.Vector3, face: THREE.Vector3, offset: THREE.Vector3) {
     const rest = restWorld.get(bone);
@@ -340,16 +458,20 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     play,
     emote,
     oneShot,
+    locomote,
+    jump() {
+      const a = action(clipFor('jump'));
+      if (a && !lockAction) startOverlay(a, 1.2, false, 0.05);
+    },
+    drive(d) {
+      Object.assign(drive, d);
+    },
     mount,
     unmountAll,
     setStance(s: string | null) {
       if (s === stance) return;
       stance = s;
-      if (!lockAction && !emoteAction) {
-        active?.fadeOut(0.2);
-        active = null;
-        play('idle');
-      }
+      gait = null;
     },
     get locked() {
       return lockAction !== null;
@@ -358,7 +480,11 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       return emoteAction !== null;
     },
     update(dt) {
+      strideT += dt;
+      stride = 1 + Math.sin(strideT * 0.41 + seedN) * 0.045 + Math.sin(strideT * 0.97 + seedN * 2) * 0.02;
+      blend(dt);
       mixer.update(dt);
+      secondary?.apply(dt, drive);
       if (flashT > 0) {
         flashT = Math.max(0, flashT - dt);
         const k = flashT / 0.18;

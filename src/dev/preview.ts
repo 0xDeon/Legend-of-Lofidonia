@@ -25,8 +25,8 @@ const h = Number(q.get('h') ?? 1.8);
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, h * 0.3, h * 2.6);
 camera.lookAt(0, h * 0.45, 0);
-const STY: Record<string, Record<string, string>> = { yeti_warrior: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run' }, frosty_yeti: { idle: 'Loco_IdleE', walk: 'Mutant_Walk', run: 'Loco_RunB' }, kelvin: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Loco_RunC' }, paladin: { idle: 'Loco_IdleB', walk: 'Loco_WalkA', run: 'Loco_RunA' }, goblin: { idle: 'Loco_IdleC', walk: 'Walk_Loop', run: 'Loco_RunD' } };
-const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, name: 'x', lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#ffffff', '#ffffff'] }], clips: STY[(q.get('m') ?? '').replace('chars/', '')] } as Species;
+const STY: Record<string, Record<string, string>> = { yeti_warrior: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run' }, frosty_yeti: { idle: 'Idle_Loop', walk: 'Mutant_Walk', run: 'Loco_RunB' }, kelvin: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Loco_RunC' }, paladin: { idle: 'Loco_IdleB', walk: 'Loco_WalkA', run: 'Loco_RunA' }, goblin: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Loco_RunD' } };
+const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, name: 'x', lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#ffffff', '#ffffff'] }], clips: { ...STY[(q.get('m') ?? '').replace('chars/', '')], ...(q.get('idle') ? { idle: q.get('idle')! } : {}) } } as Species;
 const c = await createCharacter(species, species.skins[0]);
 c.root.rotation.y = Number(q.get('yaw') ?? 0);
 scene.add(c.root);
@@ -58,3 +58,50 @@ renderer.setAnimationLoop(() => {
   if (!t) c.update(clock.getDelta());
   renderer.render(scene, camera);
 });
+// Dev probe: step the animation and report how far hands and feet travel (in metres, relative to the root).
+(window as unknown as { probe: (secs: number) => unknown }).probe = (secs: number) => {
+  const names = ['hand_l', 'hand_r', 'foot_l', 'foot_r', 'upperarm_l', 'lowerarm_l'];
+  const v = new THREE.Vector3();
+  const tracks: Record<string, THREE.Vector3[]> = {};
+  for (let i = 0; i < 40; i++) c.update(0.05);
+  for (let i = 0; i < 30; i++) {
+    c.update(secs / 30);
+    c.root.updateMatrixWorld(true);
+    for (const n of names) {
+      const o = c.root.getObjectByName(n);
+      if (!o) continue;
+      o.getWorldPosition(v);
+      c.root.worldToLocal(v);
+      (tracks[n] ??= []).push(v.clone());
+    }
+  }
+  const out: Record<string, string> = {};
+  for (const [n, ps] of Object.entries(tracks)) {
+    const box = new THREE.Box3().setFromPoints(ps);
+    const s = box.getSize(new THREE.Vector3());
+    const mid = box.getCenter(new THREE.Vector3());
+    out[n] = `range ${s.x.toFixed(2)},${s.y.toFixed(2)},${s.z.toFixed(2)} centre ${mid.x.toFixed(2)},${mid.y.toFixed(2)},${mid.z.toFixed(2)}`;
+  }
+  return out;
+};
+// Dev probe: which way the hips face (degrees, 0 = facing +Z like the rest pose) through a clip.
+(window as unknown as { facing: () => unknown }).facing = () => {
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const yaws: number[] = [];
+  const lifts: number[] = [];
+  for (let i = 0; i < 40; i++) c.update(0.05);
+  for (let i = 0; i < 24; i++) {
+    c.update(0.05);
+    c.root.updateMatrixWorld(true);
+    c.root.getObjectByName('thigh_l')!.getWorldPosition(a);
+    c.root.getObjectByName('thigh_r')!.getWorldPosition(b);
+    // left thigh sits at +X when facing +Z
+    yaws.push((Math.atan2(-(a.z - b.z), a.x - b.x) * 180) / Math.PI);
+    c.root.getObjectByName('foot_l')!.getWorldPosition(a);
+    c.root.getObjectByName('foot_r')!.getWorldPosition(b);
+    lifts.push(Math.abs(a.y - b.y));
+  }
+  const avg = yaws.reduce((s, y) => s + y, 0) / yaws.length;
+  return { yaw: Math.round(avg), spread: Math.round(Math.max(...yaws) - Math.min(...yaws)), footGap: Math.max(...lifts).toFixed(2) };
+};
