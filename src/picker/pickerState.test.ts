@@ -9,7 +9,7 @@ test('initial with no saved -> 0,0', () => {
 });
 
 test('initial with saved valid -> matching indices', () => {
-  expect(initialState(ROSTER, { speciesId: 'goblin-tinker', skinId: 'original', companions: [] })).toEqual({ speciesIndex: 3, skinIndex: 0 });
+  expect(initialState(ROSTER, { speciesId: 'goblin-tinker', skinId: 'original', companions: [] })).toEqual({ speciesIndex: 4, skinIndex: 0 });
 });
 
 test('initial with saved unknown species -> 0,0', () => {
@@ -36,6 +36,6 @@ test('nextSkin wraps within species', () => {
 });
 
 test('toSelection returns ids', () => {
-  expect(toSelection({ speciesIndex: 2, skinIndex: 0 }, ROSTER, ['cogling'])).toEqual({ speciesId: 'paladin', skinId: 'original', companions: ['cogling'] });
+  expect(toSelection({ speciesIndex: 3, skinIndex: 0 }, ROSTER, ['cogling'])).toEqual({ speciesId: 'paladin', skinId: 'original', companions: ['cogling'] });
   expect(current({ speciesIndex: 1, skinIndex: 0 }, ROSTER).species.id).toBe('frosty');
 });

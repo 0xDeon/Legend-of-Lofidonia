@@ -213,6 +213,7 @@ def distance_weights(proxy, rig):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
+T_POSED = [False]
 ARM_PREFIX = ("clavicle", "upperarm", "lowerarm", "hand", "index", "middle", "pinky", "ring", "thumb")
 
 
@@ -303,6 +304,12 @@ def clean_feet(mesh):
         live = [g for g in v.groups if g.weight > 0]
         if p.z > NECK_TOP + 0.02:
             bad = [g for g in live if names[g.group] not in ("Head", "neck_01")]
+        elif T_POSED[0] and abs(p.x) > abs(SHOULDER.x) + 0.08 and abs(p.z - SHOULDER.z) < 0.2:
+            bad = [g for g in live if not names[g.group].startswith(ARM_PREFIX)]
+        elif not T_POSED[0] and p.z < HIP.z + 0.12 and abs(p.x) < HIP.x + RAW.get("thigh_halfwidth", 0.08):
+            bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
+        elif RAW.get("skirt") and RAW["skirt"][0] < p.z < RAW["skirt"][1] and abs(p.x) < HIP.x * 2.4:
+            bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
         elif p.z > KNEE.z and abs(p.x) > HIP.x * 2.0:
             bad = [g for g in live if names[g.group].startswith(("thigh", "calf", "foot", "ball"))]
         else:
@@ -433,6 +440,7 @@ def main():
     aim_pose(rig_a, rig_b)
     bake(mesh)
     bpy.data.objects.remove(rig_a, do_unlink=True)
+    T_POSED[0] = True
     if not bind(mesh, rig_b):
         raise SystemExit("auto weights failed on B")
     mesh.name = CID
