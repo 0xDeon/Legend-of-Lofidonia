@@ -14,6 +14,9 @@ import { WEAPONS, WEAPON_INFO, comboNext, nextWeapon, type Weapon } from './weap
 import { inArc, weaponHit } from './combat';
 import { createEnemies } from './enemies';
 import { createMinimap } from './minimap';
+import { createGameAudio } from './gameAudio';
+import { DAY_SECONDS } from '../world/biome';
+import { audio } from '../engine/audio';
 import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
 
@@ -73,6 +76,15 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   window.addEventListener('keydown', onEmoteKey);
 
   let player: ActorState = initActor(0, HUB_HEIGHT, 6);
+  // Dev: ?spawn=x,z&hour=0..1 to inspect a biome or time of day.
+  const devQ = import.meta.env.DEV ? new URLSearchParams(location.search) : null;
+  const devSpawn = devQ?.get('spawn')?.split(',').map(Number);
+  if (devSpawn?.length === 2) player = initActor(devSpawn[0], heightAt(devSpawn[0], devSpawn[1]), devSpawn[1]);
+  const devHour = devQ?.get('hour');
+  const timeShift = devHour ? (Number(devHour) - 0.33) * DAY_SECONDS : 0;
+  const devWx = devQ?.get('wx') as 'rain' | 'snow' | 'storm' | null | undefined;
+  if (devWx) world.forceWeather(devWx);
+  if (import.meta.env.DEV) (window as unknown as { __env: object }).__env = world.env;
   let weapon: Weapon = sel.weapon ?? 'fists';
   let combo = { step: -1, lastAt: -10 };
   let busyUntil = 0;
@@ -86,6 +98,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   let backed: THREE.Object3D[] = [];
 
   async function equip(w: Weapon) {
+    if (w !== weapon && w !== 'fists') sounds.draw();
     weapon = w;
     slotEls.forEach((b) => b.classList.toggle('is-on', b.dataset.weapon === w));
     if (!hero) return;
@@ -112,6 +125,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     if (!d) return;
     busyUntil = now + d * 0.8;
     pending.push({ at: now + weaponHit(weapon).delay / 1.25, w: weapon });
+    sounds.swing(weapon === 'great' || weapon === 'axe');
     lastFight = now;
     const target = enemies.nearest(player.x, player.z, weaponHit(weapon).range + 2.5);
     const yaw = target ? Math.atan2(target.x - player.x, target.z - player.z) : Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw));
@@ -191,7 +205,8 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   const hpNum = hud.querySelector('.hud-hp-num') as HTMLElement;
   const vignette = hud.querySelector('.hud-vignette') as HTMLElement;
   const deadEl = hud.querySelector('.hud-dead') as HTMLElement;
-  const enemies = createEnemies(scene, hud);
+  const sounds = createGameAudio(species.voice ?? 'm');
+  const enemies = createEnemies(scene, hud, { hit: sounds.hit, windup: sounds.enemyWindup });
   const map = createMinimap(hud);
   let lagHp = MAX_HP;
   let frame = 0;
@@ -271,7 +286,11 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
           pending = [];
           deadEl.hidden = false;
           hero?.oneShot('Sword_Death', 1);
-        } else if (hero && !hero.locked) hero.oneShot('Fight_Hit', 1.4);
+          sounds.hurt(true);
+        } else {
+          sounds.hurt(false);
+          if (hero && !hero.locked) hero.oneShot('Fight_Hit', 1.4);
+        }
       });
       if (!deadUntil && t - hurtAt > 6 && hp < MAX_HP) hp = Math.min(MAX_HP, hp + dt * 5);
       lagHp = t - hurtAt > 0.6 ? Math.max(hp, lagHp - dt * 40) : lagHp;
@@ -294,7 +313,9 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       });
 
       cam.update(focus, dt, player.speed / RUN_SPEED);
-      world.update(t, focus);
+      audio.listen(camera, focus);
+      sounds.update(player, world.env, dt, t);
+      world.update(t + timeShift, focus, dt, camera);
 
       const name = regionName(player.x, player.z);
       if (frame++ % 3 === 0)
@@ -329,6 +350,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       canvas.removeEventListener('mousedown', onMouse);
       enemies.dispose();
       map.dispose();
+      sounds.dispose();
       hud.remove();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;

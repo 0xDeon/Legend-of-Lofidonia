@@ -19,7 +19,7 @@ function tex(path: string, srgb: boolean): THREE.Texture {
  * blend five Poly Haven texture sets (albedo, roughness, normal), tiled in world space with a
  * second, larger-scale sample to hide repetition.
  */
-export function createTerrainMaterial(): THREE.MeshStandardMaterial {
+export function createTerrainMaterial(wet: { value: number }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   const maps = LAYERS.map((n) => ({
     diff: tex(`/world/tex/${n}_diff.jpg`, true),
@@ -29,6 +29,7 @@ export function createTerrainMaterial(): THREE.MeshStandardMaterial {
   mat.normalMap = maps[0].nor; // enables the normal-map code path and tangent-free perturbation
   mat.normalScale.set(1.2, 1.2);
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWet = wet;
     maps.forEach((m, i) => {
       shader.uniforms[`tDiff${i}`] = { value: m.diff };
       shader.uniforms[`tRough${i}`] = { value: m.rough };
@@ -42,6 +43,7 @@ attribute vec4 splatA;
 attribute vec2 splatB;
 varying vec4 vSplatA;
 varying float vSplatB;
+varying float vRainBiome;
 varying vec3 vWorldPos;`,
       )
       .replace(
@@ -49,6 +51,7 @@ varying vec3 vWorldPos;`,
         `#include <worldpos_vertex>
 vSplatA = splatA;
 vSplatB = splatB.x;
+vRainBiome = splatB.y;
 vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       );
     const decl = maps
@@ -76,17 +79,21 @@ vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
 ${decl}
 varying vec4 vSplatA;
 varying float vSplatB;
+varying float vRainBiome;
+uniform float uWet;
 varying vec3 vWorldPos;`,
       )
       .replace(
         '#include <map_fragment>',
         `${blend('splatDiff', 'tDiff')}
-diffuseColor.rgb *= splatDiff.rgb;`,
+diffuseColor.rgb *= splatDiff.rgb;
+float wetness = vRainBiome * uWet * (1.0 - vSplatA.w);
+diffuseColor.rgb *= mix(1.0, 0.58, wetness);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `${blend('splatRough', 'tRough')}
-float roughnessFactor = clamp(splatRough.g * 1.05, 0.35, 1.0);`,
+float roughnessFactor = mix(clamp(splatRough.g * 1.05, 0.35, 1.0), 0.18, wetness);`,
       )
       .replace(
         'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',

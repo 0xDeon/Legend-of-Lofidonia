@@ -37,6 +37,7 @@ export function crispAlpha(mat: THREE.Material) {
     diffuseColor.a *= 1.0 + lod * 0.3;
   }
 #endif
+  diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(alphaTest, min(1.0, alphaTest + 0.25), diffuseColor.a));
   diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.0001) + 0.5, 0.0, 1.0);
   if (diffuseColor.a < 0.02) discard;`,
     );
