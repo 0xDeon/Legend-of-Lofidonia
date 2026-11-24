@@ -10,9 +10,10 @@ export const EMOTES = [
 /** Each hero moves differently: idle, walk and run clips per character. */
 const STYLE = {
   brute: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run', attack: 'Mutant_Swipe', jump: 'Mutant_Jump' },
-  gentleGiant: { idle: 'Idle_Loop', walk: 'Mutant_Walk', run: 'Loco_RunB', attack: 'Mutant_Swipe' },
+  gentleGiant: { idle: 'Loco_IdleA', walk: 'Mutant_Walk', run: 'Loco_RunB', attack: 'Mutant_Swipe' },
   tracker: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Loco_RunC' },
   knight: { idle: 'Loco_IdleB', walk: 'Loco_WalkA', run: 'Loco_RunA' },
+  lofi: { idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' },
   rogue: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Loco_RunD' },
   warden: { idle: 'Great_Idle', walk: 'Loco_WalkA', run: 'Great_Run' },
   stalker: { idle: 'Spell_Simple_Idle_Loop', walk: 'Loco_WalkB', run: 'Sprint_Loop' },
@@ -49,6 +50,9 @@ const hero = (
 });
 
 export const HEROES: Species[] = [
+  { ...hero('lofi', 'yetis', 'Lofi', 'lofi_yeti', 2.35, '#4f7fd6',
+    'The chillest yeti on the mountain. Claimed the mystic energy source the night the princess fell, and now carries the flag for every Lofi.', [8, 8, 8, 7],
+    'Mystic Calm', 'Sits down, breathes out, and a ring of frost energy heals the party and freezes nearby foes.', 'HipHop', STYLE.lofi), voice: 'm' },
   hero('yeti-warlord', 'yetis', 'Tundra Warlord', 'yeti_warrior', 2.35, '#8b6cff',
     'Horned chieftain of the high glaciers. Swore to find whoever killed the princess.', [9, 9, 7, 4],
     'Glacier Slam', 'Smashes both fists down, cracking the ground and freezing nearby foes.', 'Battlecry', STYLE.brute),
