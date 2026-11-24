@@ -39,7 +39,8 @@ export function crispAlpha(mat: THREE.Material) {
 #endif
   diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(alphaTest, min(1.0, alphaTest + 0.25), diffuseColor.a));
   diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.0001) + 0.5, 0.0, 1.0);
-  if (diffuseColor.a < 0.02) discard;`,
+  if (diffuseColor.a < 0.5) discard;
+  diffuseColor.a = 1.0;`,
     );
   };
   const key = mat.customProgramCacheKey.bind(mat);
@@ -71,22 +72,56 @@ function toParts(root: THREE.Object3D, opts: PartOpts): Part[] {
     g.scale(1 / h, 1 / h, 1 / h);
     g.computeBoundingSphere();
     const src = m.material as THREE.MeshStandardMaterial;
-    const mat = src.clone();
     const cutout = src.transparent || src.alphaTest > 0;
+    let mat: THREE.Material = src.clone();
     if (cutout) {
-      mat.transparent = false;
-      mat.depthWrite = true;
-      mat.alphaTest = 0.5;
-      mat.side = THREE.DoubleSide;
-      mat.alphaToCoverage = true;
+      // Foliage: plain matte cards (the packs' specular layer, normal maps and per-face normals
+      // gave white rims and black back faces). Normals point out from the trunk so the canopy
+      // shades as one rounded volume.
+      mat = new THREE.MeshStandardMaterial({
+        map: src.map,
+        color: src.color.clone().multiplyScalar(0.72),
+        roughness: 1,
+        metalness: 0,
+        alphaTest: 0.5,
+        side: THREE.DoubleSide,
+        envMapIntensity: 0.3,
+      });
+      mat.alphaToCoverage = false;
+      foliageNormals(g);
       crispAlpha(mat);
-      (mat as THREE.MeshStandardMaterial).color?.multiplyScalar(0.78);
-      (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.55;
+      solidNormals(mat);
     }
     if (opts.wind && cutout) applyWind(mat, 1, opts.wind);
-    if (mat.map) mat.map.anisotropy = 8;
+    if ((mat as THREE.MeshStandardMaterial).map) (mat as THREE.MeshStandardMaterial).map!.anisotropy = 8;
     return { geo: g, mat };
   });
+}
+
+/** Outward, upward-biased normals for a foliage card set (prop space: trunk on the Y axis, height 1). */
+function foliageNormals(g: THREE.BufferGeometry) {
+  const p = g.getAttribute('position');
+  const n = new Float32Array(p.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.set(p.getX(i), (p.getY(i) - 0.55) * 0.8 + 0.45, p.getZ(i)).normalize();
+    v.toArray(n, i * 3);
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+}
+
+/** Use the interpolated vertex normal on both faces of a card (no back-face flip, no normal map). */
+function solidNormals(mat: THREE.Material) {
+  const prev = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (shader, r) => {
+    prev.call(mat, shader, r);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\nnonPerturbedNormal = normal;',
+    );
+  };
+  mat.customProgramCacheKey = () => `${key()}|solidn`;
 }
 
 /** Load every top-level object of a pack GLB as normalised parts, keyed by object name. */
