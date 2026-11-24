@@ -23,7 +23,7 @@ sys.path.append(str(Path(__file__).parent))
 from char_specs import CHARS  # noqa: E402
 
 CID = sys.argv[sys.argv.index("--") + 1]
-L = {k: (Vector(v) if isinstance(v, (list, tuple)) else v) for k, v in CHARS[CID]["rig"].items()}
+L = {k: (Vector(v) if isinstance(v, (list, tuple)) and k not in ("rigid_boxes", "voxels") else v) for k, v in CHARS[CID]["rig"].items()}
 YETI = ROOT / "assets" / "chars" / f"{CID}.static.glb"
 PELVIS, NECK_TOP, HIP, KNEE, ANKLE = L["pelvis"], L["neck_top"], L["hip"], L["knee"], L["ankle"]
 SHOULDER, ELBOW, WRIST, HAND_TIP = L["shoulder"], L["elbow"], L["wrist"], L["hand_tip"]
@@ -166,6 +166,17 @@ def load_yeti():
     mesh.select_set(True)
     bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    if RAW.get("weld", True):
+        # glTF import splits vertices at every UV seam; rejoin coincident vertices so pieces bind and
+        # deform together (texture seams stay, they live on face corners).
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(mesh.data)
+        n0 = len(bm.verts)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=RAW.get("weld_dist", 0.0002))
+        bm.to_mesh(mesh.data)
+        bm.free()
+        print("WELD", n0, "->", len(mesh.data.vertices))
     return mesh
 
 
@@ -281,6 +292,25 @@ def limit_influences(mesh, n=4):
     bpy.ops.object.vertex_group_normalize_all(lock_active=False)
 
 
+def rigid_boxes(mesh):
+    """Regions (tails, capes) that follow one bone: RAW["rigid_boxes"] = [((x0,y0,z0), (x1,y1,z1), bone), ...]."""
+    boxes = RAW.get("rigid_boxes") or []
+    if not boxes:
+        return
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    n = 0
+    for v in mesh.data.vertices:
+        p = mesh.matrix_world @ v.co
+        bone = next((b for lo, hi, b in boxes if all(lo[k] <= p[k] <= hi[k] for k in range(3))), None)
+        if not bone:
+            continue
+        for g in list(v.groups):
+            mesh.vertex_groups[names[g.group]].remove([v.index])
+        (mesh.vertex_groups.get(bone) or mesh.vertex_groups.new(name=bone)).add([v.index], 1.0, "REPLACE")
+        n += 1
+    print("RIGID boxes", n)
+
+
 def rigid_parts(mesh):
     """Accessories (backpacks, shields) bound 100% to one bone, by material name."""
     spec = RAW.get("rigid") or {}
@@ -317,7 +347,7 @@ def skirt(mesh):
     n = 0
     for v in mesh.data.vertices:
         p = mesh.matrix_world @ v.co
-        if not (z0 < p.z < z1) or abs(p.x) > HIP.x * 2.2:
+        if not (z0 < p.z < z1) or abs(p.x) > HIP.x * RAW.get("skirt_width", 2.2):
             continue
         for g in list(v.groups):
             if names[g.group] not in keep:
@@ -410,7 +440,7 @@ def clean_feet(mesh):
                 bad = [g for g in live if not names[g.group].startswith(ARM_PREFIX)]
             else:
                 bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
-        elif RAW.get("skirt") and RAW["skirt"][0] < p.z < RAW["skirt"][1] and abs(p.x) < HIP.x * 2.4:
+        elif RAW.get("skirt") and RAW["skirt"][0] < p.z < RAW["skirt"][1] and abs(p.x) < HIP.x * RAW.get("skirt_width", 2.2) * 1.1:
             bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
         elif p.z > KNEE.z and abs(p.x) > HIP.x * 2.0:
             bad = [g for g in live if names[g.group].startswith(("thigh", "calf", "foot", "ball"))]
@@ -497,6 +527,7 @@ def bind(mesh, rig, prefer_heat=True):
     skirt(mesh)
     rigid_islands(mesh)
     rigid_parts(mesh)
+    rigid_boxes(mesh)
     limit_influences(mesh)
     mesh.parent = rig
     mesh.matrix_parent_inverse = rig.matrix_world.inverted()

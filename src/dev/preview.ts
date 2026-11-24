@@ -5,22 +5,23 @@ import type { Species } from '../data/types';
 
 // Dev-only: /preview.html?m=chars/frosty_yeti&clip=walk&h=1.9&yaw=0
 const q = new URLSearchParams(location.search);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const clear = q.get('bg') === 'none';
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: clear, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#2a3050');
+if (!clear) scene.background = new THREE.Color('#2a3050');
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const sun = new THREE.DirectionalLight('#ffffff', 2.2);
 sun.position.set(2, 4, 3);
 scene.add(sun, new THREE.HemisphereLight('#cfd8ff', '#40384a', 0.8));
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: '#5a6280' }));
 floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
+if (!clear) scene.add(floor);
 const grid = new THREE.GridHelper(20, 40, '#8890b0', '#6a7090');
 grid.position.y = 0.002;
-scene.add(grid);
+if (!clear) scene.add(grid);
 const h = Number(q.get('h') ?? 1.8);
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, h * 0.3, h * 2.6);
