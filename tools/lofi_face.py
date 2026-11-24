@@ -1,95 +1,140 @@
-"""Draw the Lofi face texture (front projection of the head): python tools/lofi_face.py OUT.png
+"""Lofi face: one set of feature positions drives both the painted texture and the sculpted 3D face.
 
-Canvas maps x -> head width, y -> head height (top at 0). Outside the face plate is fur white.
+python tools/lofi_face.py OUT.png   -> OUT.png (RGBA, alpha = face outline) and OUT.json (features)
+Coordinates are normalised to the face's bounding box: u 0..1 left to right (as seen), v 0..1 top to bottom.
 """
+import json
 import sys
 
 from PIL import Image, ImageDraw
 
 S = 1024
-K = 4  # supersample
+K = 4
 W = S * K
 BLUE = (88, 132, 200)
-BLUE_D = (62, 104, 176)
-GREY = (196, 199, 207)
-FUR = (245, 247, 252)
-INK = (18, 20, 28)
+BLUE_D = (58, 98, 168)
+GREY = (190, 194, 204)
+INK = (16, 18, 26)
 WHITE = (250, 250, 250)
 
+F = {
+    # eyes: big, side by side, bulging (they shape the top edge of the face)
+    "eyes": [{"u": 0.30, "v": 0.33, "ru": 0.165, "rv": 0.135}, {"u": 0.70, "v": 0.32, "ru": 0.165, "rv": 0.135}],
+    "nose": {"u": 0.5, "v": 0.53, "ru": 0.085, "rv": 0.065},
+    # wide duck-bill lips: upper lip band and fuller lower lip
+    "lips": {"u0": 0.08, "u1": 0.92, "top": 0.62, "mid": 0.715, "bot": 0.83},
+    "chin": {"u": 0.5, "v": 0.86, "ru": 0.3, "rv": 0.14},
+    # face outline (clockwise), humps over the eyes, flared mouth corners, tapered chin
+    "outline": [
+        [0.05, 0.40], [0.08, 0.22], [0.18, 0.12], [0.31, 0.10], [0.43, 0.15], [0.5, 0.20], [0.57, 0.14],
+        [0.69, 0.09], [0.82, 0.11], [0.92, 0.21], [0.95, 0.40], [0.95, 0.55], [1.0, 0.66], [0.99, 0.75],
+        [0.9, 0.86], [0.76, 0.94], [0.5, 0.98], [0.24, 0.94], [0.1, 0.86], [0.01, 0.75], [0.0, 0.66], [0.05, 0.55],
+    ],
+}
 
-def p(*xy):
-    return [v * K for v in xy]
+
+def P(u, v):
+    return (u * W, v * W)
 
 
-def bez(pts, n=40):
-    """Cubic bezier through 4 control points -> polyline."""
-    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = pts
+def smooth_closed(pts, n=12):
+    """Catmull-Rom through closed control points -> dense polygon."""
     out = []
-    for i in range(n + 1):
-        t = i / n
-        a, b, c, d = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t ** 2, t ** 3
-        out.append(((a * x0 + b * x1 + c * x2 + d * x3) * K, (a * y0 + b * y1 + c * y2 + d * y3) * K))
-    return out
+    m = len(pts)
+    for i in range(m):
+        p0, p1, p2, p3 = pts[(i - 1) % m], pts[i], pts[(i + 1) % m], pts[(i + 2) % m]
+        for k in range(n):
+            t = k / n
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(0.5 * ((2 * p1[j]) + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2
+                                    + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3) for j in range(2)))
+    return [P(u, v) for u, v in out]
 
 
-def line(d, pts, w):
-    d.line(pts, fill=INK, width=w * K, joint="curve")
+def curve(pts, n=40):
+    """Quadratic-ish open curve through points (Catmull-Rom, ends clamped)."""
+    ext = [pts[0]] + pts + [pts[-1]]
+    out = []
+    for i in range(1, len(ext) - 2):
+        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        for k in range(n + 1):
+            t = k / n
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(0.5 * ((2 * p1[j]) + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2
+                                    + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3) for j in range(2)))
+    return [P(u, v) for u, v in out]
+
+
+def stroke(d, pts, w):
+    d.line(pts, fill=INK, width=int(w * K), joint="curve")
     for x, y in (pts[0], pts[-1]):
         r = w * K / 2
         d.ellipse((x - r, y - r, x + r, y + r), fill=INK)
 
 
-img = Image.new("RGB", (W, W), FUR)
+def ell(c, ru, rv):
+    x, y = P(c[0], c[1])
+    return (x - ru * W, y - rv * W, x + ru * W, y + rv * W)
+
+
+img = Image.new("RGB", (W, W), BLUE)
 d = ImageDraw.Draw(img)
+outline = smooth_closed(F["outline"])
 
-# face plate: wide brow, rounded cheeks, chin
-plate = (bez([(150, 300), (150, 130), (874, 130), (874, 300)])
-         + bez([(874, 300), (930, 560), (860, 860), (700, 900)])
-         + bez([(700, 900), (560, 930), (460, 930), (324, 900)])
-         + bez([(324, 900), (164, 860), (94, 560), (150, 300)]))
-d.polygon(plate, fill=BLUE)
-# grey muzzle around mouth and chin
-muzzle = (bez([(250, 640), (300, 560), (724, 560), (774, 640)])
-          + bez([(774, 640), (820, 800), (720, 900), (512, 910)])
-          + bez([(512, 910), (304, 900), (204, 800), (250, 640)]))
-d.polygon(muzzle, fill=GREY)
-mask = Image.new("L", (W, W), 0)
-ImageDraw.Draw(mask).polygon(plate, fill=255)
+# grey chin and muzzle under the lips
+ch = F["chin"]
+d.ellipse(ell((ch["u"], ch["v"]), ch["ru"], ch["rv"]), fill=GREY)
+L = F["lips"]
+d.ellipse(ell((0.5, 0.8), 0.34, 0.12), fill=GREY)
 
-# eyes: big whites, pupils glancing right, heavy blue upper lids
-for cx, cy in ((362, 410), (652, 400)):
-    rx, ry = 128, 92
-    d.ellipse(p(cx - rx, cy - ry, cx + rx, cy + ry), fill=WHITE, outline=INK, width=10 * K)
-    d.ellipse(p(cx + 18, cy - 8, cx + 98, cy + 66), fill=INK)
-    d.ellipse(p(cx + 40, cy + 4, cx + 58, cy + 22), fill=WHITE)
-    lidline = bez([(cx - rx - 4, cy + 6), (cx - rx + 30, cy - 28), (cx + rx - 30, cy - 30), (cx + rx + 4, cy + 4)])
-    d.polygon(lidline + [((cx + rx + 8) * K, (cy - ry - 12) * K), ((cx - rx - 8) * K, (cy - ry - 12) * K)], fill=BLUE)
-    d.arc(p(cx - rx, cy - ry, cx + rx, cy + ry), 180, 360, fill=INK, width=10 * K)
-    line(d, lidline, 13)
-    # lower lid and the fold lines above
-    line(d, bez([(cx - rx + 30, cy + ry - 6), (cx - 40, cy + ry + 22), (cx + 40, cy + ry + 22), (cx + rx - 30, cy + ry - 10)]), 8)
-    line(d, bez([(cx - rx + 10, cy - ry - 20), (cx - 40, cy - ry - 60), (cx + 40, cy - ry - 62), (cx + rx - 10, cy - ry - 24)]), 8)
-    line(d, bez([(cx - rx + 40, cy - ry - 52), (cx - 20, cy - ry - 80), (cx + 30, cy - ry - 82), (cx + rx - 40, cy - ry - 56)]), 6)
+# eyes
+for i, e in enumerate(F["eyes"]):
+    c = (e["u"], e["v"])
+    d.ellipse(ell(c, e["ru"], e["rv"]), fill=WHITE)
+    # big pupils glancing slightly to the side, low in the eye
+    pu = (e["u"] + 0.035, e["v"] + 0.035)
+    d.ellipse(ell(pu, 0.062, 0.07), fill=INK)
+    d.ellipse(ell((pu[0] + 0.022, pu[1] - 0.025), 0.016, 0.016), fill=WHITE)
+    # heavy droopy upper lid: covers the top ~45% of the eye
+    lid_v = e["v"] - e["rv"] * 0.12
+    lid = curve([[e["u"] - e["ru"] * 1.05, lid_v + 0.01], [e["u"], lid_v - 0.01], [e["u"] + e["ru"] * 1.05, lid_v + 0.015]])
+    top = [P(e["u"] + e["ru"] * 1.1, e["v"] - e["rv"] * 1.2), P(e["u"] - e["ru"] * 1.1, e["v"] - e["rv"] * 1.2)]
+    d.polygon(lid + top, fill=BLUE)
+    d.ellipse(ell(c, e["ru"], e["rv"]), outline=INK, width=int(7 * K))
+    d.polygon(lid + top, fill=BLUE)
+    d.arc(ell(c, e["ru"], e["rv"]), 200, 340, fill=INK, width=int(7 * K))
+    stroke(d, lid, 11)
+    # lower lid line and the Lofi brow folds
+    stroke(d, curve([[e["u"] - e["ru"] * 0.7, e["v"] + e["rv"] * 1.12], [e["u"], e["v"] + e["rv"] * 1.32], [e["u"] + e["ru"] * 0.7, e["v"] + e["rv"] * 1.1]]), 6)
+    for k, lift in enumerate((0.07, 0.115)):
+        w = 0.85 - k * 0.2
+        stroke(d, curve([[e["u"] - e["ru"] * w, e["v"] - e["rv"] - lift + 0.03], [e["u"], e["v"] - e["rv"] - lift],
+                         [e["u"] + e["ru"] * w, e["v"] - e["rv"] - lift + 0.035]]), 7 - k * 1.5)
 
 # nose: rounded snout with two nostrils
-nose = bez([(440, 540), (430, 470), (594, 470), (584, 540)]) + bez([(584, 540), (600, 600), (424, 600), (440, 540)])
-d.polygon(nose, fill=BLUE)
-d.line(nose + [nose[0]], fill=INK, width=9 * K, joint="curve")
-for nx in (482, 542):
-    d.ellipse(p(nx - 15, 538, nx + 15, 560), fill=INK)
+n = F["nose"]
+d.ellipse(ell((n["u"], n["v"]), n["ru"], n["rv"]), fill=BLUE, outline=INK, width=int(7 * K))
+for dx in (-0.033, 0.033):
+    d.ellipse(ell((n["u"] + dx, n["v"] + 0.012), 0.017, 0.012), fill=INK)
 
-# lips: wide, flat, with a fuller lower lip (the Lofi pout)
-upper = bez([(250, 690), (330, 630), (694, 630), (774, 690)]) + bez([(774, 690), (700, 712), (324, 712), (250, 690)])
-lower = bez([(262, 700), (330, 712), (694, 712), (762, 700)]) + bez([(762, 700), (760, 800), (264, 800), (262, 700)])
-d.polygon(lower, fill=BLUE_D)
-d.polygon(upper, fill=BLUE)
-d.line(lower + [lower[0]], fill=INK, width=10 * K, joint="curve")
-d.line(upper + [upper[0]], fill=INK, width=10 * K, joint="curve")
-line(d, bez([(256, 694), (380, 716), (644, 716), (768, 694)]), 11)
-line(d, bez([(420, 772), (470, 786), (556, 786), (604, 772)]), 5)
+# lips: wide upper band and full lower lip
+up = curve([[L["u0"], L["mid"]], [0.3, L["top"] + 0.01], [0.5, L["top"] + 0.025], [0.7, L["top"]], [L["u1"], L["mid"] - 0.005]])
+mid = curve([[L["u1"], L["mid"]], [0.5, L["mid"] + 0.015], [L["u0"], L["mid"]]])
+low = curve([[L["u0"], L["mid"]], [0.3, L["bot"]], [0.5, L["bot"] + 0.01], [0.7, L["bot"]], [L["u1"], L["mid"]]])
+d.polygon(low + list(reversed(mid)), fill=BLUE_D)
+d.polygon(up + mid, fill=BLUE)
+for c_ in (up, low):
+    stroke(d, c_, 9)
+stroke(d, mid, 10)
 
+# face outline: thin ink edge, then the alpha mask cuts everything outside it
+d.line(outline + [outline[0]], fill=INK, width=int(9 * K), joint="curve")
+mask = Image.new("L", (W, W), 0)
+ImageDraw.Draw(mask).polygon(outline, fill=255)
 img = img.convert("RGBA")
 img.putalpha(mask)
 img = img.resize((S, S), Image.LANCZOS)
-img.save(sys.argv[1] if len(sys.argv) > 1 else "lofi_face.png")
-print("FACE", sys.argv[1] if len(sys.argv) > 1 else "lofi_face.png")
+out = sys.argv[1] if len(sys.argv) > 1 else "lofi_face.png"
+img.save(out)
+json.dump(F, open(out.rsplit(".", 1)[0] + ".json", "w"), indent=1)
+print("FACE", out)

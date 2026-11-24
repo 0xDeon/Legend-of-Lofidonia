@@ -135,51 +135,78 @@ head.data.materials.append(SKIN)
 head.data.update()
 for poly in head.data.polygons:
     c = poly.center - HC
-    poly.material_index = 1 if (poly.normal.y < -0.45 and abs(c.x) < 0.15 and -0.2 < c.z < 0.13) else 0
+    poly.material_index = 1 if (poly.normal.y < -0.35 and abs(c.x) < 0.18 and -0.22 < c.z < 0.17) else 0
     poly.use_smooth = True
 
-# face plate: gently curved, nose and lips pushed forward, cut to the drawn plate outline
+# sculpted face: eye domes, nose, duck-bill lips and receding chin, from the same feature map as the texture
+import json
+FJ = json.load(open(face_png.rsplit(".", 1)[0] + ".json"))
 img = bpy.data.images.load(face_png)
 IW, IH = img.size
 pix = list(img.pixels)
 
 
-def alpha_at(u, v):
+def alpha_at(u, v):  # u, v in face space (v down)
     x = min(IW - 1, max(0, int(u * IW)))
-    y = min(IH - 1, max(0, int(v * IH)))
+    y = min(IH - 1, max(0, int((1 - v) * IH)))
     return pix[(y * IW + x) * 4 + 3]
 
 
-PX0, PX1, PZ0, PZ1 = -0.18, 0.18, -0.215, 0.165  # plate extent around HC (x, z)
-U0, U1, V0, V1 = 0.12, 0.88, 0.09, 0.875  # matching texture region (v up)
+FW, FH = 0.40, 0.42          # face size (metres, before the head scale-up)
+FTOP = 0.19                  # top of the face above the head centre
+
+
+def dome(u, v, cu, cv, ru, rv, amp):
+    s_ = 1 - ((u - cu) / ru) ** 2 - ((v - cv) / rv) ** 2
+    return amp * math.sqrt(s_) if s_ > 0 else 0.0
+
+
+def gauss(u, v, cu, cv, ru, rv, amp):
+    return amp * math.exp(-(((u - cu) / ru) ** 2 + ((v - cv) / rv) ** 2))
+
+
+def forward(u, v):
+    x = (u - 0.5) * FW
+    out = -x * x * 2.2                                   # sides wrap back into the fur
+    for e in FJ["eyes"]:
+        out += dome(u, v, e["u"], e["v"], e["ru"] * 1.08, e["rv"] * 1.15, 0.05)   # bulging eyeballs
+        out += gauss(u, v, e["u"], e["v"] - e["rv"] * 0.9, e["ru"] * 0.9, 0.05, 0.012)  # heavy lid / brow
+    n = FJ["nose"]
+    out += gauss(u, v, n["u"], n["v"], n["ru"] * 1.1, n["rv"] * 1.3, 0.05)
+    L = FJ["lips"]
+    lip_c = (L["top"] + L["bot"]) / 2
+    out += dome(u, v, 0.5, lip_c, (L["u1"] - L["u0"]) / 2 * 1.05, (L["bot"] - L["top"]) * 0.75, 0.095)  # duck bill
+    out -= gauss(u, v, 0.5, L["mid"], 0.4, 0.012, 0.012)  # mouth crease
+    out -= max(0.0, v - 0.86) * 0.5                       # chin recedes into the beard
+    out -= max(0.0, 0.25 - v) * 0.12                      # forehead leans back
+    return out
+
+
 bm_ = bmesh.new()
-N = 48
+N = 64
 grid = {}
 for i in range(N + 1):
     for j in range(N + 1):
-        x = PX0 + (PX1 - PX0) * i / N
-        z = PZ0 + (PZ1 - PZ0) * j / N
-        y = -0.155 + x * x * 1.6 + max(0, z - 0.05) ** 2 * 1.5
-        # bulges: nose, lips/muzzle, cheeks
-        y -= 0.04 * math.exp(-((x / 0.05) ** 2 + ((z + 0.005) / 0.04) ** 2))
-        y -= 0.05 * math.exp(-((x / 0.15) ** 2 + ((z + 0.115) / 0.06) ** 2))
-        y -= 0.012 * math.exp(-(((abs(x) - 0.1) / 0.06) ** 2 + ((z - 0.03) / 0.05) ** 2))
-        vtx = bm_.verts.new(HC + Vector((x, y, z)))
-        grid[i, j] = (vtx, (U0 + (U1 - U0) * i / N, V0 + (V1 - V0) * j / N))
+        u, v = i / N, j / N
+        x = (u - 0.5) * FW
+        z = FTOP - v * FH
+        y = -0.13 - forward(u, v)
+        grid[i, j] = (bm_.verts.new(HC + Vector((x, y, z))), (u, 1 - v))
 uvl = bm_.loops.layers.uv.new("UVMap")
 for i in range(N):
     for j in range(N):
-        q = [grid[i, j], grid[i + 1, j], grid[i + 1, j + 1], grid[i, j + 1]]
-        cu = sum(t[1][0] for t in q) / 4
-        cv = sum(t[1][1] for t in q) / 4
+        q = [grid[i, j], grid[i, j + 1], grid[i + 1, j + 1], grid[i + 1, j]]
+        cu = (i + 0.5) / N
+        cv = (j + 0.5) / N
         if alpha_at(cu, cv) < 0.5:
             continue
         f = bm_.faces.new([t[0] for t in q])
         for loop, t in zip(f.loops, q):
             loop[uvl].uv = t[1]
+bmesh.ops.delete(bm_, geom=[v for v in bm_.verts if not v.link_faces], context="VERTS")
 bmesh.ops.recalc_face_normals(bm_, faces=bm_.faces)
-for f in bm_.faces:
-    if f.normal.y > 0:
+if sum(f.normal.y for f in bm_.faces) > 0:
+    for f in bm_.faces:
         f.normal_flip()
 me = bpy.data.meshes.new("face_plate")
 bm_.to_mesh(me)
@@ -254,14 +281,12 @@ for sx in (-1, 1):
 
 batch_begin()
 for sx in (-1, 1):
-    # curved blue horns: two segments bending outward
-    b0 = Vector((sx * 0.1, HC.y - 0.02, HC.z + 0.17))
-    b1 = b0 + Vector((sx * 0.025, 0, 0.07))
-    b2 = b1 + Vector((sx * 0.04, 0.0, 0.055))
-    b1 = b0 + Vector((sx * 0.03, 0, 0.1))
-    b2 = b1 + Vector((sx * 0.06, 0.0, 0.07))
-    cone(b0, b1, 0.045, HORN, sides=12)
-    cone(b1 - Vector((0, 0, 0.015)), b2, 0.034, HORN, sides=12)
+    # short, stubby, slightly curved horns poking out of the crown fur
+    b0 = Vector((sx * 0.1, HC.y + 0.02, HC.z + 0.17))
+    b1 = b0 + Vector((sx * 0.02, 0.005, 0.055))
+    b2 = b1 + Vector((sx * 0.03, 0.01, 0.035))
+    cone(b0, b1, 0.042, HORN, sides=14)
+    cone(b1 - Vector((sx * 0.004, 0, 0.012)), b2, 0.03, HORN, sides=14)
 
 # fur tufts framing the face and covering the head
 def tufts_on(obj, count, ok, length=(0.04, 0.09), radius=(0.018, 0.032), mats=(FUR, FUR_SHADE)):
