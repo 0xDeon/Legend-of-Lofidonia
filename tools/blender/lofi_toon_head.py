@@ -114,7 +114,7 @@ def ell(name, c, r, material, cut=None, seg=32):
 # ---- face sculpt (blue): eye domes, brow, cheeks, nose and muzzle blended into one surface ----
 EX, EZ = 0.074, 0.045   # eye centre offset
 ell("face", (0, -0.045, 0.005), (0.195, 0.07, 0.16), BLUE, seg=64)          # flat face plate
-ell("muzzle", (0, -0.075, -0.085), (0.165, 0.05, 0.07), BLUE, seg=48)        # muzzle behind the lips
+ell("muzzle", (0, -0.075, -0.088), (0.11, 0.045, 0.052), BLUE, seg=48)        # muzzle behind the lips
 ell("bridge", (0, -0.1, 0.02), (0.022, 0.025, 0.05), BLUE)                      # snout bridge between the eyes
 ell("nose", (0, -0.13, -0.025), (0.046, 0.032, 0.03), BLUE)
 for sx in (-1, 1):
@@ -161,9 +161,9 @@ for sx in (-1, 1):
 
 # ---- lips: wide and flat (thin slabs), lower lip a little fuller and darker; grey chin ----
 # Pepe lips: long thin upper lip, big droopy lower lip, wider than the face
-ell("lip_up", (0, -0.135, -0.075), (0.15, 0.03, 0.017), BLUE)
-ell("lip_lo", (0, -0.128, -0.102), (0.135, 0.036, 0.029), BLUE_D)
-ink_arc([(-0.14, -0.15, -0.089), (-0.075, -0.162, -0.091), (0.0, -0.165, -0.092), (0.075, -0.162, -0.091), (0.14, -0.15, -0.088)], 0.004)
+ell("lip_up", (0, -0.128, -0.078), (0.105, 0.028, 0.015), BLUE)
+ell("lip_lo", (0, -0.122, -0.1), (0.095, 0.032, 0.024), BLUE_D)
+ink_arc([(-0.1, -0.142, -0.09), (-0.05, -0.152, -0.091), (0.0, -0.155, -0.092), (0.05, -0.152, -0.091), (0.1, -0.142, -0.089)], 0.004)
 ell("chin", (0, -0.085, -0.15), (0.12, 0.04, 0.04), GREY)
 
 # ---- ears and horns ----
