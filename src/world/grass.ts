@@ -1,147 +1,143 @@
 import * as THREE from 'three';
 import { rng } from './noise';
-import { applyWind } from './wind';
+import { wind } from './wind';
 
-const CHUNK = 14;
-const RADIUS = 3; // chunks around the player in each direction -> 7x7
-const PER_CHUNK = 720;
-
-function bladeGeometry(): THREE.BufferGeometry {
-  const segs = 3;
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  for (let i = 0; i <= segs; i++) {
-    const t = i / segs;
-    const w = 0.045 * (1 - t * 0.85);
-    const bend = t * t * 0.12;
-    pos.push(-w, t, bend, w, t, bend);
-    uv.push(0, t, 1, t);
-    if (i < segs) {
-      const a = i * 2;
-      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
+const BLADES = 300_000;
+const PATCH = 80; // metres of grass carried around the player
+const TEX = 384; // bake resolution for height and grass maps
 
 /**
- * Dense swaying grass in chunks around the player. `ok(x, z)` returns 0..1 density; `heightAt` places blades.
+ * Infinite meadow (after Bruno Simon's devlog 2): one merged geometry of blades whose centres live in
+ * a patch that travels with the player and wraps around, so the same blades are reused forever.
+ * Height and grass colour/density come from textures baked once from the terrain; blades face the
+ * camera, darken toward the root, thin out with distance and bend in the wind.
  */
-export function createGrass(heightAt: (x: number, z: number) => number, ok: (x: number, z: number) => number) {
-  const geo = bladeGeometry();
-  const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, side: THREE.DoubleSide });
-  applyWind(mat, 1, 0.55);
-  const prev = mat.onBeforeCompile;
-  mat.onBeforeCompile = (shader, r) => {
-    prev(shader, r);
+export function createGrass(
+  worldHalf: number,
+  heightAt: (x: number, z: number) => number,
+  grassAt: (x: number, z: number) => { density: number; color: THREE.Color },
+) {
+  // bake maps
+  const hData = new Float32Array(TEX * TEX);
+  const gData = new Uint8Array(TEX * TEX * 4);
+  for (let j = 0; j < TEX; j++)
+    for (let i = 0; i < TEX; i++) {
+      const x = -worldHalf + ((i + 0.5) / TEX) * worldHalf * 2;
+      const z = -worldHalf + ((j + 0.5) / TEX) * worldHalf * 2;
+      const k = j * TEX + i;
+      hData[k] = heightAt(x, z);
+      const g = grassAt(x, z);
+      gData.set([g.color.r * 255, g.color.g * 255, g.color.b * 255, Math.min(1, g.density) * 255], k * 4);
+    }
+  const hTex = new THREE.DataTexture(hData, TEX, TEX, THREE.RedFormat, THREE.FloatType);
+  hTex.magFilter = hTex.minFilter = THREE.NearestFilter;
+  hTex.needsUpdate = true;
+  const gTex = new THREE.DataTexture(gData, TEX, TEX, THREE.RGBAFormat);
+  gTex.magFilter = gTex.minFilter = THREE.LinearFilter;
+  gTex.needsUpdate = true;
+
+  // one blade = 5 vertices, 3 triangles; every vertex carries its blade's random seed
+  const VERTS: [number, number][] = [[-1, 0], [1, 0], [-0.7, 0.45], [0.7, 0.45], [0, 1]];
+  const pos = new Float32Array(BLADES * 5 * 3);
+  const seed = new Float32Array(BLADES * 5 * 4);
+  const idx = new Uint32Array(BLADES * 9);
+  const r = rng(4242);
+  for (let b = 0; b < BLADES; b++) {
+    const s = [r(), r(), r(), r()];
+    for (let v = 0; v < 5; v++) {
+      const o = b * 5 + v;
+      pos.set([VERTS[v][0], VERTS[v][1], 0], o * 3);
+      seed.set(s, o * 4);
+    }
+    const o = b * 5;
+    idx.set([o, o + 1, o + 2, o + 1, o + 3, o + 2, o + 2, o + 3, o + 4], b * 9);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('seed', new THREE.BufferAttribute(seed, 4));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+
+  const uniforms = {
+    uCenter: { value: new THREE.Vector2() },
+    uPatch: { value: PATCH },
+    uWorld: { value: worldHalf },
+    uHeight: { value: hTex },
+    uGrass: { value: gTex },
+    uTex: { value: TEX },
+  };
+  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms, { uWindTime: wind.time, uWindDir: wind.dir, uWindStrength: wind.strength });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vGrassT;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvGrassT = uv.y;');
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute vec4 seed;
+uniform vec2 uCenter;
+uniform float uPatch, uWorld, uTex, uWindTime, uWindStrength;
+uniform vec2 uWindDir;
+uniform sampler2D uHeight, uGrass;
+varying vec3 vGrassColor;
+varying float vTip;
+float heightAt(vec2 p) {
+  vec2 t = (p + uWorld) / (2.0 * uWorld) * uTex - 0.5;
+  vec2 f = fract(t);
+  ivec2 i = ivec2(floor(t));
+  float a = texelFetch(uHeight, clamp(i, ivec2(0), ivec2(int(uTex) - 1)), 0).r;
+  float b = texelFetch(uHeight, clamp(i + ivec2(1, 0), ivec2(0), ivec2(int(uTex) - 1)), 0).r;
+  float c = texelFetch(uHeight, clamp(i + ivec2(0, 1), ivec2(0), ivec2(int(uTex) - 1)), 0).r;
+  float d = texelFetch(uHeight, clamp(i + ivec2(1, 1), ivec2(0), ivec2(int(uTex) - 1)), 0).r;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `// blade centre wraps inside a patch that follows the player
+vec2 centre = mod(seed.xy * uPatch - uCenter + uPatch * 0.5, uPatch) + uCenter - uPatch * 0.5;
+vec4 g = texture2D(uGrass, (centre + uWorld) / (2.0 * uWorld));
+float dist = length(centre - uCenter);
+float keep = g.a * mix(1.0, 0.3, smoothstep(12.0, uPatch * 0.5, dist)) * smoothstep(uPatch * 0.5, uPatch * 0.42, dist);
+float alive = step(seed.z, keep);
+float h = (0.35 + seed.w * seed.w * 0.7) * mix(0.75, 1.2, g.a) * alive;
+float w = (0.018 + seed.z * 0.012) * (1.0 + smoothstep(8.0, uPatch * 0.5, dist) * 2.2) * alive;
+vec3 root = vec3(centre.x, heightAt(centre) - 0.04, centre.y);
+// face the camera, plus a little per-blade twist
+vec3 toCam = cameraPosition - root;
+float ang = atan(toCam.x, toCam.z) + (seed.x - 0.5) * 0.9;
+vec3 side = vec3(cos(ang), 0.0, -sin(ang));
+float tip = position.y;
+// wind: gusts rolling across the field plus flutter
+float gust = sin(dot(root.xz, uWindDir) * 0.11 - uWindTime * 1.7) * 0.5 + 0.5;
+float flutter = sin(root.x * 0.9 + uWindTime * 3.3 + seed.y * 6.0) * 0.5 + 0.5;
+vec2 bend = uWindDir * (gust * 0.28 + flutter * 0.12) * uWindStrength + vec2(seed.y - 0.5, seed.x - 0.5) * 0.35;
+vec3 transformed = root + side * position.x * w + vec3(0.0, tip * h, 0.0);
+transformed.xz += bend * tip * tip * h;
+transformed.y -= dot(bend, bend) * tip * tip * h * 0.3;
+float patchy = sin(root.x * 0.31 + sin(root.z * 0.23) * 2.0) * sin(root.z * 0.27 - root.x * 0.11) * 0.5 + 0.5;
+vGrassColor = g.rgb * (0.75 + seed.w * 0.35) * mix(vec3(0.9, 1.0, 0.8), vec3(1.15, 1.05, 0.75), patchy * seed.y);
+vTip = tip;`,
+      )
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vGrassT;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrassColor;\nvarying float vTip;')
       .replace(
         '#include <color_fragment>',
-        '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.32, 0.4, 0.18), vec3(1.0), smoothstep(0.0, 1.0, vGrassT));',
+        '#include <color_fragment>\ndiffuseColor.rgb = vGrassColor * mix(0.28, 0.95, smoothstep(0.0, 1.0, vTip));',
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.22;',
       );
   };
-  const n = (RADIUS * 2 + 1) ** 2 * PER_CHUNK;
-  const mesh = new THREE.InstancedMesh(geo, mat, n);
+  mat.customProgramCacheKey = () => 'meadow';
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
-  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const sc = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  const c = new THREE.Color();
-  const SLOTS = (RADIUS * 2 + 1) ** 2;
-  type Chunk = { mats: Float32Array; cols: Float32Array };
-  const cache = new Map<string, Chunk>();
-  const slotOf = new Map<string, number>();
-  const free: number[] = [];
-  for (let i = SLOTS - 1; i >= 0; i--) free.push(i);
-  const queue: [number, number][] = [];
-  const hidden = new THREE.Matrix4().makeScale(0, 0, 0).setPosition(0, -1000, 0);
-  for (let i = 0; i < n; i++) mesh.setMatrixAt(i, hidden);
-
-  function build(gx: number, gz: number): Chunk {
-    const mats = new Float32Array(PER_CHUNK * 16);
-    const cols = new Float32Array(PER_CHUNK * 3);
-    const r = rng((gx * 73856093) ^ (gz * 19349663));
-    for (let b = 0; b < PER_CHUNK; b++) {
-      const x = (gx + r()) * CHUNK;
-      const z = (gz + r()) * CHUNK;
-      const keep = r() < ok(x, z);
-      const h = 0.35 + r() * 0.55;
-      q.setFromAxisAngle(up, r() * Math.PI * 2);
-      const w = 1 + r() * 0.6;
-      if (keep) m.compose(p.set(x, heightAt(x, z) - 0.02, z), q, sc.set(w, h, 1));
-      else m.copy(hidden);
-      m.toArray(mats, b * 16);
-      c.setHSL(0.22 + r() * 0.06, 0.45 + r() * 0.2, 0.32 + r() * 0.12);
-      c.toArray(cols, b * 3);
-    }
-    return { mats, cols };
-  }
-
-  function place(key: string, gx: number, gz: number) {
-    let ch = cache.get(key);
-    if (!ch) {
-      ch = build(gx, gz);
-      cache.set(key, ch);
-      if (cache.size > 160) cache.delete(cache.keys().next().value!);
-    }
-    const slot = free.pop()!;
-    slotOf.set(key, slot);
-    const im = mesh.instanceMatrix;
-    (im.array as Float32Array).set(ch.mats, slot * PER_CHUNK * 16);
-    im.addUpdateRange(slot * PER_CHUNK * 16, PER_CHUNK * 16);
-    im.needsUpdate = true;
-    const ic = mesh.instanceColor!;
-    (ic.array as Float32Array).set(ch.cols, slot * PER_CHUNK * 3);
-    ic.addUpdateRange(slot * PER_CHUNK * 3, PER_CHUNK * 3);
-    ic.needsUpdate = true;
-  }
-
-  let cx = Number.NaN;
-  let cz = Number.NaN;
 
   return {
     mesh,
-    update(pos: THREE.Vector3) {
-      const ncx = Math.floor(pos.x / CHUNK);
-      const ncz = Math.floor(pos.z / CHUNK);
-      if (ncx !== cx || ncz !== cz) {
-        cx = ncx;
-        cz = ncz;
-        const want = new Set<string>();
-        queue.length = 0;
-        for (let i = -RADIUS; i <= RADIUS; i++)
-          for (let j = -RADIUS; j <= RADIUS; j++) {
-            const key = `${cx + i},${cz + j}`;
-            want.add(key);
-            if (!slotOf.has(key)) queue.push([cx + i, cz + j]);
-          }
-        for (const [key, slot] of slotOf) {
-          if (want.has(key)) continue;
-          slotOf.delete(key);
-          free.push(slot);
-        }
-        // nearest chunks first
-        queue.sort((a, b) => Math.hypot(b[0] - cx, b[1] - cz) - Math.hypot(a[0] - cx, a[1] - cz));
-      }
-      const t0 = performance.now();
-      while (queue.length && (performance.now() - t0 < 3 || slotOf.size < 9)) {
-        const [gx, gz] = queue.pop()!;
-        place(`${gx},${gz}`, gx, gz);
-      }
+    update(focus: THREE.Vector3) {
+      uniforms.uCenter.value.set(focus.x, focus.z);
     },
   };
 }

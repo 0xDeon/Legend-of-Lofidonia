@@ -3,7 +3,7 @@ import { COMPANIONS, EMOTES, HEROES, MAX_COMPANIONS } from './roster';
 const HEX = /^#[0-9a-f]{6}$/i;
 const ALL = [...HEROES, ...COMPANIONS];
 
-const HERO_IDS = ['yeti-warlord', 'frosty', 'kelvin', 'paladin', 'iron-warden', 'goblin-tinker', 'vessra'];
+const HERO_IDS = ['yeti-warlord', 'frosty', 'kelvin', 'paladin', 'goblin-tinker'];
 
 test('heroes are the rigged Sketchfab characters, grouped by family', () => {
   expect(HEROES.map((h) => h.id)).toEqual(HERO_IDS);

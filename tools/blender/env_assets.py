@@ -104,6 +104,46 @@ for img in list(bpy.data.images):
         n.pack()
         img.user_remap(n)
         print("CONVERTED", img.name, img.depth)
+def bleed(img):
+    """Push leaf colour into transparent texels so filtering never pulls white/black into the edges."""
+    import numpy as np
+    w, h = img.size
+    if not w or img.channels < 4:
+        return
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(h, w, 4)
+    a = px[..., 3]
+    solid = a > 0.5
+    if solid.mean() > 0.97 or solid.mean() < 0.01:
+        return
+    rgb = px[..., :3] * solid[..., None]
+    have = solid.astype(np.float32)
+    for _ in range(24):
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros_like(have)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            acc += np.roll(rgb, (dy, dx), (0, 1))
+            cnt += np.roll(have, (dy, dx), (0, 1))
+        grow = (have == 0) & (cnt > 0)
+        rgb[grow] = acc[grow] / cnt[grow][:, None]
+        have[grow] = 1
+        if have.min() > 0:
+            break
+    mean = px[..., :3][solid].mean(0)
+    rgb[have == 0] = mean
+    px[..., :3] = np.where(solid[..., None], px[..., :3], rgb)
+    img.pixels.foreach_set(px.ravel())
+    img.pack()
+    print("BLEED", img.name)
+
+
+for img in list(bpy.data.images):
+    try:
+        bleed(img)
+    except Exception as e:  # noqa: BLE001
+        print("BLEED skip", img.name, e)
+
 manifest = []
 for gi, objs in enumerate(groups):
     for o in objs:
