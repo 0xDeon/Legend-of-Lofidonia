@@ -112,22 +112,22 @@ def ell(name, c, r, material, cut=None, seg=32):
 
 
 # ---- face sculpt (blue): eye domes, brow, cheeks, nose and muzzle blended into one surface ----
-EX, EZ = 0.088, 0.05   # eye centre offset
+EX, EZ = 0.074, 0.045   # eye centre offset
 ell("face", (0, -0.045, 0.005), (0.195, 0.07, 0.16), BLUE, seg=64)          # flat face plate
-ell("brow", (0, -0.075, 0.095), (0.18, 0.04, 0.04), BLUE, seg=48)            # brow over the eyes
 ell("muzzle", (0, -0.075, -0.085), (0.165, 0.05, 0.07), BLUE, seg=48)        # muzzle behind the lips
-ell("nose", (0, -0.135, -0.015), (0.04, 0.024, 0.027), BLUE)
+ell("bridge", (0, -0.1, 0.02), (0.022, 0.025, 0.05), BLUE)                      # snout bridge between the eyes
+ell("nose", (0, -0.13, -0.025), (0.046, 0.032, 0.03), BLUE)
 for sx in (-1, 1):
-    ell("nostril", (sx * 0.017, -0.156, -0.02), (0.008, 0.004, 0.006), INK, seg=16)
+    ell("nostril", (sx * 0.019, -0.159, -0.032), (0.009, 0.005, 0.007), INK, seg=16)
 
 # ---- eyes: wide whites set into the face, black pupils glancing to the side, heavy blue upper lids ----
 for sx in (-1, 1):
     cx = sx * EX
-    ell("eye", (cx, -0.105, EZ), (0.068, 0.028, 0.052), WHITE)
-    ell("pupil", (cx + 0.016, -0.13, EZ - 0.01), (0.029, 0.006, 0.031), INK, seg=24)
-    ell("glint", (cx + 0.027, -0.136, EZ + 0.004), (0.007, 0.002, 0.007), WHITE, seg=12)
-    ell("lid", (cx, -0.104, EZ), (0.073, 0.032, 0.057), LID, cut=("above", 0.0))
-    ell("lid_lo", (cx, -0.103, EZ), (0.071, 0.031, 0.055), LID, cut=("below", -0.72))
+    ell("eye", (cx, -0.105, EZ), (0.072, 0.03, 0.058), WHITE)
+    ell("pupil", (cx + 0.012, -0.132, EZ - 0.012), (0.037, 0.006, 0.037), INK, seg=24)
+    ell("glint", (cx + 0.026, -0.138, EZ - 0.002), (0.008, 0.002, 0.008), WHITE, seg=12)
+    ell("lid", (cx, -0.104, EZ), (0.077, 0.034, 0.063), LID, cut=("above", -0.12))
+    ell("lid_lo", (cx, -0.103, EZ), (0.075, 0.033, 0.061), LID, cut=("below", -0.78))
 
 def ink_arc(points, thick=0.0035):
     cu = bpy.data.curves.new("arc", "CURVE")
@@ -152,15 +152,19 @@ def ink_arc(points, thick=0.0035):
 
 for sx in (-1, 1):
     cx = sx * EX
-    for k, lift in enumerate((0.075, 0.095)):   # folds above the lids
-        w = 0.06 - k * 0.012
-        ink_arc([(cx - w, -0.11, EZ + lift - 0.012), (cx, -0.118, EZ + lift), (cx + w, -0.11, EZ + lift - 0.008)])
-    ink_arc([(cx - 0.05, -0.112, EZ - 0.068), (cx, -0.118, EZ - 0.078), (cx + 0.05, -0.112, EZ - 0.066)])  # bag under the eye
+    for k, lift in enumerate((0.008, 0.02)):   # folds hugging the top of the lid
+        w = 0.074 - k * 0.012
+        ink_arc([(cx - w, -0.112, EZ + 0.028 + lift), (cx - w * 0.45, -0.122, EZ + 0.06 + lift), (cx + w * 0.45, -0.122, EZ + 0.062 + lift), (cx + w, -0.112, EZ + 0.03 + lift)])
+    for k, drop in enumerate((0.0, 0.014)):     # bags under the eye
+        w = 0.055 - k * 0.012
+        ink_arc([(cx - w, -0.112, EZ - 0.064 - drop), (cx, -0.12, EZ - 0.076 - drop), (cx + w, -0.112, EZ - 0.062 - drop)], 0.003)
 
 # ---- lips: wide and flat (thin slabs), lower lip a little fuller and darker; grey chin ----
-ell("lip_up", (0, -0.13, -0.068), (0.155, 0.03, 0.026), BLUE)
-ell("lip_lo", (0, -0.124, -0.104), (0.145, 0.034, 0.033), BLUE_D)
-ell("chin", (0, -0.1, -0.148), (0.11, 0.04, 0.042), GREY)
+# Pepe lips: long thin upper lip, big droopy lower lip, wider than the face
+ell("lip_up", (0, -0.135, -0.075), (0.2, 0.032, 0.02), BLUE)
+ell("lip_lo", (0, -0.128, -0.106), (0.18, 0.04, 0.036), BLUE_D)
+ink_arc([(-0.185, -0.152, -0.09), (-0.1, -0.165, -0.093), (0.0, -0.168, -0.094), (0.1, -0.165, -0.093), (0.185, -0.152, -0.088)], 0.004)
+ell("chin", (0, -0.085, -0.15), (0.12, 0.04, 0.04), GREY)
 
 # ---- ears and horns ----
 for sx in (-1, 1):
