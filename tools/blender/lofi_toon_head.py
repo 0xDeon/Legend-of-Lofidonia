@@ -216,16 +216,49 @@ for i in range(7):
     x = -0.15 + i * 0.05
     tuft((x, -0.06, 0.12 - (0.01 if abs(x) < 0.03 else 0)), (x * 0.8, -0.2, 1), 0.04 + random.uniform(0, 0.015), 0.038, 0.02)
 
-crown = ell("crown", (0, 0.07, 0.01), (0.2, 0.15, 0.18), FUR, seg=96)
+# ---- skull: lumpy and uneven, not an oval. Flat back, squarish top, wide jaw, one side fuller ----
+crown = ell("crown", (0, 0.05, 0.0), (1, 1, 1), FUR, seg=64)
+for v in crown.data.vertices:
+    x, y, z = v.co.x - 0, v.co.y - 0.05, v.co.z
+    # unit sphere coords -> squarish block: push toward a superellipse
+    def sq(c):
+        return math.copysign(abs(c) ** 0.6, c)
+    x, y, z = sq(x), sq(y), sq(z)
+    w = 0.19 + 0.025 * max(0, -z)                    # wider toward the jaw
+    w += 0.012 if x > 0 else 0                        # uneven sides
+    d = 0.13 if y > 0 else 0.1                        # back flattened, less deep than wide
+    h = 0.17 - 0.02 * max(0, y)                       # crown slopes down toward the back
+    nx = x * w
+    ny = y * d * (0.8 if y > 0 and z > 0.2 else 1.0)  # flat-ish back of the head
+    nz = z * h - 0.015 * abs(x)                       # top dips toward the sides
+    v.co = Vector((nx, 0.05 + ny, nz))
 tex = bpy.data.textures.new("crown_n", "CLOUDS")
-tex.noise_scale = 0.018
+tex.noise_scale = 0.06
 dm = crown.modifiers.new("d", "DISPLACE")
 dm.texture = tex
-dm.strength = 0.012
+dm.strength = 0.03
 dm.mid_level = 0.5
 bpy.context.view_layer.objects.active = crown
 bpy.ops.object.modifier_apply(modifier="d")
 
+# scribbly zig-zag fur all over the skull so the silhouette is jagged from every angle
+bmc = bmesh.new()
+bmc.from_mesh(crown.data)
+bmc.faces.ensure_lookup_table()
+faces = list(bmc.faces)
+random.shuffle(faces)
+made = 0
+for f in faces:
+    c = f.calc_center_median()
+    nrm = f.normal
+    if nrm.y < -0.4 and c.z > -0.12:                  # leave the face front alone
+        continue
+    if made >= 110:
+        break
+    direction = nrm * 1.4 + Vector((0, 0.1, -0.35))   # stick out, drooping slightly
+    tuft(tuple(c - nrm * 0.005), tuple(direction), 0.03 + random.uniform(0, 0.035), 0.03 + random.uniform(0, 0.012), 0.012)
+    made += 1
+bmc.free()
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", use_selection=True, export_animations=False)
 print("TOONHEAD", out, len(parts))
