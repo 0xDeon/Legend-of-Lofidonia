@@ -177,8 +177,7 @@ const SPECS: Spec[] = [
   { pack: 'pine', names: ['pine_0'], count: 900, ok: (x, z, h, s) => h > 3 && h < 34 && s < 0.55 && forest(x, z) > -0.1, height: [10, 17], far: 300, lod: { pack: 'lowpoly', names: ['lowpoly_18'], at: 75 }, shadow: 45, wind: 0.35, sink: 0.3, collide: 0.035 , cold: true },
   { pack: 'conifer', names: ['conifer_10', 'conifer_8', 'conifer_7'], count: 450, ok: (x, z, h, s) => h > 3 && h < 30 && s < 0.5 && forest(x, z) > 0, height: [9, 18], far: 300, lod: { pack: 'lowpoly', names: ['lowpoly_16', 'lowpoly_17', 'lowpoly_14'], at: 75 }, shadow: 45, wind: 0.3, sink: 0.2, collide: 0.025 , cold: true },
   { pack: 'lowpoly', names: ['lowpoly_22', 'lowpoly_23', 'lowpoly_24'], count: 350, ok: (_x, _z, h, s) => h > 8 && h < 36 && s < 0.6, height: [12, 22], far: 320, shadow: 45, wind: 0.3, sink: 0.2, collide: 0.02 , cold: true },
-  { pack: 'veg', names: ['veg_9', 'veg_12'], count: 380, ok: (x, z, h, s) => dry(h) && h < 16 && s < 0.35 && grove(x, z) > 0.05 && z < 40, height: [7, 11], far: 190, shadow: 45, wind: 0.45, sink: 0.2, collide: 0.04 },
-  { pack: 'lowpoly', names: ['lowpoly_25', 'lowpoly_20', 'lowpoly_19'], count: 320, ok: (x, z, h, s) => dry(h) && h < 18 && s < 0.4 && grove(x, z) > 0 && z > -20, height: [9, 15], far: 280, shadow: 45, wind: 0.4, sink: 0.2, collide: 0.03 },
+  { pack: 'lowpoly', names: ['lowpoly_25', 'lowpoly_22', 'lowpoly_23'], count: 520, ok: (x, z, h, s) => dry(h) && h < 18 && s < 0.4 && grove(x, z) > -0.05, height: [9, 15], far: 280, shadow: 45, wind: 0.4, sink: 0.2, collide: 0.03 },
   { pack: 'conifer', names: ['conifer_6', 'conifer_5'], count: 70, ok: (_x, _z, h, s) => h > 3 && h < 28 && s < 0.45, height: [8, 14], far: 220, shadow: 50, sink: 0.3, collide: 0.03 , cold: true },
   { pack: 'cracked', names: ['cracked_0'], count: 60, ok: (_x, _z, h, s) => dry(h) && h < 25 && s < 0.4, height: [2.2, 3.4], far: 160, shadow: 45, sink: 0.25, collide: 0.3 },
   { pack: 'conifer', names: ['conifer_4'], count: 70, ok: (_x, _z, h, s) => dry(h) && h < 25 && s < 0.3, height: [0.6, 0.9], far: 120, shadow: 40, sink: 0.1 , cold: true },
@@ -201,6 +200,8 @@ const SPECS: Spec[] = [
 
 /** Snow settles on upward faces of props in the snow biome. */
 function frost(mat: THREE.Material) {
+  if (mat.userData.frost) return;
+  mat.userData.frost = true;
   const prev = mat.onBeforeCompile;
   const key = mat.customProgramCacheKey.bind(mat);
   mat.onBeforeCompile = (shader, r) => {
@@ -297,11 +298,15 @@ export function buildWorld(scene: THREE.Scene) {
   const weather = createWeather(scene, sun, hemi, fog);
   scene.add(buildTerrain(weather.wet), buildWater());
   const fields: Field[] = [];
-  const grass = createGrass(heightAt, (x, z) => {
+  const lush = new THREE.Color('#3f7a24');
+  const dry = new THREE.Color('#7f8a35');
+  const grass = createGrass(WORLD_HALF, heightAt, (x, z) => {
     const h = heightAt(x, z);
-    if (Math.hypot(x, z) < HUB_RADIUS * 0.55) return 0;
-    const snow = biomeAt(x, z, h).snow;
-    return grassDensity(splatWeights(h, slopeAt(x, z), fbm(x * 0.02 + 3, z * 0.02 - 7, 3), snow), h) * (1 - snow);
+    const b = biomeAt(x, z, h);
+    const n = fbm(x * 0.02 + 3, z * 0.02 - 7, 3);
+    const density = Math.hypot(x, z) < HUB_RADIUS * 0.55 ? 0 : grassDensity(splatWeights(h, slopeAt(x, z), n, b.snow), h) * (1 - b.snow);
+    const color = lush.clone().lerp(dry, Math.max(0, Math.min(1, b.sun * 0.6 + n * 0.4 - b.rain * 0.5)));
+    return { density: Math.min(1, density * 1.4), color };
   });
   scene.add(grass.mesh);
   void addVegetation(scene, colliders, fields);

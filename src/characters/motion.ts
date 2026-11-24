@@ -137,7 +137,7 @@ export function createSecondaryMotion(model: THREE.Object3D, seed: number) {
       const k = Math.min(1, dt * 6);
       const move = Math.min(1, d.speed / 4);
       sm.move += (move - sm.move) * k;
-      sm.lean += (Math.max(-0.12, Math.min(0.22, d.speed * 0.022 + d.accel * 0.018)) - sm.lean) * k;
+      sm.lean += (Math.max(-0.06, Math.min(0.08, d.speed * 0.008 + d.accel * 0.01)) - sm.lean) * k;
       sm.bank += (Math.max(-0.2, Math.min(0.2, -d.turn * 0.05 * Math.min(1, d.speed / 3))) - sm.bank) * k;
       sm.look += (Math.max(-0.9, Math.min(0.9, d.look)) - sm.look) * Math.min(1, dt * 4);
       const idle = 1 - sm.move;

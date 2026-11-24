@@ -150,6 +150,19 @@ def make_a(rig_b):
                 rel.rotate(q)
                 setattr(c, attr, ha.head + rel)
         _ = shoulder
+    # legs: aim thigh and calf at the model's real knee and ankle (models rarely stand symmetric)
+    if not RAW.get("keep_legs"):
+        for side in "lr":
+            th, ca, ft = eb[f"thigh_{side}"], eb[f"calf_{side}"], eb[f"foot_{side}"]
+            old_ankle = ft.head.copy()
+            th.head = lm("hip", side)
+            th.tail = lm("knee", side)
+            ca.head = th.tail.copy()
+            ca.tail = lm("ankle", side)
+            d = ca.tail - old_ankle
+            for c in [ft] + list(ft.children_recursive):
+                c.head = c.head + d
+                c.tail = c.tail + d
     bpy.ops.object.mode_set(mode="OBJECT")
     return a
 
@@ -538,24 +551,22 @@ def bind(mesh, rig, prefer_heat=True):
     return len(groups)
 
 
-def remove_stretch(mesh, rig):
-    """Pose arms down and legs forward; delete faces whose edges stretch > STRETCH x (rig tears)."""
-    import bmesh
-    from mathutils import Euler
-    limit = RAW.get("stretch_limit", 3.0)
+STRESS_POSES = [
+    {"upperarm_l": (0, 0, -1.2), "upperarm_r": (0, 0, 1.2), "lowerarm_l": (0, 0, -0.6), "lowerarm_r": (0, 0, 0.6)},
+    {"upperarm_l": (0, 0, 0.9), "upperarm_r": (0, 0, -0.9), "lowerarm_l": (0, -1.2, 0), "lowerarm_r": (0, 1.2, 0)},
+    {"thigh_l": (1.1, 0, 0), "thigh_r": (-0.6, 0, 0), "calf_l": (-1.2, 0, 0), "calf_r": (-0.5, 0, 0), "spine_02": (0.4, 0, 0)},
+    {"thigh_l": (-0.6, 0, 0), "thigh_r": (1.1, 0, 0), "calf_l": (-0.5, 0, 0), "calf_r": (-1.2, 0, 0), "spine_02": (0, 0.5, 0.3)},
+]
+
+
+def stretch_ratios(mesh, rig):
+    """Worst edge stretch per vertex over a set of stress poses."""
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode="POSE")
-    tests = []
-    for side, sg in (("l", 1), ("r", -1)):
-        tests.append((f"upperarm_{side}", Euler((0, 0, 0))))
-    worst = {}
-    poses = [
-        {"upperarm_l": (0, 0, -1.2), "upperarm_r": (0, 0, 1.2), "lowerarm_l": (0, 0, -0.6), "lowerarm_r": (0, 0, 0.6)},
-        {"upperarm_l": (0, 0, 0.9), "upperarm_r": (0, 0, -0.9), "lowerarm_l": (0, -1.2, 0), "lowerarm_r": (0, 1.2, 0)},
-    ]
-    rest = {v.index: v.co.copy() for v in mesh.data.vertices}
+    rest = [v.co.copy() for v in mesh.data.vertices]
     edges = [(e.vertices[0], e.vertices[1], (rest[e.vertices[0]] - rest[e.vertices[1]]).length) for e in mesh.data.edges]
-    for pose in poses:
+    worst = {}
+    for pose in STRESS_POSES:
         for pb in rig.pose.bones:
             pb.rotation_mode = "XYZ"
             pb.rotation_euler = pose.get(pb.name, (0, 0, 0))
@@ -575,16 +586,52 @@ def remove_stretch(mesh, rig):
         pb.rotation_euler = (0, 0, 0)
         pb.rotation_mode = "QUATERNION"
     bpy.ops.object.mode_set(mode="OBJECT")
-    bad = {vi for vi, r in worst.items() if r > limit}
-    bm = bmesh.new()
-    bm.from_mesh(mesh.data)
-    bm.verts.ensure_lookup_table()
-    kill = [f for f in bm.faces if sum(1 for v in f.verts if v.index in bad) >= 2]
-    bmesh.ops.delete(bm, geom=kill, context="FACES")
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
-    bm.to_mesh(mesh.data)
-    bm.free()
-    print("STRETCH removed faces", len(kill), "verts flagged", len(bad))
+    return worst
+
+
+def heal_stretch(mesh, rig, rounds=6):
+    """Rig tears come from neighbouring vertices following different bones. Instead of deleting the
+    torn faces (which leaves holes), blend the weights of the stretched region with its neighbours
+    until the surface bends smoothly. Never removes geometry."""
+    limit = RAW.get("stretch_limit", 2.2)
+    nbr = {v.index: set() for v in mesh.data.vertices}
+    for e in mesh.data.edges:
+        a_, b_ = e.vertices
+        nbr[a_].add(b_)
+        nbr[b_].add(a_)
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    for rnd in range(rounds):
+        worst = stretch_ratios(mesh, rig)
+        bad = {vi for vi, r in worst.items() if r > limit}
+        print("HEAL round", rnd, "stretched verts", len(bad), "max", round(max(worst.values() or [0]), 2))
+        if not bad:
+            break
+        region = set(bad)
+        for _ in range(2):
+            region |= {n for vi in region for n in nbr[vi]}
+        w = {v.index: {names[g.group]: g.weight for g in v.groups if g.weight > 0} for v in mesh.data.vertices}
+        for _ in range(8):
+            new = {}
+            for vi in region:
+                acc = dict(w[vi])
+                for n in nbr[vi]:
+                    for k, x in w[n].items():
+                        acc[k] = acc.get(k, 0) + x
+                tot = sum(acc.values()) or 1
+                new[vi] = {k: x / tot for k, x in acc.items()}
+            w.update(new)
+        for vi in region:
+            top = sorted(w[vi].items(), key=lambda kv: -kv[1])[:4]
+            tot = sum(x for _, x in top) or 1
+            for g in list(mesh.data.vertices[vi].groups):
+                mesh.vertex_groups[names[g.group]].remove([vi])
+            for k, x in top:
+                (mesh.vertex_groups.get(k) or mesh.vertex_groups.new(name=k)).add([vi], x / tot, "REPLACE")
+        names = {g.index: g.name for g in mesh.vertex_groups}
+
+
+def remove_stretch(mesh, rig):
+    heal_stretch(mesh, rig)
 
 
 def drop_bake_stretch(mesh, lengths0):
@@ -615,7 +662,8 @@ def aim_pose(rig_a, rig_b):
     bpy.context.view_layer.objects.active = rig_a
     bpy.ops.object.mode_set(mode="POSE")
     for side in "lr":
-        for n in (f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}"):
+        legs = () if RAW.get("keep_legs") else (f"thigh_{side}", f"calf_{side}", f"foot_{side}")
+        for n in (f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}") + legs:
             pb = rig_a.pose.bones[n]
             bb = rig_b.data.bones[n]
             target = (bb.tail_local - bb.head_local).normalized()
@@ -645,10 +693,9 @@ def main():
     mesh = load_yeti()
     if not bind(mesh, rig_a):
         raise SystemExit("auto weights failed on A")
-    lengths0 = [(mesh.data.vertices[e.vertices[0]].co - mesh.data.vertices[e.vertices[1]].co).length for e in mesh.data.edges]
+    heal_stretch(mesh, rig_a, rounds=3)
     aim_pose(rig_a, rig_b)
     bake(mesh)
-    drop_bake_stretch(mesh, lengths0)
     bpy.data.objects.remove(rig_a, do_unlink=True)
     T_POSED[0] = True
     if not bind(mesh, rig_b):

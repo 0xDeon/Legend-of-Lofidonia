@@ -61,15 +61,9 @@ export const HEROES: Species[] = [
   hero('paladin', 'knights', 'Sir Bastion', 'paladin', 2.3, '#e6c35a',
     'Last knight of the princess guard. Blames himself for the night she fell.', [8, 7, 10, 5],
     'Shield of Dawn', 'Raises a radiant barrier that blocks attacks for the whole party.', 'Victory', STYLE.knight),
-  hero('iron-warden', 'knights', 'Iron Warden', 'bulky_knight', 2.35, '#9aa3b5',
-    'Horned sentinel of the old citadel. Has not taken off his armour since the princess fell.', [10, 8, 10, 3],
-    'Bulwark Charge', 'Lowers his shoulder and barrels forward, scattering everything in his path.', 'Taunt', STYLE.warden),
   hero('goblin-tinker', 'goblins', 'Grix', 'goblin', 2.35, '#5ad2ff',
     'Sly goblin tinkerer. Knows every tunnel in Lophidonia and sells maps to all sides.', [6, 7, 5, 10],
     'Bomb Toss', 'Lobs a sputtering bomb that knocks enemies off their feet.', 'Breakdance', STYLE.rogue),
-  { ...hero('vessra', 'drakes', 'Vessra', 'draconic_sorceress', 2.3, '#c0582f',
-    'Draconic sorceress from the ember wastes. Hunts the entity that wore the princess’s face.', [6, 10, 5, 8],
-    'Cinder Veil', 'Wraps herself in embers, then bursts them outward in a ring of fire.', 'Salsa', STYLE.stalker), voice: 'f' },
 ];
 
 export const COMPANIONS: Species[] = [
