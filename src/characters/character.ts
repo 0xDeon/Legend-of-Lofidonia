@@ -3,6 +3,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Skin, Species } from '../data/types';
+import { addShellFur } from './fur';
 import { createSecondaryMotion, faceForward, gaitWeights, type Drive } from './motion';
 
 export type ClipKind =
@@ -173,6 +174,16 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   const { scale, offset } = fitToHeight(new THREE.Box3().setFromObject(model, true), species.height);
   model.scale.setScalar(scale);
   model.position.copy(offset);
+
+  // Furry heroes: shell fur on every surface whose material is named lofi_fur.
+  const furs: ReturnType<typeof addShellFur>[] = [];
+  const furMeshes: THREE.SkinnedMesh[] = [];
+  model.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (m.isSkinnedMesh && (m.material as THREE.Material).name?.startsWith('lofi_fur')) furMeshes.push(m);
+  });
+  for (const m of furMeshes) furs.push(addShellFur(m));
+  let furT = 0;
 
   const root = new THREE.Group();
   root.name = `${species.id}:${skin.id}`;
@@ -483,6 +494,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       strideT += dt;
       stride = 1 + Math.sin(strideT * 0.41 + seedN) * 0.045 + Math.sin(strideT * 0.97 + seedN * 2) * 0.02;
       blend(dt);
+      furT += dt;
+      for (const f of furs) f.update(furT);
       mixer.update(dt);
       secondary?.apply(dt, drive);
       if (flashT > 0) {

@@ -43,13 +43,16 @@ def material(name, col, rough=0.95, tex=None):
         t.image = bpy.data.images.load(tex)
         m.node_tree.links.new(t.outputs["Color"], bsdf.inputs["Base Color"])
     else:
-        bsdf.inputs["Base Color"].default_value = (*hexrgb(col), 1)
+        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in hexrgb(col)]
+        bsdf.inputs["Base Color"].default_value = (*lin, 1)
     return m
 
 
-FUR = material("lofi_fur", "#f4f6fb")
+FUR = material("lofi_fur", "#dfe6f2")
 FUR_SHADE = material("lofi_fur_shade", "#d3dcee")
-BLUE = material("lofi_blue", "#5884c8", 0.8)
+BLUE = material("lofi_blue", "#5a86cc", 0.8)
+HORN = material("lofi_horn", "#4a78c4", 0.5)
+SKIN = material("lofi_skin", "#5a86cc", 0.9)
 FACE = material("lofi_face", None, 0.85, face_png)
 
 # ---------- body: drop the human head, colour hands/feet blue, fatten into fur ----------
@@ -62,6 +65,11 @@ def main_bone(v):
 
 
 BLUE_BONES = ("hand_", "index_", "middle_", "ring_", "pinky_", "thumb_", "foot_", "ball_")
+bm = bmesh.new()
+bm.from_mesh(body.data)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.002)
+bm.to_mesh(body.data)
+bm.free()
 bm = bmesh.new()
 bm.from_mesh(body.data)
 bm.verts.ensure_lookup_table()
@@ -78,13 +86,32 @@ mb = [main_bone(v) for v in body.data.vertices]
 for f in body.data.polygons:
     f.material_index = 1 if sum(1 for i in f.vertices if mb[i].startswith(BLUE_BONES)) * 2 > len(f.vertices) else 0
     f.use_smooth = True
-# plush proportions: chunkier torso and limbs (fur volume), hands and feet slightly bigger
-for v in body.data.vertices:
+# slender plush build: smooth away the superhero muscles, narrow the torso and shoulders
+import bmesh as _bm
+bmb = _bm.new()
+bmb.from_mesh(body.data)
+bmb.verts.ensure_lookup_table()
+fixed = {v.index for v in bmb.verts if mb[v.index].startswith(BLUE_BONES) or v.is_boundary}
+co = [v.co.copy() for v in bmb.verts]
+nb = [[e.other_vert(v).index for e in v.link_edges] for v in bmb.verts]
+for _ in range(30):
+    new = []
+    for i, c in enumerate(co):
+        if i in fixed or not nb[i]:
+            new.append(c)
+            continue
+        avg = sum((co[j] for j in nb[i]), Vector()) / len(nb[i])
+        new.append(c.lerp(avg, 0.5))
+    co = new
+bmb.free()
+for v, c in zip(body.data.vertices, co):
     bone = mb[v.index]
-    k = 0.035 if not bone.startswith(BLUE_BONES) else 0.012
     if bone.startswith(("spine", "pelvis", "clavicle", "neck")):
-        k = 0.05
-    v.co += v.normal * k
+        c = Vector((c.x * 0.86, (c.y - 0.04) * 0.88 + 0.04, c.z))
+    elif bone.startswith(("upperarm", "lowerarm")):
+        pass
+    k = 0.008 if bone.startswith(BLUE_BONES) else (0.03 if bone.startswith(("spine", "pelvis", "clavicle")) else 0.022)
+    v.co = c + v.normal * k
 print("BODY verts", len(body.data.vertices))
 
 # ---------- head ----------
@@ -98,29 +125,74 @@ def add(o):
     return o
 
 
-bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=40, radius=1, location=(0, 0, 0))
+bpy.ops.mesh.primitive_uv_sphere_add(segments=56, ring_count=36, radius=1, location=(0, 0, 0))
 head = bpy.context.object
 for v in head.data.vertices:
     c = v.co
-    # flatter, wider face; rounded crown
-    y = c.y * (0.72 if c.y < 0 else 1.0)
-    v.co = Vector((c.x * HR.x, y * HR.y, c.z * HR.z)) + HC
-head.data.materials.append(FACE)
+    v.co = Vector((c.x * 0.2, c.y * (0.15 if c.y < 0 else 0.19), c.z * 0.235)) + HC
 head.data.materials.append(FUR)
-while head.data.uv_layers:
-    head.data.uv_layers.remove(head.data.uv_layers[0])
+head.data.materials.append(SKIN)
 head.data.update()
-uv = head.data.uv_layers.new(name="UVMap")
 for poly in head.data.polygons:
-    front = poly.normal.y < -0.15
-    poly.material_index = 0 if front else 1
+    c = poly.center - HC
+    poly.material_index = 1 if (poly.normal.y < -0.45 and abs(c.x) < 0.15 and -0.2 < c.z < 0.13) else 0
     poly.use_smooth = True
-    for li in poly.loop_indices:
-        co = head.data.vertices[head.data.loops[li].vertex_index].co
-        if front:
-            uv.data[li].uv = (0.5 + (co.x - HC.x) / 0.5, 0.5 + (co.z - HC.z) / 0.5)
-        else:
-            uv.data[li].uv = (0.02, 0.98)
+
+# face plate: gently curved, nose and lips pushed forward, cut to the drawn plate outline
+img = bpy.data.images.load(face_png)
+IW, IH = img.size
+pix = list(img.pixels)
+
+
+def alpha_at(u, v):
+    x = min(IW - 1, max(0, int(u * IW)))
+    y = min(IH - 1, max(0, int(v * IH)))
+    return pix[(y * IW + x) * 4 + 3]
+
+
+PX0, PX1, PZ0, PZ1 = -0.18, 0.18, -0.215, 0.165  # plate extent around HC (x, z)
+U0, U1, V0, V1 = 0.12, 0.88, 0.09, 0.875  # matching texture region (v up)
+bm_ = bmesh.new()
+N = 48
+grid = {}
+for i in range(N + 1):
+    for j in range(N + 1):
+        x = PX0 + (PX1 - PX0) * i / N
+        z = PZ0 + (PZ1 - PZ0) * j / N
+        y = -0.155 + x * x * 1.6 + max(0, z - 0.05) ** 2 * 1.5
+        # bulges: nose, lips/muzzle, cheeks
+        y -= 0.04 * math.exp(-((x / 0.05) ** 2 + ((z + 0.005) / 0.04) ** 2))
+        y -= 0.05 * math.exp(-((x / 0.15) ** 2 + ((z + 0.115) / 0.06) ** 2))
+        y -= 0.012 * math.exp(-(((abs(x) - 0.1) / 0.06) ** 2 + ((z - 0.03) / 0.05) ** 2))
+        vtx = bm_.verts.new(HC + Vector((x, y, z)))
+        grid[i, j] = (vtx, (U0 + (U1 - U0) * i / N, V0 + (V1 - V0) * j / N))
+uvl = bm_.loops.layers.uv.new("UVMap")
+for i in range(N):
+    for j in range(N):
+        q = [grid[i, j], grid[i + 1, j], grid[i + 1, j + 1], grid[i, j + 1]]
+        cu = sum(t[1][0] for t in q) / 4
+        cv = sum(t[1][1] for t in q) / 4
+        if alpha_at(cu, cv) < 0.5:
+            continue
+        f = bm_.faces.new([t[0] for t in q])
+        for loop, t in zip(f.loops, q):
+            loop[uvl].uv = t[1]
+bmesh.ops.recalc_face_normals(bm_, faces=bm_.faces)
+for f in bm_.faces:
+    if f.normal.y > 0:
+        f.normal_flip()
+me = bpy.data.meshes.new("face_plate")
+bm_.to_mesh(me)
+bm_.free()
+me.materials.append(FACE)
+for f in me.polygons:
+    f.use_smooth = True
+plate = bpy.data.objects.new("face_plate", me)
+bpy.context.collection.objects.link(plate)
+add(plate)
+# the head sphere needs a matching UVMap layer so joining keeps the plate's UVs
+if not head.data.uv_layers:
+    head.data.uv_layers.new(name="UVMap")
 add(head)
 
 
@@ -177,12 +249,19 @@ def cone(base, tip, r, mat, sides=8):
 
 
 for sx in (-1, 1):
-    ellipsoid((sx * 0.235, HC.y + 0.03, HC.z + 0.0), (0.06, 0.035, 0.08), BLUE, rot=(0, sx * 0.35, 0))
-    pass
+    ellipsoid((sx * 0.245, HC.y - 0.01, HC.z + 0.01), (0.075, 0.03, 0.06), BLUE, rot=(0, sx * 0.15, 0))
+    ellipsoid((sx * 0.255, HC.y - 0.03, HC.z + 0.01), (0.045, 0.012, 0.035), HORN, rot=(0, sx * 0.15, 0))
 
 batch_begin()
 for sx in (-1, 1):
-    cone((sx * 0.11, HC.y + 0.0, HC.z + 0.17), (sx * 0.15, HC.y - 0.01, HC.z + 0.28), 0.035, BLUE)
+    # curved blue horns: two segments bending outward
+    b0 = Vector((sx * 0.1, HC.y - 0.02, HC.z + 0.17))
+    b1 = b0 + Vector((sx * 0.025, 0, 0.07))
+    b2 = b1 + Vector((sx * 0.04, 0.0, 0.055))
+    b1 = b0 + Vector((sx * 0.03, 0, 0.1))
+    b2 = b1 + Vector((sx * 0.06, 0.0, 0.07))
+    cone(b0, b1, 0.045, HORN, sides=12)
+    cone(b1 - Vector((0, 0, 0.015)), b2, 0.034, HORN, sides=12)
 
 # fur tufts framing the face and covering the head
 def tufts_on(obj, count, ok, length=(0.04, 0.09), radius=(0.018, 0.032), mats=(FUR, FUR_SHADE)):
@@ -221,13 +300,6 @@ def head_ok(p, n):
     return not in_face
 
 
-head_tufts = tufts_on(head, 900, head_ok, (0.035, 0.075), (0.02, 0.035))
-# beard / chin ruff and cheek fringe
-for i in range(26):
-    a = math.radians(-75 + i * 150 / 25 + random.uniform(-4, 4))
-    base = HC + Vector((math.sin(a) * 0.17, -0.09 - math.cos(a) * 0.03, -0.16 - math.cos(a) * 0.05 + random.uniform(-0.02, 0.02)))
-    tip = base + Vector((math.sin(a) * 0.04 + random.uniform(-0.02, 0.02), -0.03, -0.05 - random.random() * 0.06))
-    cone(base, tip, random.uniform(0.022, 0.034), random.choice((FUR, FUR, FUR_SHADE)), sides=5)
 batch_end("head_fur")
 
 bpy.ops.object.select_all(action="DESELECT")
@@ -237,63 +309,16 @@ bpy.context.view_layer.objects.active = head
 bpy.ops.object.join()
 head = bpy.context.object
 head.name = "lofi_head"
+pivot = Vector((0, HC.y, HC.z - 0.22))
+for v in head.data.vertices:
+    v.co = pivot + (v.co - pivot) * 1.18
 g = head.vertex_groups.new(name="Head")
 g.add(list(range(len(head.data.vertices))), 1.0, "REPLACE")
 print("HEAD verts", len(head.data.vertices))
 
-# ---------- body fur: tufts skinned by copying the body's weights ----------
-parts = []
-
-
-def body_ok(p, n):
-    return True
-
-
-blue_faces = {f.index for f in body.data.polygons if f.material_index == 1}
-bm2 = bmesh.new()
-bm2.from_mesh(body.data)
-bm2.faces.ensure_lookup_table()
-furry = body.copy()
-furry.data = body.data.copy()
-bpy.context.collection.objects.link(furry)
-bmf = bmesh.new()
-bmf.from_mesh(furry.data)
-bmf.faces.ensure_lookup_table()
-bmesh.ops.delete(bmf, geom=[f for f in bmf.faces if f.index in blue_faces], context="FACES")
-bmf.to_mesh(furry.data)
-bmf.free()
-bm2.free()
-batch_begin()
-tufts_on(furry, 2600, body_ok, (0.035, 0.085), (0.02, 0.034))
-bpy.data.objects.remove(furry, do_unlink=True)
-fur = batch_end("body_fur")
-fur.name = "lofi_fur"
-for gname in body.vertex_groups.keys():
-    fur.vertex_groups.new(name=gname)
-dt = fur.modifiers.new("dt", "DATA_TRANSFER")
-dt.object = body
-dt.use_vert_data = True
-dt.data_types_verts = {"VGROUP_WEIGHTS"}
-dt.vert_mapping = "POLYINTERP_NEAREST"
-dt.layers_vgroup_select_src = "ALL"
-dt.layers_vgroup_select_dst = "NAME"
-bpy.context.view_layer.objects.active = fur
-bpy.ops.object.modifier_apply(modifier=dt.name)
-# every tuft (5 ring verts + tip) moves rigidly with the weights of its first base vertex
-fnames = {g.index: g.name for g in fur.vertex_groups}
-fv = fur.data.vertices
-for start in range(0, len(fv), 6):
-    src = [(fnames[g.group], g.weight) for g in fv[start].groups if g.weight > 0.001]
-    for i in range(start + 1, min(start + 6, len(fv))):
-        for g in list(fv[i].groups):
-            fur.vertex_groups[fnames[g.group]].remove([i])
-        for n, w in src:
-            fur.vertex_groups[n].add([i], w, "REPLACE")
-print("FUR verts", len(fur.data.vertices))
-
 # join fur and head into the body so the export is one skinned mesh
 bpy.ops.object.select_all(action="DESELECT")
-for o in (body, head, fur):
+for o in (body, head):
     o.select_set(True)
 bpy.context.view_layer.objects.active = body
 bpy.ops.object.join()
