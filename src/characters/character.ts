@@ -4,6 +4,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Skin, Species } from '../data/types';
 import { addShellFur } from './fur';
+import { applyToon } from './toon';
 import { createSecondaryMotion, faceForward, gaitWeights, type Drive } from './motion';
 
 export type ClipKind =
@@ -182,7 +183,14 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const m = o as THREE.SkinnedMesh;
     if (m.isSkinnedMesh && (m.material as THREE.Material).name?.startsWith('lofi_fur')) furMeshes.push(m);
   });
-  for (const m of furMeshes) furs.push(addShellFur(m));
+  // Cartoon heroes (lofi_* materials, like the 2D mascot): cel shading and a black outline instead.
+  let toonStyle = false;
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && (m.material as THREE.Material).name?.startsWith('lofi_')) toonStyle = true;
+  });
+  if (toonStyle) applyToon(model, 0.004);
+  else for (const m of furMeshes) furs.push(addShellFur(m));
   let furT = 0;
 
   const root = new THREE.Group();
