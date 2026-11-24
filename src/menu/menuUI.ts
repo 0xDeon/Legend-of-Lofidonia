@@ -246,7 +246,6 @@ export function createMenuUI(
       )
       .join('');
     speciesButtons.forEach((b, i) => b.setAttribute('aria-current', String(i === speciesIndex)));
-    speciesButtons[speciesIndex]?.scrollIntoView?.({ block: 'nearest' });
   }
 
   function renderParty(party: string[]) {

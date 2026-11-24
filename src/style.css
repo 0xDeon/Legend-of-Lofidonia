@@ -246,7 +246,7 @@ button:disabled { cursor: default; }
 .panel.panel-left {
   left: 40px;
   right: auto;
-  width: min(560px, 44vw);
+  width: min(300px, 26vw);
   clip-path: polygon(0 0, calc(100% - 28px) 0, 100% 28px, 100% 100%, 0 100%);
   transform: translateX(-24px);
 }
