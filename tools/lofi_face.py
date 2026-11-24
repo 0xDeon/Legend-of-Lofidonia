@@ -53,7 +53,8 @@ muzzle = (bez([(250, 640), (300, 560), (724, 560), (774, 640)])
           + bez([(774, 640), (820, 800), (720, 900), (512, 910)])
           + bez([(512, 910), (304, 900), (204, 800), (250, 640)]))
 d.polygon(muzzle, fill=GREY)
-d.line(plate + [plate[0]], fill=INK, width=12 * K, joint="curve")
+mask = Image.new("L", (W, W), 0)
+ImageDraw.Draw(mask).polygon(plate, fill=255)
 
 # eyes: big whites, pupils glancing right, heavy blue upper lids
 for cx, cy in ((362, 410), (652, 400)):
@@ -87,6 +88,8 @@ d.line(upper + [upper[0]], fill=INK, width=10 * K, joint="curve")
 line(d, bez([(256, 694), (380, 716), (644, 716), (768, 694)]), 11)
 line(d, bez([(420, 772), (470, 786), (556, 786), (604, 772)]), 5)
 
+img = img.convert("RGBA")
+img.putalpha(mask)
 img = img.resize((S, S), Image.LANCZOS)
 img.save(sys.argv[1] if len(sys.argv) > 1 else "lofi_face.png")
 print("FACE", sys.argv[1] if len(sys.argv) > 1 else "lofi_face.png")
