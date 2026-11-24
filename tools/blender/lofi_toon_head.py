@@ -129,6 +129,34 @@ for sx in (-1, 1):
     ell("lid", (cx, -0.104, EZ), (0.073, 0.032, 0.057), LID, cut=("above", 0.0))
     ell("lid_lo", (cx, -0.103, EZ), (0.071, 0.031, 0.055), LID, cut=("below", -0.72))
 
+def ink_arc(points, thick=0.0035):
+    cu = bpy.data.curves.new("arc", "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = thick
+    cu.bevel_resolution = 2
+    sp = cu.splines.new("BEZIER")
+    sp.bezier_points.add(len(points) - 1)
+    for bp, co in zip(sp.bezier_points, points):
+        bp.co = co
+        bp.handle_left_type = bp.handle_right_type = "AUTO"
+    o = bpy.data.objects.new("arc", cu)
+    bpy.context.collection.objects.link(o)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.select_all(action="DESELECT")
+    o.select_set(True)
+    bpy.ops.object.convert(target="MESH")
+    o = bpy.context.object
+    o.data.materials.append(INK)
+    parts.append(o)
+
+
+for sx in (-1, 1):
+    cx = sx * EX
+    for k, lift in enumerate((0.075, 0.095)):   # folds above the lids
+        w = 0.06 - k * 0.012
+        ink_arc([(cx - w, -0.11, EZ + lift - 0.012), (cx, -0.118, EZ + lift), (cx + w, -0.11, EZ + lift - 0.008)])
+    ink_arc([(cx - 0.05, -0.112, EZ - 0.068), (cx, -0.118, EZ - 0.078), (cx + 0.05, -0.112, EZ - 0.066)])  # bag under the eye
+
 # ---- lips: wide and flat (thin slabs), lower lip a little fuller and darker; grey chin ----
 ell("lip_up", (0, -0.13, -0.068), (0.155, 0.03, 0.026), BLUE)
 ell("lip_lo", (0, -0.124, -0.104), (0.145, 0.034, 0.033), BLUE_D)
@@ -140,7 +168,7 @@ for sx in (-1, 1):
     ell("ear_in", (sx * 0.23, -0.04, 0.02), (0.016, 0.016, 0.036), BLUE_D, seg=20)
     bpy.ops.mesh.primitive_cone_add(vertices=16, radius1=0.028, radius2=0.004, depth=0.075)
     h = bpy.context.object
-    h.location = (sx * 0.1, 0.0, 0.17)
+    h.location = (sx * 0.115, -0.02, 0.205)
     h.rotation_euler = (math.radians(-10), math.radians(sx * 22), 0)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=False)
     for f in h.data.polygons:
@@ -149,23 +177,51 @@ for sx in (-1, 1):
     parts.append(h)
 
 # ---- fur mane (white, shaggy): crown and back, fringe over the brow, cheek ruffs, beard ----
-els = []
-for i in range(9):  # thin spiky fringe over the brow
-    x = -0.18 + i * 0.045
-    els.append(((x, -0.055 + abs(x) * 0.12, 0.13 + (0.012 if abs(x) > 0.06 else -0.004)), (0.035, 0.035, 0.04)))
-for sx in (-1, 1):
-    for k in range(6):  # cheek fringe down the sides of the face
-        els.append(((sx * (0.19 - k * 0.012), -0.04 - k * 0.006, 0.06 - k * 0.045), (0.035, 0.04, 0.045)))
-for i in range(9):  # beard under the chin
-    x = -0.15 + i * 0.0375
-    els.append(((x, -0.07, -0.19 - (0.02 if i % 2 else 0)), (0.032, 0.04, 0.045)))
-meta("fur", els, FUR, res=0.007, displace=0.016)
-crown = ell("crown", (0, 0.07, 0.01), (0.215, 0.15, 0.19), FUR, seg=96)
+def tuft(base, direction, length, width, depth, material=FUR):
+    """Flat teardrop tuft pointing along `direction` (in the XZ plane, slightly forward)."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1)
+    o = bpy.context.object
+    d = Vector(direction).normalized()
+    side = d.cross(Vector((0, 1, 0))).normalized()
+    fwd = side.cross(d).normalized()
+    for v in o.data.vertices:
+        t = (v.co.z + 1) / 2                      # 0 at base, 1 at tip
+        taper = (1 - t) ** 0.8
+        v.co = Vector(base) + d * (t * length) + side * (v.co.x * width * taper) + fwd * (v.co.y * depth * taper)
+    bm_ = bmesh.new()
+    bm_.from_mesh(o.data)
+    bmesh.ops.recalc_face_normals(bm_, faces=bm_.faces)
+    bm_.to_mesh(o.data)
+    bm_.free()
+    for f in o.data.polygons:
+        f.use_smooth = True
+    o.data.materials.append(material)
+    parts.append(o)
+    return o
+
+
+ring = []
+n = 40
+for i in range(n):
+    a = 2 * math.pi * i / n
+    c, s_ = math.cos(a), math.sin(a)
+    bottom = max(0.0, -s_)
+    rx, rz = 0.175, 0.15 + bottom * 0.06             # beard sits lower
+    base = (c * rx, -0.035 - bottom * 0.03, 0.005 + s_ * rz)
+    length = 0.045 + bottom * 0.04 + random.uniform(0, 0.02)
+    tilt = Vector((c, 0, s_ - 0.25 * bottom - 0.15 * abs(c)))
+    tuft(base, tilt, length, 0.042 + random.uniform(0, 0.01), 0.022)
+# fringe over the brow: tufts pointing up and slightly forward, dip in the middle
+for i in range(7):
+    x = -0.15 + i * 0.05
+    tuft((x, -0.06, 0.12 - (0.01 if abs(x) < 0.03 else 0)), (x * 0.8, -0.2, 1), 0.04 + random.uniform(0, 0.015), 0.038, 0.02)
+
+crown = ell("crown", (0, 0.07, 0.01), (0.2, 0.15, 0.18), FUR, seg=96)
 tex = bpy.data.textures.new("crown_n", "CLOUDS")
 tex.noise_scale = 0.018
 dm = crown.modifiers.new("d", "DISPLACE")
 dm.texture = tex
-dm.strength = 0.02
+dm.strength = 0.012
 dm.mid_level = 0.5
 bpy.context.view_layer.objects.active = crown
 bpy.ops.object.modifier_apply(modifier="d")
