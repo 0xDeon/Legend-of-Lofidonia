@@ -10,7 +10,8 @@ import { followTargets, stepFollower, type Follower } from './follow';
 import { createInput } from './input';
 import { CROUCH_SPEED, SWIM_SPEED, initActor, startRoll, stepActor, type ActorState } from './actor';
 import { RUN_SPEED, WALK_SPEED } from './movement';
-import { WEAPONS, WEAPON_INFO, comboNext, nextWeapon, type Weapon } from './weapons';
+import { WEAPONS, WEAPON_INFO, nextWeapon, type Weapon } from './weapons';
+import { MOVESETS, blocks, chooseAttack, comboStep, type Move } from './moveset';
 import { inArc, weaponHit } from './combat';
 import { createEnemies } from './enemies';
 import { createMinimap } from './minimap';
@@ -85,14 +86,17 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   if (devWx) world.forceWeather(devWx);
   if (import.meta.env.DEV) (window as unknown as { __env: object }).__env = world.env;
   let weapon: Weapon = sel.weapon ?? 'fists';
-  let combo = { step: -1, lastAt: -10 };
+  let combo = { step: -1, endsAt: -10 };
+  let queued: { heavy: boolean; at: number } | null = null;
+  let blockHeld = { mouse: false, key: false };
+  let blocking = false;
   let busyUntil = 0;
   let lastFight = -100;
   let now = 0;
   let hp = MAX_HP;
   let hurtAt = -100;
   let deadUntil = 0;
-  let pending: { at: number; w: Weapon }[] = [];
+  let pending: { at: number; w: Weapon; move: Move }[] = [];
   let held: THREE.Object3D[] = [];
   let backed: THREE.Object3D[] = [];
 
@@ -116,40 +120,72 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     }
   }
 
-  function attack() {
-    if (!hero || deadUntil || hero.locked || player.mode === 'swim' || player.mode === 'roll' || !player.grounded) return;
-    const info = WEAPON_INFO[weapon];
-    combo = comboNext(combo, now, info.attacks.length);
-    const d = hero.oneShot(info.attacks[combo.step], 1.25);
+  /** Attack for the situation: combo on the ground, running attack when sprinting, air and slide attacks, heavy on E. */
+  function attack(heavy = false) {
+    if (!hero || deadUntil || player.mode === 'swim' || player.mode === 'roll') return;
+    if (now < busyUntil) {
+      queued = { heavy, at: now }; // buffer the press; it fires when the swing allows a follow-up
+      return;
+    }
+    const air = !player.grounded && player.airTime > 0.1;
+    const sprint = player.grounded && player.speed > RUN_SPEED * 0.8 && player.mode === 'ground';
+    const slide = player.mode === 'slide';
+    const set = MOVESETS[weapon];
+    const next = comboStep(combo, now, 0, set.combo.length);
+    const move = chooseAttack(weapon, { air, sprint, slide, heavy }, next.step);
+    const d = hero.oneShot(move.clip, move.rate);
     if (!d) return;
-    busyUntil = now + d * 0.8;
-    pending.push({ at: now + weaponHit(weapon).delay / 1.25, w: weapon });
-    sounds.swing(weapon === 'great' || weapon === 'axe');
+    if (move === set.combo[next.step % set.combo.length]) combo = { step: next.step, endsAt: now + d };
+    else combo = { step: -1, endsAt: now };
+    busyUntil = now + d * 0.62;
+    queued = null;
+    pending.push({ at: now + d * move.hitAt, w: weapon, move });
+    sounds.swing(heavy || weapon === 'great' || weapon === 'axe');
     lastFight = now;
-    const target = enemies.nearest(player.x, player.z, weaponHit(weapon).range + 2.5);
+    const target = enemies.nearest(player.x, player.z, weaponHit(weapon).range + move.reach + 2.5);
     const yaw = target ? Math.atan2(target.x - player.x, target.z - player.z) : Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw));
-    player = { ...player, yaw, vx: 0, vz: 0 };
+    // running and slide attacks keep some momentum; air attacks keep falling
+    const keep = sprint || slide ? 0.55 : air ? 1 : 0;
+    player = { ...player, yaw, vx: player.vx * keep, vz: player.vz * keep, mode: slide ? 'ground' : player.mode };
+  }
+
+  function roll() {
+    if (!hero || deadUntil) return;
+    const r = startRoll(player);
+    if (r.mode !== 'roll' || player.mode === 'roll') return;
+    const running = player.speed > RUN_SPEED * 0.75;
+    player = r;
+    queued = null;
+    busyUntil = 0;
+    hero.oneShot(running ? 'Move_RunRoll' : 'Move_Roll', running ? 2.4 : 1.5);
+    sounds.update(player, world.env, 0, now);
   }
 
   const onAction = (e: KeyboardEvent) => {
     if (!wheel.hidden) return;
     const slot = /^Digit([1-4])$/.exec(e.code);
     if (e.code === 'KeyF') attack();
+    else if (e.code === 'KeyE') attack(true);
+    else if (e.code === 'KeyV') blockHeld.key = true;
     else if (e.code === 'KeyQ') void equip(nextWeapon(weapon));
     else if (slot && WEAPONS[Number(slot[1]) - 1] !== weapon) void equip(WEAPONS[Number(slot[1]) - 1]);
-    else if (e.code === 'KeyR' && hero && !hero.locked) {
-      const r = startRoll(player);
-      if (r.mode === 'roll' && player.mode !== 'roll') {
-        player = r;
-        hero.oneShot('Move_Roll', 1.5);
-      }
-    }
+    else if (e.code === 'KeyR') roll();
+  };
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.code === 'KeyV') blockHeld.key = false;
   };
   const onMouse = (e: MouseEvent) => {
-    if (e.button === 0 && document.pointerLockElement === canvas) attack();
+    if (document.pointerLockElement !== canvas) return;
+    if (e.button === 0) attack();
+    if (e.button === 2) blockHeld.mouse = true;
+  };
+  const onMouseUp = (e: MouseEvent) => {
+    if (e.button === 2) blockHeld.mouse = false;
   };
   window.addEventListener('keydown', onAction);
+  window.addEventListener('keyup', onKeyUp);
   canvas.addEventListener('mousedown', onMouse);
+  window.addEventListener('mouseup', onMouseUp);
   let hero: Character | null = null;
   let alive = true;
 
@@ -165,6 +201,13 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   createCharacter(species, skin).then((c) => {
     if (!alive) return c.dispose();
     hero = c;
+    if (import.meta.env.DEV) {
+      const log: string[] = ((window as unknown as { __moves: string[] }).__moves = []);
+      const one = c.oneShot.bind(c);
+      c.oneShot = (n, r, l) => (log.push(n), one(n, r, l));
+      (window as unknown as { __blocking: () => boolean }).__blocking = () => blocking;
+      (window as unknown as { __speed: () => string }).__speed = () => `${player.speed.toFixed(2)} ${player.mode} ${player.grounded}`;
+    }
     scene.add(c.root);
     void equip(weapon);
   });
@@ -191,7 +234,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     </div>
     <div class="hud-vignette"></div>
     <div class="hud-dead" hidden><strong>Defeated</strong><span>Returning to Frostfall Village</span></div>
-    <p class="hud-hint">Click to steer the camera. WASD move, Shift sprint, Space jump, C crouch / slide / dive, R roll, click or F attack, 1-4 or Q weapon, B emotes. Esc frees the mouse.</p>
+    <p class="hud-hint">Click to steer the camera. WASD move, Shift sprint, Space jump, C crouch / slide / dive, R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-4 or Q weapon, B emotes. Esc frees the mouse.</p>
     <div class="hud-cursor" aria-hidden="true"></div>
   `;
   document.getElementById('ui')!.appendChild(hud);
@@ -227,7 +270,19 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       now = t;
       const busy = t < busyUntil || deadUntil > 0;
       const move = busy ? { ...input.state, forward: false, back: false, left: false, right: false, jump: false } : input.state;
-      player = stepActor(player, move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL);
+      blocking = !!hero && (blockHeld.mouse || blockHeld.key) && !deadUntil && player.grounded && (player.mode === 'ground' || player.mode === 'crouch') && t >= busyUntil;
+      player = stepActor(player, blocking ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL);
+      if (blocking) {
+        // guard up: slow strafe, always facing where the camera looks
+        const k = Math.min(1, 1.6 / Math.max(0.001, player.speed));
+        player = { ...player, vx: player.vx * k, vz: player.vz * k, speed: Math.min(player.speed, 1.6), yaw: Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw)) };
+        lastFight = t;
+      }
+      if (queued && t >= busyUntil) {
+        const q = queued;
+        queued = null;
+        if (t - q.at < 1) attack(q.heavy);
+      }
       const pushed = world.colliders.resolve(player.x, player.z, PLAYER_RADIUS);
       if (pushed.x !== player.x || pushed.z !== player.z) {
         // slide along obstacles: drop the velocity component pointing into them
@@ -251,6 +306,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         hero.root.rotation.y = player.yaw;
         const fighting = weapon !== 'fists' || t - lastFight < 5;
         hero.setStance(fighting && player.mode !== 'swim' ? WEAPON_INFO[weapon].stance : null);
+        hero.setOverride(blocking ? MOVESETS[weapon].block.idle : null);
         const drawn = t - lastFight < 6;
         held.forEach((o) => (o.visible = drawn && player.mode !== 'swim'));
         backed.forEach((o) => (o.visible = !drawn || player.mode === 'swim'));
@@ -263,9 +319,21 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         else if (!(hero.emoting && player.speed < 0.5)) animFor(hero, player.speed);
         // landing: a short settle on top of whatever the legs are doing
         const air = !player.grounded && player.mode !== 'swim';
-        if (air && !wasAir && player.vy > 2) hero.jump();
+        if (air && !wasAir && player.vy > 2) hero.jump(player.speed > RUN_SPEED * 0.75 ? 'Move_RunJump2' : undefined);
         if (air) airPeak = Math.max(airPeak, player.airTime);
-        if (wasAir && !air && airPeak > 0.3 && !hero.locked) hero.oneShot(airPeak > 0.8 ? 'Move_Land' : 'Jump_Land', 1.35, false);
+        if (wasAir && !air && airPeak > 0.3 && !hero.locked) {
+          if (airPeak > 1.0 && input.state.sprint && player.speed > 2) {
+            // land running: tuck into a roll and keep the momentum
+            const r = startRoll(player);
+            if (r.mode === 'roll') {
+              player = r;
+              hero.oneShot('Move_FallRoll', 1.5);
+            }
+          } else if (airPeak > 1.1) {
+            hero.oneShot('Move_HardLand', 1.8);
+            busyUntil = t + 0.55;
+          } else hero.oneShot(airPeak > 0.8 ? 'Move_Land' : 'Jump_Land', 1.35, false);
+        }
         if (!air) airPeak = 0;
         wasAir = air;
         const camFacing = cam.yaw + Math.PI;
@@ -285,7 +353,9 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       for (const h of pending.filter((p) => t >= p.at)) {
         const w = weaponHit(h.w);
         const from = { x: player.x, z: player.z, yaw: player.yaw };
-        if (enemies.hit((e) => inArc(from, e, w.range, w.arc), w.damage, w.knock, from, camera)) cam.shake(0.5 + w.damage / 40);
+        const dmg = w.damage * h.move.dmg;
+        if (enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera))
+          cam.shake(0.5 + dmg / 40);
       }
       pending = pending.filter((p) => t < p.at);
 
@@ -296,8 +366,20 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         deadEl.hidden = true;
         hero?.setStance(null);
       }
-      enemies.update(dt, t, focus, camera, (dmg) => {
+      enemies.update(dt, t, focus, camera, (dmg, from) => {
         if (deadUntil || player.mode === 'roll') return;
+        if (blocking && blocks(player, from)) {
+          // blocked: no damage, the attacker reels back
+          hero?.oneShot(MOVESETS[weapon].block.hit, 1.4, false);
+          audio.play(weapon === 'fists' ? 'punch' : 'clang', { volume: 0.9 });
+          cam.shake(0.35);
+          enemies.stagger(from, 0.9);
+          const dx = player.x - from.x;
+          const dz = player.z - from.z;
+          const d = Math.hypot(dx, dz) || 1;
+          player = { ...player, x: player.x + (dx / d) * 0.35, z: player.z + (dz / d) * 0.35 };
+          return;
+        }
         hp = Math.max(0, hp - dmg);
         hurtAt = t;
         hero?.flash();
@@ -369,7 +451,9 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       input.dispose();
       window.removeEventListener('keydown', onEmoteKey);
       window.removeEventListener('keydown', onAction);
+      window.removeEventListener('keyup', onKeyUp);
       canvas.removeEventListener('mousedown', onMouse);
+      window.removeEventListener('mouseup', onMouseUp);
       enemies.dispose();
       map.dispose();
       sounds.dispose();

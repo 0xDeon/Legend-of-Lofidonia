@@ -90,6 +90,11 @@ export function createEnemies(scene: THREE.Scene, ui: HTMLElement, sfx?: EnemySf
 
   return {
     slots,
+    /** Knock an attacker off balance (a blocked strike). */
+    stagger(target: { id: number }, seconds: number) {
+      const s = slots.find((x) => x.enemy.id === target.id);
+      if (s && !s.enemy.dead) s.enemy = { ...s.enemy, stagger: Math.max(s.enemy.stagger, seconds), state: 'recover', stateAt: performance.now() / 1000 };
+    },
     /** Closest live enemy within `max` metres, for soft lock-on. */
     nearest(x: number, z: number, max: number) {
       let best: Enemy | null = null;
@@ -129,7 +134,7 @@ export function createEnemies(scene: THREE.Scene, ui: HTMLElement, sfx?: EnemySf
       return n;
     },
     /** Advance AI. `onStrike(damage, from)` fires when an enemy's blow lands on the player. */
-    update(dt: number, now: number, player: THREE.Vector3, camera: THREE.Camera, onStrike: (dmg: number, from: { x: number; z: number }) => void) {
+    update(dt: number, now: number, player: THREE.Vector3, camera: THREE.Camera, onStrike: (dmg: number, from: Enemy) => void) {
       for (const s of slots) {
         const near = Math.hypot(s.enemy.x - player.x, s.enemy.z - player.z);
         if (near < 70) void ensure(s);
