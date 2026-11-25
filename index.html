@@ -11,6 +11,32 @@
   <body>
     <div id="app"></div>
     <div id="ui"></div>
+    <div id="loader" role="status" aria-live="polite">
+      <style>
+        #loader { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: 1.1rem;
+          background: radial-gradient(ellipse at 50% 35%, #2a4a8a 0%, #121a3a 60%, #0a0f24 100%); color: #eef1fb;
+          font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; transition: opacity 0.6s ease; }
+        #loader[hidden] { display: none; }
+        #loader.is-done { opacity: 0; pointer-events: none; }
+        #loader .loader-logo { font-size: clamp(2.6rem, 7vw, 5.5rem); font-weight: 700; letter-spacing: 0.14em; line-height: 1;
+          background: linear-gradient(180deg, #ffffff, #9fc0ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        #loader .loader-title { font-size: 1.15rem; letter-spacing: 0.22em; text-transform: uppercase; opacity: 0.85; }
+        #loader .loader-bar { width: min(420px, 70vw); height: 8px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
+        #loader .loader-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6fa0ff, #f2cf3a); transition: width 0.25s ease; }
+        #loader .loader-pct { font-size: 0.95rem; opacity: 0.7; letter-spacing: 0.1em; }
+        #loader .loader-tip { position: absolute; bottom: 8vh; left: 50%; transform: translateX(-50%); width: min(560px, 86vw); text-align: center;
+          font-family: 'Barlow', sans-serif; font-size: 0.95rem; opacity: 0.7; }
+        #loader .loader-flake { width: 46px; height: 46px; border: 3px solid rgba(255,255,255,0.18); border-top-color: #f2cf3a; border-radius: 50%;
+          animation: loader-spin 0.9s linear infinite; }
+        @keyframes loader-spin { to { transform: rotate(360deg); } }
+      </style>
+      <div class="loader-logo">LOPHIDONIA</div>
+      <div class="loader-title">Waking the mountain</div>
+      <div class="loader-flake" aria-hidden="true"></div>
+      <div class="loader-bar"><i></i></div>
+      <div class="loader-pct">0%</div>
+      <p class="loader-tip"></p>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

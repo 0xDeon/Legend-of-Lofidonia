@@ -1,6 +1,7 @@
 import './style.css';
 import { audio, music } from './engine/audio';
 import { createApp } from './engine/sceneManager';
+import { loader, nextPaint } from './engine/loader';
 import { createGameView } from './game/GameScene';
 import { saveSelection } from './game/selection';
 import { createMenuView } from './menu/MenuScene';
@@ -26,17 +27,38 @@ ui.addEventListener('click', (e) => {
 });
 audio.preload('ui_hover', 'ui_click', 'ui_confirm', 'ui_switch', 'ui_back');
 
+// Every view switch goes through a loading screen: build the view behind it, wait for its models,
+// textures and sky to finish loading, compile its shaders, then fade in.
+let busy = false;
+async function enter(heading: string, make: () => void) {
+  if (busy) return;
+  busy = true;
+  loader.show(heading);
+  await nextPaint();
+  make();
+  await loader.idle();
+  await app.prepare();
+  await loader.hide();
+  busy = false;
+}
+
 function showMenu() {
-  document.body.dataset.view = 'menu';
-  music.playlist(['music_baguira']);
-  app.setView(createMenuView(startGame));
+  void enter('Waking the mountain', () => {
+    document.body.dataset.view = 'menu';
+    music.playlist(['music_baguira']);
+    app.setView(createMenuView(startGame));
+  });
 }
 
 function startGame(sel: Selection) {
   saveSelection(sel);
-  document.body.dataset.view = 'game';
-  music.playlist(['music_sudo', 'music_boy'], 3.2);
-  app.setView(createGameView(sel, showMenu));
+  void enter('Entering Frostfall Village', () => {
+    document.body.dataset.view = 'game';
+    music.playlist(['music_sudo', 'music_boy'], 3.2);
+    app.setView(createGameView(sel, showMenu));
+  });
 }
 
-showMenu();
+const devPlay = import.meta.env.DEV ? new URLSearchParams(location.search).get('play') : null;
+if (devPlay !== null) startGame({ speciesId: devPlay || 'lofi', skinId: 'original', companions: [] });
+else showMenu();
