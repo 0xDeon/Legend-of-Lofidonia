@@ -38,7 +38,11 @@ export function applyToon(root: THREE.Object3D, outline = 0.006) {
     const src = m.material as THREE.MeshStandardMaterial;
     const toon = new THREE.MeshToonMaterial({ color: src.color, map: src.map ?? null, gradientMap: toonRamp() });
     toon.name = src.name;
+    // flat cartoon colours: no self-shadow speckle, and a little self-light so the ground bounce
+    // and shadow side never muddy the white fur
+    toon.emissive = src.color.clone().multiplyScalar(0.3);
     m.material = toon;
+    m.receiveShadow = false;
     if (src.name.includes('ink') || src.name.includes('noOutline')) continue;
     const sk = m as THREE.SkinnedMesh;
     let line: THREE.Mesh;
@@ -51,6 +55,8 @@ export function applyToon(root: THREE.Object3D, outline = 0.006) {
     line.quaternion.copy(m.quaternion);
     line.scale.copy(m.scale);
     line.frustumCulled = false;
+    line.castShadow = false;
+    line.receiveShadow = false;
     m.parent?.add(line);
   }
 }
