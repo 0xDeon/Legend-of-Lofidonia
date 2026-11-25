@@ -38,6 +38,10 @@ for src, (name, grip) in WEAPONS.items():
     mx = Vector([max(v[i] for v in vs) for i in range(3)])
     c = (mn + mx) / 2
     z = mn.z + (mx.z - mn.z) * grip if grip is not None else c.z
+    # centre on the handle itself at the grip height (a bounding box centre drifts toward an axe blade)
+    band = [v for v in vs if abs(v.z - z) < (mx.z - mn.z) * 0.04] if grip is not None else []
+    if len(band) > 8:
+        c = Vector((sum(v.x for v in band) / len(band), sum(v.y for v in band) / len(band), 0))
     for v in obj.data.vertices:
         v.co -= Vector((c.x, c.y, z))
     out = ROOT / "public" / "models" / "weapons" / f"{name}.glb"
