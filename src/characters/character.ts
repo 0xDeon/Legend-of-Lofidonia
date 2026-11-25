@@ -139,6 +139,8 @@ export type Character = {
   setStance(stance: string | null): void;
   /** Pin the lowest foot to the floor (off while swimming or airborne). */
   setGrounding(on: boolean): void;
+  /** Close a hand into a fist around a held weapon (the animation clips leave fingers open). */
+  setGrip(side: 'l' | 'r', on: boolean): void;
   /** Brief red hit flash. */
   flash(): void;
   readonly locked: boolean;
@@ -415,6 +417,32 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
   const mounted: THREE.Object3D[] = [];
 
+  // Palm centres in rest pose: the middle of every vertex that rides the hand or its fingers, so a held
+  // weapon goes through this character's own fist whatever its hand proportions.
+  const palm: Record<string, THREE.Vector3> = {};
+  model.traverse((o) => {
+    const sm = o as THREE.SkinnedMesh;
+    if (!sm.isSkinnedMesh) return;
+    const pos = sm.geometry.getAttribute('position');
+    const si = sm.geometry.getAttribute('skinIndex');
+    const sw = sm.geometry.getAttribute('skinWeight');
+    if (!pos || !si || !sw) return;
+    const bones = sm.skeleton.bones;
+    const sideOf = bones.map((b) => (/^(hand|index|middle|ring|pinky|thumb)_.*_?([lr])$/.test(b.name) ? b.name.slice(-1) : ''));
+    const acc: Record<string, { v: THREE.Vector3; n: number }> = { l: { v: new THREE.Vector3(), n: 0 }, r: { v: new THREE.Vector3(), n: 0 } };
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      let best = 0;
+      let bi = -1;
+      for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > best) (best = sw.getComponent(i, k)), (bi = si.getComponent(i, k));
+      const side = bi >= 0 ? sideOf[bi] : '';
+      if (!side) continue;
+      acc[side].v.add(v.fromBufferAttribute(pos, i).applyMatrix4(sm.matrixWorld));
+      acc[side].n++;
+    }
+    for (const side of ['l', 'r']) if (acc[side].n > 20) palm[`hand_${side}`] = acc[side].v.divideScalar(acc[side].n);
+  });
+
   // Foot grounding: keep the lowest foot at its rest height so feet meet the floor in every clip.
   const feet = ['ball_l', 'ball_r', 'foot_l', 'foot_r'].map((n) => model.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
   const tmp = new THREE.Vector3();
@@ -465,7 +493,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const world = new THREE.Matrix4()
       .makeBasis(x, y, z)
       .scale(new THREE.Vector3(k, k, k))
-      .setPosition(new THREE.Vector3().setFromMatrixPosition(rest).add(offset.clone().multiplyScalar(species.height / 1.9)));
+      .setPosition(palm[bone] ? palm[bone].clone() : new THREE.Vector3().setFromMatrixPosition(rest).add(offset.clone().multiplyScalar(species.height / 1.9)));
     const local = rest.clone().invert().multiply(world);
     local.decompose(obj.position, obj.quaternion, obj.scale);
     target.add(obj);
@@ -521,6 +549,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       for (const f of furs) f.update(furT);
       mixer.update(dt);
       secondary?.apply(dt, drive);
+
       if (flashT > 0) {
         flashT = Math.max(0, flashT - dt);
         const k = flashT / 0.18;
@@ -539,6 +568,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     flash() {
       flashT = 0.18;
     },
+    setGrip() {},
     setGrounding(on: boolean) {
       grounding = on;
     },

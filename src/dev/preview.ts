@@ -39,6 +39,7 @@ if (q.get('weapon')) {
   const w = q.get('weapon') as keyof typeof WEAPON_INFO;
   const where = q.get('where') === 'back' ? 'back' : 'held';
   c.setStance(WEAPON_INFO[w].stance);
+  for (const part of WEAPON_INFO[w].parts) c.setGrip(part.hand, where === 'held');
   for (const part of WEAPON_INFO[w].parts) {
     const m = mounts(part.hand, part.headUp)[where];
     await c.mount(`/models/weapons/${part.model}.glb`, m.bone, part.length, m.dir, m.face, m.offset);
@@ -48,6 +49,7 @@ if (q.get('weapon')) {
 const clock = new THREE.Clock();
 const t = Number(q.get('t') ?? 0);
 if (t) c.update(t);
+(window as unknown as { __c: unknown }).__c = c;
 (window as unknown as { ready: boolean }).ready = true;
 const feet = () => {
   c.root.updateMatrixWorld(true);

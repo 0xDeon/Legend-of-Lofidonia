@@ -309,6 +309,8 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         hero.setOverride(blocking ? MOVESETS[weapon].block.idle : null);
         const drawn = t - lastFight < 6;
         held.forEach((o) => (o.visible = drawn && player.mode !== 'swim'));
+        for (const side of ['l', 'r'] as const)
+          hero.setGrip(side, drawn && player.mode !== 'swim' && WEAPON_INFO[weapon].parts.some((p) => p.hand === side));
         backed.forEach((o) => (o.visible = !drawn || player.mode === 'swim'));
         hero.setGrounding(player.mode !== 'swim' && (player.grounded || player.airTime < 0.15));
         if (player.mode === 'swim') hero.play(player.speed > 0.5 ? 'swim' : 'swimIdle', clamp(player.speed / SWIM_SPEED, 0.7, 1.4));

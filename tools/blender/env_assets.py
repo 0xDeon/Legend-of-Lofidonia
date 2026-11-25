@@ -15,6 +15,8 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 pack, out_dir, prefix = Path(argv[0]), Path(argv[1]), argv[2]
 single = "single" in argv
 max_tris = next((int(a.split("=")[1]) for a in argv if a.startswith("maxtris=")), 2500)
+# tag=NAME: mark vertices of meshes named NAME* with a custom _TAG attribute (e.g. windmill sails)
+tag = next((a.split("=", 1)[1] for a in argv if a.startswith("tag=")), None)
 out_dir.mkdir(parents=True, exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -24,6 +26,10 @@ for o in bpy.context.scene.objects:
     if o.type == "MESH" and o not in meshes:
         bpy.data.objects.remove(o)
 bpy.context.view_layer.update()
+for o in meshes:
+    at = o.data.attributes.new("_tag", "FLOAT", "POINT")
+    if tag and o.name.startswith(tag):
+        at.data.foreach_set("value", [1.0] * len(o.data.vertices))
 for o in meshes:
     mw = o.matrix_world.copy()
     o.data = o.data.copy()
@@ -177,6 +183,7 @@ bpy.ops.export_scene.gltf(
     export_image_format="AUTO" if "png" in argv else "WEBP", export_image_quality=88,
     export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=6,
     export_draco_position_quantization=14, export_draco_normal_quantization=10, export_draco_texcoord_quantization=12,
+    export_attributes=bool(tag),
 )
 for m in manifest:
     print("ENV", json.dumps(m))
