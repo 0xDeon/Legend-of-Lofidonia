@@ -417,31 +417,41 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
   const mounted: THREE.Object3D[] = [];
 
-  // Palm centres in rest pose: the middle of every vertex that rides the hand or its fingers, so a held
-  // weapon goes through this character's own fist whatever its hand proportions.
-  const palm: Record<string, THREE.Vector3> = {};
+  // Fist vertices per hand (hand + finger bones), to find where the closed hand really is when a
+  // weapon is put in it.
+  const fistVerts: Record<'l' | 'r', { mesh: THREE.SkinnedMesh; index: number }[]> = { l: [], r: [] };
   model.traverse((o) => {
     const sm = o as THREE.SkinnedMesh;
     if (!sm.isSkinnedMesh) return;
-    const pos = sm.geometry.getAttribute('position');
     const si = sm.geometry.getAttribute('skinIndex');
     const sw = sm.geometry.getAttribute('skinWeight');
-    if (!pos || !si || !sw) return;
-    const bones = sm.skeleton.bones;
-    const sideOf = bones.map((b) => (/^(hand|index|middle|ring|pinky|thumb)_.*_?([lr])$/.test(b.name) ? b.name.slice(-1) : ''));
-    const acc: Record<string, { v: THREE.Vector3; n: number }> = { l: { v: new THREE.Vector3(), n: 0 }, r: { v: new THREE.Vector3(), n: 0 } };
-    const v = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
+    if (!si || !sw) return;
+    const sideOf = sm.skeleton.bones.map((bn) => (/^(hand|index|middle|ring|pinky|thumb)_(\d\d_)?[lr]$/.test(bn.name) ? bn.name.slice(-1) : ''));
+    for (let i = 0; i < si.count; i++) {
       let best = 0;
       let bi = -1;
       for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > best) (best = sw.getComponent(i, k)), (bi = si.getComponent(i, k));
       const side = bi >= 0 ? sideOf[bi] : '';
-      if (!side) continue;
-      acc[side].v.add(v.fromBufferAttribute(pos, i).applyMatrix4(sm.matrixWorld));
-      acc[side].n++;
+      if (side === 'l' || side === 'r') fistVerts[side].push({ mesh: sm, index: i });
     }
-    for (const side of ['l', 'r']) if (acc[side].n > 20) palm[`hand_${side}`] = acc[side].v.divideScalar(acc[side].n);
   });
+  /** Centre of the fist right now, in world space (null if this model has no hand mesh). */
+  function fistCentre(side: 'l' | 'r') {
+    const list = fistVerts[side];
+    if (list.length < 8) return null;
+    root.updateMatrixWorld(true);
+    const sum = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    const step = Math.max(1, Math.floor(list.length / 400));
+    let n = 0;
+    for (let i = 0; i < list.length; i += step) {
+      const { mesh, index } = list[i];
+      mesh.getVertexPosition(index, v);
+      sum.add(v.applyMatrix4(mesh.matrixWorld));
+      n++;
+    }
+    return sum.divideScalar(n);
+  }
 
   // Foot grounding: keep the lowest foot at its rest height so feet meet the floor in every clip.
   const feet = ['ball_l', 'ball_r', 'foot_l', 'foot_r'].map((n) => model.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
@@ -493,9 +503,16 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const world = new THREE.Matrix4()
       .makeBasis(x, y, z)
       .scale(new THREE.Vector3(k, k, k))
-      .setPosition(palm[bone] ? palm[bone].clone() : new THREE.Vector3().setFromMatrixPosition(rest).add(offset.clone().multiplyScalar(species.height / 1.9)));
+      .setPosition(new THREE.Vector3().setFromMatrixPosition(rest).add(offset.clone().multiplyScalar(species.height / 1.9)));
     const local = rest.clone().invert().multiply(world);
     local.decompose(obj.position, obj.quaternion, obj.scale);
+    // put the grip inside this character's actual fist, measured in its current pose
+    const side = bone === 'hand_r' ? 'r' : bone === 'hand_l' ? 'l' : null;
+    const fist = side ? fistCentre(side) : null;
+    if (fist) {
+      target.updateWorldMatrix(true, false);
+      obj.position.copy(target.worldToLocal(fist));
+    }
     target.add(obj);
     mounted.push(obj);
     return obj;

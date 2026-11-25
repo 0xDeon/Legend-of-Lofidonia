@@ -696,6 +696,7 @@ body.is-mouse-locked .hud-hint { opacity: 0; }
   position: absolute; transform: translate(-50%, -100%); display: grid; justify-items: center; gap: 2px; pointer-events: none;
   font-family: var(--cond); font-size: 0.8125rem; color: #ffd9d2; text-shadow: 0 1px 2px #000; white-space: nowrap;
 }
+.enemy-bar[hidden] { display: none; }
 .enemy-bar i { display: block; width: 84px; height: 7px; background: rgba(0, 0, 0, 0.6); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
 .enemy-bar b { display: block; height: 100%; background: linear-gradient(180deg, #ff6b55, #c62a1d); transition: width 0.15s; }
 .dmg-num {
