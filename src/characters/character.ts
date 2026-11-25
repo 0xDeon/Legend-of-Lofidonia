@@ -45,6 +45,7 @@ const CLIP_WORDS: Record<ClipKind, string[]> = {
 export const ANIM_LIBRARY_URL = '/models/anim/ual.glb';
 export const EMOTE_LIBRARY_URL = '/models/anim/emotes.glb';
 export const MOVES_LIBRARY_URL = '/models/anim/moves.glb';
+export const COMBAT_LIBRARY_URL = '/models/anim/combat.glb';
 
 export const PLACEHOLDER_URL = '/models/placeholder.glb';
 
@@ -127,7 +128,10 @@ export type Character = {
   /** Continuous gait for a ground speed; walk/run reference speeds match the clips' natural pace. */
   locomote(speed: number, walkRef: number, runRef: number): void;
   /** Take-off: plays the hero's jump once on top of whatever comes next. */
-  jump(): void;
+  jump(name?: string): void;
+  /** Replace the idle/walk/run loops with one clip (blocking stance), or null to restore. */
+  setOverride(name: string | null): void;
+  has(name: string): boolean;
   /** Body state for the secondary-motion layer (lean, banking, head look). */
   drive(d: Partial<Drive>): void;
   mount(url: string, bone: string, length: number, dir: THREE.Vector3, face: THREE.Vector3, offset: THREE.Vector3): Promise<THREE.Object3D | null>;
@@ -205,9 +209,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const libPelvis = lib.scene.getObjectByName('pelvis');
     const ownPelvis = gltf.scene.getObjectByName('pelvis');
     const ratio = libPelvis && ownPelvis ? ownPelvis.position.length() / libPelvis.position.length() : 1;
-    const [emotes, moves] = await Promise.all([
+    const [emotes, moves, combat] = await Promise.all([
       load(EMOTE_LIBRARY_URL).catch(() => null),
       load(MOVES_LIBRARY_URL).catch(() => null),
+      load(COMBAT_LIBRARY_URL).catch(() => null),
     ]);
     const key = ratio.toFixed(3);
     let cached = retargetCache.get(key);
@@ -220,7 +225,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
         pelvis.parent.getWorldQuaternion(parentQ).premultiply(mq);
       }
       const restQ = pelvis ? pelvis.quaternion.clone() : new THREE.Quaternion();
-      cached = [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? [])].map((c) =>
+      cached = [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? []), ...(combat?.animations ?? [])].map((c) =>
         faceForward(retargetClip(c, ratio), parentQ, restQ),
       );
       retargetCache.set(key, cached);
@@ -255,7 +260,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const want = kind === 'idle' ? `${stance}_Idle` : kind === 'run' || kind === 'walk' ? `${stance}_Run` : null;
     return want && names.includes(want) ? want : null;
   }
-  const clipFor = (kind: ClipKind) => stanceClip(kind) ?? findClip(names, kind, species.clips) ?? (kind === 'idle' ? names[0] ?? null : null);
+  let override: string | null = null;
+  const clipFor = (kind: ClipKind) => (override && (kind === 'idle' || kind === 'walk' || kind === 'run') ? override : null) ?? stanceClip(kind) ?? findClip(names, kind, species.clips) ?? (kind === 'idle' ? names[0] ?? null : null);
 
   function setLoops(targets: [THREE.AnimationAction | null, number][]) {
     for (const a of loopTarget.keys()) loopTarget.set(a, 0);
@@ -478,8 +484,17 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     emote,
     oneShot,
     locomote,
-    jump() {
-      const a = action(clipFor('jump'));
+    setOverride(name: string | null) {
+      if (name && !names.includes(name)) name = null;
+      if (name === override) return;
+      override = name;
+      gait = null;
+    },
+    has(name: string) {
+      return names.includes(name);
+    },
+    jump(name?: string) {
+      const a = action(name && names.includes(name) ? name : clipFor('jump'));
       if (a && !lockAction) startOverlay(a, 1.2, false, 0.05);
     },
     drive(d) {
