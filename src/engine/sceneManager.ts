@@ -9,14 +9,16 @@ export interface GameView {
   dispose(): void;
 }
 
-export function createApp(container: HTMLElement): { setView(v: GameView): void } {
+export type App = { setView(v: GameView): void; prepare(): Promise<void> };
+
+export function createApp(container: HTMLElement): App {
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   } catch {
     container.innerHTML =
       '<p class="no-webgl">Lophidonia needs WebGL. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
-    return { setView: (v) => v.dispose() };
+    return { setView: (v) => v.dispose(), prepare: async () => {} };
   }
   // Dynamic resolution: start sharp, drop render scale when frames run long, climb back when there is headroom.
   const maxRatio = Math.min(Math.max(window.devicePixelRatio, 1) * 1.25, 2);
@@ -96,6 +98,23 @@ export function createApp(container: HTMLElement): { setView(v: GameView): void 
       samples = [];
       if (!v.scene.environment) v.scene.environment = envMap;
       resize();
+    },
+    /** Compile every shader in the current view and draw a few frames, so nothing pops in later. */
+    async prepare() {
+      if (!view) return;
+      const v = view;
+      try {
+        await renderer.compileAsync(v.scene, v.camera);
+      } catch {
+        renderer.compile(v.scene, v.camera);
+      }
+      for (let i = 0; i < 3; i++) {
+        v.update(1 / 60, clock.elapsedTime);
+        renderer.render(v.scene, v.camera);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      warmUntil = clock.elapsedTime + 4;
+      samples = [];
     },
   };
 }
