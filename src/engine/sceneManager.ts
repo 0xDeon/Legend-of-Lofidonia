@@ -21,8 +21,9 @@ export function createApp(container: HTMLElement): App {
     return { setView: (v) => v.dispose(), prepare: async () => {} };
   }
   // Dynamic resolution: start sharp, drop render scale when frames run long, climb back when there is headroom.
-  const maxRatio = Math.min(Math.max(window.devicePixelRatio, 1) * 1.25, 2);
-  const minRatio = Math.max(0.6, Math.min(window.devicePixelRatio, 1) * 0.6);
+  const maxRatio = Math.max(Math.min(Math.max(window.devicePixelRatio, 1) * 1.25, 2), Math.max(1, window.devicePixelRatio));
+  // never render below the screen's native resolution (that is what made the picture look soft)
+  const minRatio = Math.max(1, window.devicePixelRatio);
   let ratio = Math.min(maxRatio, Math.max(window.devicePixelRatio, 1));
   renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;

@@ -18,7 +18,7 @@ export type Placement = { x: number; y: number; z: number; rot: number; scale: n
 /** One drawable piece of a prop, in prop space: feet on y=0, normalised so the prop is 1 unit tall. */
 export type Part = { geo: THREE.BufferGeometry; mat: THREE.Material };
 
-type PartOpts = { wind?: number };
+type PartOpts = { wind?: number; /** Buildings: keep the model's own material and normals, only harden the alpha edges. */ solid?: boolean };
 
 /**
  * Cutout foliage without the see-through look: alpha is boosted per mip level (so leaves don't thin
@@ -74,7 +74,11 @@ function toParts(root: THREE.Object3D, opts: PartOpts): Part[] {
     const src = m.material as THREE.MeshStandardMaterial;
     const cutout = src.transparent || src.alphaTest > 0;
     let mat: THREE.Material = src.clone();
-    if (cutout) {
+    if (cutout && opts.solid) {
+      mat.transparent = false;
+      mat.alphaTest = 0.5;
+      mat.depthWrite = true;
+    } else if (cutout) {
       // Foliage: plain matte cards (the packs' specular layer, normal maps and per-face normals
       // gave white rims and black back faces). Normals point out from the trunk so the canopy
       // shades as one rounded volume.
