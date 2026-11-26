@@ -10,12 +10,12 @@ export const EMOTES = [
 /** Each hero moves differently: idle, walk and run clips per character. */
 const STYLE = {
   brute: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run', attack: 'Mutant_Swipe', jump: 'Mutant_Jump' },
-  gentleGiant: { idle: 'Loco_IdleA', walk: 'Mutant_Walk', run: 'Loco_RunB', attack: 'Mutant_Swipe' },
-  tracker: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Loco_RunC' },
-  knight: { idle: 'Loco_IdleB', walk: 'Loco_WalkA', run: 'Loco_RunA' },
+  gentleGiant: { idle: 'Loco_IdleA', walk: 'Mutant_Walk', run: 'Jog_Fwd_Loop', attack: 'Mutant_Swipe' },
+  tracker: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Sprint_Loop' },
+  knight: { idle: 'Loco_IdleB', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' },
   lofi: { idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' },
-  rogue: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Loco_RunD' },
-  warden: { idle: 'Great_Idle', walk: 'Loco_WalkA', run: 'Great_Run' },
+  rogue: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' },
+  warden: { idle: 'Great_Idle', walk: 'Walk_Loop', run: 'Great_Run' },
   stalker: { idle: 'Spell_Simple_Idle_Loop', walk: 'Loco_WalkB', run: 'Sprint_Loop' },
 };
 

@@ -15,6 +15,9 @@ export type Moveset = {
   block: { idle: string; hit: string };
 };
 
+/** Every attack clip plays this much faster than authored, so swings feel snappy. */
+export const ATTACK_SPEED = 1.25;
+
 const m = (clip: string, rate = 1.2, dmg = 1, hitAt = 0.4, arc = 130, reach = 0): Move => ({ clip, rate, dmg, reach, arc, hitAt });
 
 export const MOVESETS: Record<Weapon, Moveset> = {

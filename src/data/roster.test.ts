@@ -19,12 +19,14 @@ test('emote set is the retargeted Mixamo library', () => {
   expect(new Set(HEROES.map((h) => h.emote)).size).toBe(HEROES.length);
 });
 
-test('every hero has its own idle, walk and run', () => {
+test('every hero has its own idle and a clean run', () => {
   for (const k of ['idle', 'walk', 'run']) {
     const clips = HEROES.map((h) => h.clips?.[k]);
     expect(clips.every(Boolean)).toBe(true);
   }
-  expect(new Set(HEROES.map((h) => h.clips?.run)).size).toBe(HEROES.length);
+  // runs come from the clips that keep the feet at hip width with a real knee bend (the Loco_Run
+  // set crosses the feet or runs stiff-legged)
+  for (const h of HEROES) expect(['Sprint_Loop', 'Jog_Fwd_Loop', 'Mutant_Run']).toContain(h.clips?.run);
   expect(new Set(HEROES.map((h) => h.clips?.idle)).size).toBe(HEROES.length);
 });
 

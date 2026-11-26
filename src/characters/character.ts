@@ -96,6 +96,37 @@ export function formatStat(v: number): string {
 
 const loader = new GLTFLoader();
 const retargetCache = new Map<string, THREE.AnimationClip[]>();
+const phaseCache = new WeakMap<THREE.AnimationClip, number>();
+let phaseRigShared: THREE.Object3D | null = null;
+
+/**
+ * Where in its cycle a gait clip has the left foot furthest forward (0..1), measured with full FK on
+ * the library skeleton. Clips start on different feet, so blends line strides up by this phase.
+ */
+function stridePhase(clip: THREE.AnimationClip, rig: THREE.Object3D | null): number {
+  let p = phaseCache.get(clip);
+  if (p !== undefined) return p;
+  p = 0;
+  const fl = rig?.getObjectByName('foot_l');
+  const fr = rig?.getObjectByName('foot_r');
+  if (rig && fl && fr) {
+    const mixer = new THREE.AnimationMixer(rig);
+    mixer.clipAction(clip).play();
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    let best = -Infinity;
+    for (let i = 0; i < 32; i++) {
+      mixer.setTime((clip.duration * i) / 32);
+      rig.updateMatrixWorld(true);
+      const d = fl.getWorldPosition(a).z - fr.getWorldPosition(b).z;
+      if (d > best) [best, p] = [d, i / 32];
+    }
+    mixer.stopAllAction();
+    mixer.uncacheRoot(rig);
+  }
+  phaseCache.set(clip, p);
+  return p;
+}
 const draco = new DRACOLoader();
 draco.setDecoderPath('/draco/');
 loader.setDRACOLoader(draco);
@@ -143,6 +174,8 @@ export type Character = {
   setGrip(side: 'l' | 'r', on: boolean): void;
   /** Brief red hit flash. */
   flash(): void;
+  /** Let go of the current locking clip early (fades back to the loops), e.g. moving out of a swing's recovery. */
+  release(): void;
   readonly locked: boolean;
   readonly emoting: boolean;
   update(dt: number): void;
@@ -206,8 +239,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   const mixer = new THREE.AnimationMixer(model);
   // Heroes built on the Universal Base Character ship without clips and share the animation library.
   let clips = gltf.animations;
+  let phaseRig: THREE.Object3D | null = null;
   if (!clips.length) {
     const lib = await load(ANIM_LIBRARY_URL);
+    phaseRig = phaseRigShared ??= cloneSkinned(lib.scene);
     const libPelvis = lib.scene.getObjectByName('pelvis');
     const ownPelvis = gltf.scene.getObjectByName('pelvis');
     const ratio = libPelvis && ownPelvis ? ownPelvis.position.length() / libPelvis.position.length() : 1;
@@ -281,7 +316,13 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   let overlayCancels = false;
   function startOverlay(a: THREE.AnimationAction, rate: number, lock: boolean, fade = 0.08, cancelOnMove = false) {
     overlayCancels = cancelOnMove;
-    if (overlay && overlay !== a) overlay.stop();
+    if (prevOverlay && prevOverlay !== a) prevOverlay.stop();
+    prevOverlay = null;
+    if (overlay && overlay !== a) {
+      // one move flows into the next: the old clip fades out under the new one instead of snapping
+      if (overlayW > 0.05) (prevOverlay = overlay), (prevW = overlayW);
+      else overlay.stop();
+    }
     a.reset().setLoop(THREE.LoopOnce, 1);
     a.clampWhenFinished = true;
     a.timeScale = rate;
@@ -292,6 +333,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     lockAction = lock ? a : null;
   }
   let overlayFade = 0.08;
+  let prevOverlay: THREE.AnimationAction | null = null;
+  let prevW = 0;
   function endOverlay() {
     overlayOn = false;
     lockAction = null;
@@ -326,7 +369,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     if (g.walk && g.run) {
       const wd = g.walk.getClip().duration;
       const rd = g.run.getClip().duration;
-      if (fresh) g.run.time = (g.walk.time / wd) * rd;
+      if (fresh) {
+        const shift = stridePhase(g.run.getClip(), phaseRig) - stridePhase(g.walk.getClip(), phaseRig);
+        g.run.time = ((((g.walk.time / wd + shift) % 1) + 1) % 1) * rd;
+      }
       // one shared stride phase: cycles per second blended from each clip's natural pace
       const walkRate = THREE.MathUtils.clamp(speed / walkRef, 0.55, 1.5) / wd;
       const runRate = THREE.MathUtils.clamp(speed / runRef, 0.75, 1.35) / rd;
@@ -374,8 +420,16 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   function blend(dt: number) {
     const fadeK = Math.min(1, dt / Math.max(0.04, overlayFade));
     overlayW += ((overlayOn ? 1 : 0) - overlayW) * Math.min(1, fadeK * 2.5);
+    if (prevOverlay) {
+      prevW -= dt / 0.1;
+      if (prevW <= 0.01) {
+        prevOverlay.stop();
+        prevOverlay = null;
+        prevW = 0;
+      } else prevOverlay.setEffectiveWeight(Math.min(prevW, overlayW));
+    }
     if (overlay) {
-      overlay.setEffectiveWeight(overlayW);
+      overlay.setEffectiveWeight(Math.max(0, overlayW - (prevOverlay ? Math.min(prevW, overlayW) : 0)));
       if (!overlayOn && overlayW < 0.01) {
         overlay.stop();
         overlay = null;
@@ -435,6 +489,26 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       if (side === 'l' || side === 'r') fistVerts[side].push({ mesh: sm, index: i });
     }
   });
+  // Torso surface in rest pose (arms left out), so back-mounted gear sits on the body, not in the air.
+  const bodyPts: THREE.Vector3[] = [];
+  model.traverse((o) => {
+    const sm = o as THREE.SkinnedMesh;
+    if (!sm.isSkinnedMesh) return;
+    const si = sm.geometry.getAttribute('skinIndex');
+    const sw = sm.geometry.getAttribute('skinWeight');
+    const pos = sm.geometry.getAttribute('position');
+    if (!si || !sw) return;
+    const arm = sm.skeleton.bones.map((bn) => /^(upperarm|lowerarm|hand|index|middle|ring|pinky|thumb|neck|head)/.test(bn.name));
+    const step = Math.max(1, Math.floor(pos.count / 6000));
+    for (let i = 0; i < pos.count; i += step) {
+      let best = 0;
+      let bi = -1;
+      for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > best) (best = sw.getComponent(i, k)), (bi = si.getComponent(i, k));
+      if (bi < 0 || arm[bi]) continue;
+      bodyPts.push(sm.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(sm.matrixWorld));
+    }
+  });
+
   /** Centre of the fist right now, in world space (null if this model has no hand mesh). */
   function fistCentre(side: 'l' | 'r') {
     const list = fistVerts[side];
@@ -499,11 +573,48 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     const k = (length * species.height) / 1.9 / len;
     const y = dir.clone().normalize();
     const z = face.clone().sub(y.clone().multiplyScalar(face.dot(y))).normalize();
+    const onBack = bone.startsWith('spine') && bodyPts.length > 0;
+    if (onBack) {
+      // lie flat: turn about the long axis to wherever the weapon is thinnest front to back
+      const z0 = z.clone();
+      const basis = new THREE.Matrix4();
+      const tb = new THREE.Box3();
+      let thin = Infinity;
+      for (let a = 0; a < 180; a += 10) {
+        const zz = z0.clone().applyAxisAngle(y, THREE.MathUtils.degToRad(a));
+        tb.copy(box).applyMatrix4(basis.makeBasis(new THREE.Vector3().crossVectors(y, zz), y, zz));
+        const d = tb.max.z - tb.min.z;
+        if (d < thin - 1e-4) (thin = d), z.copy(zz);
+      }
+    }
     const x = new THREE.Vector3().crossVectors(y, z);
     const world = new THREE.Matrix4()
       .makeBasis(x, y, z)
       .scale(new THREE.Vector3(k, k, k))
       .setPosition(new THREE.Vector3().setFromMatrixPosition(rest).add(offset.clone().multiplyScalar(species.height / 1.9)));
+    if (onBack) {
+      // slide along the back axis until the weapon's body side touches the rearmost point under it
+      const wb = new THREE.Box3().setFromObject(obj).applyMatrix4(world);
+      // body points under the weapon's long axis (seen from behind), between its two ends
+      const c = new THREE.Vector3().setFromMatrixPosition(world);
+      const ax = new THREE.Vector2(y.x, y.y).normalize();
+      const half = (box.max.y - box.min.y) * k * 0.5;
+      const band = 0.06 * species.height;
+      // back profile: the rearmost point in each slice along the weapon
+      const slices = new Array<number>(12).fill(Infinity);
+      for (const p of bodyPts) {
+        const dx = p.x - c.x;
+        const dy = p.y - (wb.min.y + wb.max.y) / 2;
+        const along = dx * ax.x + dy * ax.y;
+        if (Math.abs(dx * ax.y - dy * ax.x) < band && Math.abs(along) < half) {
+          const i = Math.min(11, Math.floor(((along + half) / (2 * half)) * 12));
+          slices[i] = Math.min(slices[i], p.z);
+        }
+      }
+      // rest on the typical back surface; a lone bump like a bedroll may sink in slightly rather than hold it off
+      const prof = slices.filter((v) => v < Infinity).sort((a, b) => a - b);
+      if (prof.length) world.elements[14] += prof[Math.floor(prof.length * 0.3)] + 0.01 * species.height - wb.max.z;
+    }
     const local = rest.clone().invert().multiply(world);
     local.decompose(obj.position, obj.quaternion, obj.scale);
     // put the grip inside this character's actual fist, measured in its current pose
@@ -551,6 +662,11 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       if (s === stance) return;
       stance = s;
       gait = null;
+    },
+    release() {
+      if (!lockAction) return;
+      overlayFade = 0.1;
+      endOverlay();
     },
     get locked() {
       return lockAction !== null;
