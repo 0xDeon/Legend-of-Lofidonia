@@ -9,7 +9,7 @@ const SPECIES: Record<EnemyKind, Species> = {
   ghoul: {
     id: 'enemy-ghoul', name: ENEMY_TYPES.ghoul.name, lore: '', theme: '#7d5aa0', height: 2.0, model: 'chars/goblin',
     stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' },
-    clips: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run' },
+    clips: { idle: 'Fight_Idle', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' },
     skins: [{ id: 'hexed', name: 'Hexed', tint: '#9b78c8', swatch: ['#9b78c8', '#3a2850'] }],
   },
   brute: {

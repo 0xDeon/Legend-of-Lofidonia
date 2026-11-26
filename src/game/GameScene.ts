@@ -11,7 +11,7 @@ import { createInput } from './input';
 import { CROUCH_SPEED, SWIM_SPEED, initActor, startRoll, stepActor, type ActorState } from './actor';
 import { RUN_SPEED, WALK_SPEED } from './movement';
 import { WEAPONS, WEAPON_INFO, nextWeapon, type Weapon } from './weapons';
-import { MOVESETS, blocks, chooseAttack, comboStep, type Move } from './moveset';
+import { ATTACK_SPEED, MOVESETS, blocks, chooseAttack, comboStep, type Move } from './moveset';
 import { inArc, weaponHit } from './combat';
 import { createEnemies } from './enemies';
 import { createMinimap } from './minimap';
@@ -91,6 +91,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   let blockHeld = { mouse: false, key: false };
   let blocking = false;
   let busyUntil = 0;
+  let attackEnd = 0;
   let lastFight = -100;
   let now = 0;
   let hp = MAX_HP;
@@ -133,11 +134,13 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     const set = MOVESETS[weapon];
     const next = comboStep(combo, now, 0, set.combo.length);
     const move = chooseAttack(weapon, { air, sprint, slide, heavy }, next.step);
-    const d = hero.oneShot(move.clip, move.rate);
+    const d = hero.oneShot(move.clip, move.rate * ATTACK_SPEED);
     if (!d) return;
     if (move === set.combo[next.step % set.combo.length]) combo = { step: next.step, endsAt: now + d };
     else combo = { step: -1, endsAt: now };
-    busyUntil = now + d * 0.62;
+    // the next swing, a roll or a step can cut in as soon as this one has landed
+    busyUntil = now + d * Math.min(0.6, move.hitAt + 0.1);
+    attackEnd = now + d;
     queued = null;
     pending.push({ at: now + d * move.hitAt, w: weapon, move });
     sounds.swing(heavy || weapon === 'great' || weapon === 'axe');
@@ -157,6 +160,8 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     player = r;
     queued = null;
     busyUntil = 0;
+    attackEnd = 0;
+    pending = [];
     hero.oneShot(running ? 'Move_RunRoll' : 'Move_Roll', running ? 2.4 : 1.5);
     sounds.update(player, world.env, 0, now);
   }
@@ -277,6 +282,10 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         const k = Math.min(1, 1.6 / Math.max(0.001, player.speed));
         player = { ...player, vx: player.vx * k, vz: player.vz * k, speed: Math.min(player.speed, 1.6), yaw: Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw)) };
         lastFight = t;
+      }
+      if (hero && t >= busyUntil && t < attackEnd && (move.forward || move.back || move.left || move.right) && !queued) {
+        hero.release();
+        attackEnd = 0;
       }
       if (queued && t >= busyUntil) {
         const q = queued;
