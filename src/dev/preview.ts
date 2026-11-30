@@ -24,14 +24,27 @@ grid.position.y = 0.002;
 if (!clear) scene.add(grid);
 const h = Number(q.get('h') ?? 1.8);
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
-camera.position.set(0, h * 0.3, h * 2.6);
-camera.lookAt(0, h * 0.45, 0);
+if (q.get('feet')) {
+  camera.position.set(0, 0.06, h * 0.75);
+  camera.lookAt(0, 0.1, 0);
+} else {
+  camera.position.set(0, h * 0.3, h * 2.6);
+  camera.lookAt(0, h * 0.45, 0);
+}
 const STY: Record<string, Record<string, string>> = { yeti_warrior: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run' }, frosty_yeti: { idle: 'Idle_Loop', walk: 'Mutant_Walk', run: 'Jog_Fwd_Loop' }, kelvin: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Sprint_Loop' }, paladin: { idle: 'Loco_IdleB', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' }, goblin: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' } };
-const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, name: 'x', lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#ffffff', '#ffffff'] }], clips: { ...STY[(q.get('m') ?? '').replace('chars/', '')], ...(q.get('idle') ? { idle: q.get('idle')! } : {}), ...(q.get('run') ? { run: q.get('run')! } : {}) } } as Species;
+const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, sink: Number(q.get('sink') ?? 0), name: 'x', lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#ffffff', '#ffffff'] }], clips: { ...STY[(q.get('m') ?? '').replace('chars/', '')], ...(q.get('idle') ? { idle: q.get('idle')! } : {}), ...(q.get('run') ? { run: q.get('run')! } : {}) } } as Species;
 const c = await createCharacter(species, species.skins[0]);
 c.root.rotation.y = Number(q.get('yaw') ?? 0);
 scene.add(c.root);
-c.play((q.get('clip') ?? 'idle') as ClipKind);
+if (q.get('bones')) {
+  const sk = new THREE.SkeletonHelper(c.root);
+  (sk.material as THREE.LineBasicMaterial).depthTest = false;
+  sk.renderOrder = 9;
+  scene.add(sk);
+  c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const mm = m.material as THREE.MeshStandardMaterial; mm.transparent = true; mm.opacity = 0.45; } });
+}
+const rest = q.get('rest') === '1';
+if (!rest) c.play((q.get('clip') ?? 'idle') as ClipKind);
 if (q.get('emote')) c.emote(q.get('emote')!);
 if (q.get('weapon')) {
   const { WEAPON_INFO } = await import('../game/weapons');
@@ -48,7 +61,7 @@ if (q.get('weapon')) {
 }
 const clock = new THREE.Clock();
 const t = Number(q.get('t') ?? 0);
-if (t) c.update(t);
+if (t && !rest) c.update(t);
 (window as unknown as { __c: unknown }).__c = c;
 (window as unknown as { ready: boolean }).ready = true;
 const feet = () => {
@@ -58,7 +71,7 @@ const feet = () => {
 };
 (window as unknown as { footY: () => number }).footY = feet;
 renderer.setAnimationLoop(() => {
-  if (!t) c.update(clock.getDelta());
+  if (!t && !rest) c.update(clock.getDelta());
   renderer.render(scene, camera);
 });
 // Dev probe: step the animation and report how far hands and feet travel (in metres, relative to the root).

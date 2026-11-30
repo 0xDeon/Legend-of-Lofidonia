@@ -76,8 +76,8 @@ def fit_b(rig):
         lengths[f"upperarm_{side}"] = (lm("elbow", side) - lm("shoulder", side)).length
         lengths[f"lowerarm_{side}"] = (lm("wrist", side) - lm("elbow", side)).length
         lengths[f"hand_{side}"] = (lm("hand_tip", side) - lm("wrist", side)).length * 0.45
-        lengths[f"thigh_{side}"] = (KNEE - HIP).length
-        lengths[f"calf_{side}"] = (ANKLE - KNEE).length
+        lengths[f"thigh_{side}"] = (lm("knee", side) - lm("hip", side)).length
+        lengths[f"calf_{side}"] = (lm("ankle", side) - lm("knee", side)).length
 
     def scale_for(name):
         if name.startswith(("pelvis", "spine", "neck", "Head")):
@@ -97,7 +97,8 @@ def fit_b(rig):
         if b.name == "pelvis":
             h = PELVIS.copy()
         elif b.name.startswith("thigh_"):
-            h = mirror(HIP, b.name[-1])
+            # each leg hangs from its own hip, so straightening it in the A-pose bake never shifts it sideways
+            h = lm("hip", b.name[-1])
         elif b.name.startswith("upperarm_"):
             h = lm("shoulder", b.name[-1])
         elif b.parent is None:
@@ -407,6 +408,76 @@ def fill_empty(mesh, rig):
     print("FILL_EMPTY fixed", fixed)
 
 
+def geo_limbs(mesh):
+    """Below the hips, a vertex follows an arm only if it is nearer the elbow than the knee measured along
+    the surface. Hands resting on the thighs in the source pose are close to the cloth in space but far
+    along the body, so the cloth stays on the leg when the arms swing up."""
+    if not RAW.get("geo_limbs"):
+        return
+    import heapq
+    vs = mesh.data.vertices
+    pos = [mesh.matrix_world @ v.co for v in vs]
+    adj = [[] for _ in vs]
+    for e in mesh.data.edges:
+        a_, b_ = e.vertices
+        d = (pos[a_] - pos[b_]).length
+        adj[a_].append((b_, d))
+        adj[b_].append((a_, d))
+
+    def geodesic(seed):
+        dist = [float("inf")] * len(vs)
+        start = sorted(range(len(vs)), key=lambda k: (pos[k] - seed).length)[:12]
+        heap = []
+        for k in start:
+            dist[k] = (pos[k] - seed).length
+            heap.append((dist[k], k))
+        heapq.heapify(heap)
+        while heap:
+            d, k = heapq.heappop(heap)
+            if d > dist[k]:
+                continue
+            for m_, w in adj[k]:
+                nd = d + w
+                if nd < dist[m_]:
+                    dist[m_] = nd
+                    heapq.heappush(heap, (nd, m_))
+        return dist
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    legs = ("thigh", "calf", "foot", "ball")
+    fixed = 0
+    for side in "lr":
+        d_arm = geodesic(lm("elbow", side))
+        d_leg = geodesic(lm("knee", side))
+        top = lm("hip", side).z + 0.15
+        for v in vs:
+            p = pos[v.index]
+            if p.z > top or (p.x >= 0) != (side == "l"):
+                continue
+            arm = d_arm[v.index] < d_leg[v.index]
+            bad = [g for g in v.groups if g.weight > 0 and (names[g.group].startswith(legs) if arm else names[g.group].startswith(ARM_PREFIX))]
+            for g in bad:
+                mesh.vertex_groups[names[g.group]].remove([v.index])
+            if bad and not any(g.weight > 0.001 for g in v.groups):
+                keep = f"hand_{side}" if arm else f"thigh_{side}"
+                (mesh.vertex_groups.get(keep) or mesh.vertex_groups.new(name=keep)).add([v.index], 1.0, "REPLACE")
+            fixed += bool(bad)
+    print("GEO_LIMBS fixed", fixed)
+
+
+def _leg_side(p):
+    """True when a point is nearer its leg (hip-knee-ankle) than its hanging arm: baggy trousers keep their leg weights."""
+    from mathutils.geometry import intersect_point_line as ipl
+
+    def seg(q, a_, b_):
+        _, f_ = ipl(q, a_, b_)
+        f_ = min(1.0, max(0.0, f_))
+        return (q - (a_ + (b_ - a_) * f_)).length
+    side = "l" if p.x >= 0 else "r"
+    d_leg = min(seg(p, lm("hip", side), lm("knee", side)), seg(p, lm("knee", side), lm("ankle", side)))
+    d_arm = min(seg(p, lm("elbow", side), lm("wrist", side)), seg(p, lm("wrist", side), lm("hand_tip", side)))
+    return d_leg < d_arm
+
+
 def clean_feet(mesh):
     """Feet and shins never follow arm bones (heat can leak from hanging hands into feet)."""
     limit = (KNEE.z + ANKLE.z) / 2 + 0.04
@@ -448,14 +519,14 @@ def clean_feet(mesh):
                 f_ = min(1.0, max(0.0, f_))
                 return (q - (a_ + (b_ - a_) * f_)).length
             d_arm = min(_seg(p, lm("elbow", side), lm("wrist", side)), _seg(p, lm("wrist", side), lm("hand_tip", side)))
-            d_leg = _seg(p, mirror(HIP, side), mirror(KNEE, side))
+            d_leg = min(_seg(p, lm("hip", side), lm("knee", side)), _seg(p, lm("knee", side), lm("ankle", side)))
             if d_arm < d_leg:
                 bad = [g for g in live if not names[g.group].startswith(ARM_PREFIX)]
             else:
                 bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
         elif RAW.get("skirt") and RAW["skirt"][0] < p.z < RAW["skirt"][1] and abs(p.x) < HIP.x * RAW.get("skirt_width", 2.2) * 1.1:
             bad = [g for g in live if names[g.group].startswith(ARM_PREFIX)]
-        elif p.z > KNEE.z and abs(p.x) > HIP.x * 2.0:
+        elif p.z > KNEE.z and abs(p.x) > HIP.x * 2.0 and not _leg_side(p):
             bad = [g for g in live if names[g.group].startswith(("thigh", "calf", "foot", "ball"))]
         else:
             continue
@@ -536,6 +607,7 @@ def bind(mesh, rig, prefer_heat=True):
         distance_weights(mesh, rig)
         print("DISTANCE weights on", mesh.name)
     clean_feet(mesh)
+    geo_limbs(mesh)
     fill_empty(mesh, rig)
     skirt(mesh)
     rigid_islands(mesh)
