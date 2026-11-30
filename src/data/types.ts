@@ -13,6 +13,8 @@ export type Species = {
   voice?: 'm' | 'f';
   /** Clip-name overrides for this species, e.g. creature locomotion for yetis. */
   clips?: Partial<Record<string, string>>;
+  /** Metres the model stands into the ground, for soles with spikes or cleats under them. */
+  sink?: number;
   stats: Stats;
   ability: { name: string; description: string };
   skins: Skin[];

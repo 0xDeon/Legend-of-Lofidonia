@@ -536,8 +536,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     return m;
   };
   root.updateMatrixWorld(true);
-  const restFoot = feet.length ? lowestFoot() : 0;
-  const baseY = model.position.y;
+  const restFoot = (feet.length ? lowestFoot() : 0) - (species.sink ?? 0);
+  const baseY = model.position.y - (species.sink ?? 0);
   let lift = 0;
   let grounding = true;
   let flashT = 0;
