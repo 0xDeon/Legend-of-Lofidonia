@@ -56,3 +56,33 @@ Processed by `tools/blender/env_assets.py` into `public/world/env/*.glb`.
 - "Low poly vegetation for games" by denoises — https://sketchfab.com/denoises
 - "Pine Tree [Game-ready]" by Oskar "K1TT3N" Adamczyk — https://sketchfab.com/K1TT3N
 - "Realistic Cracked Tree Game-Ready prop" by Aliosa — https://sketchfab.com/aliosa123
+
+## Regions of the big world (Sketchfab; CC Attribution unless noted)
+
+Processed by `tools/blender/env_assets.py` into `public/world/env/*.glb` (plus `*_lo` LOD twins).
+
+- "Cactus pack (18 var, game ready, LOD, realistic)" by LOLIPOP — https://sketchfab.com/3d-models/cactus-pack-18-var-game-ready-lod-realistic-297e91de8db54640aaa9489f982b088e (CC Attribution)
+- "Desert | Rocks | Stones | Pack" by YadroGames — https://sketchfab.com/3d-models/desert-rocks-stones-pack-c2208f5ccc004f1681d27de67fe75799 (CC Attribution)
+- "Desert Shrubs" by evolveduk — https://sketchfab.com/3d-models/desert-shrubs-3f116a7e0c464f2798fe25c7dae4fabb (Free Standard)
+- "Bald Cypress" by BaptisteBerard — https://sketchfab.com/3d-models/bald-cypress-feb56a05db3546d390d0957e03cf48a3 (CC Attribution)
+- "Great Bald Cypress" by BaptisteBerard — https://sketchfab.com/3d-models/great-bald-cypress-dca97787b1b24fd8a0fb6bb536e383e3 (CC Attribution)
+- "Reed Plants Pack" by Nicholas-3D — https://sketchfab.com/3d-models/reed-plants-pack-bc77ea5218e44f2dbc23b2a4aef0c898 (CC Attribution)
+- "Ice Cluster (free)" by chrismartin1337 — https://sketchfab.com/3d-models/ice-cluster-free-4d2271f8bf7f400e9a5c8f10812a32de (CC Attribution)
+- "Ice Cluster2 (free)" by chrismartin1337 — https://sketchfab.com/3d-models/ice-cluster2-free-eb83bbed188e47bf9910b08e41e2956b (CC Attribution)
+- "Various Forest Assets Pack" by Dari — https://sketchfab.com/3d-models/various-forest-assets-pack-cf138b8eb2d340cda643ed59f824989c (CC Attribution)
+- "Arabic Palmtree" by gelmi.com.br — https://sketchfab.com/3d-models/arabic-palmtree-d76f0654b92d4cf994b528555525219b (CC Attribution)
+- "Tumbleweed" by biggreenorange — https://sketchfab.com/3d-models/tumbleweed-e9fa341c64fe4626b5d5b0052b0c0b64 (CC Attribution)
+- "4 Dead Firs Trees pack (high-Poly)" by Sereib — https://sketchfab.com/3d-models/4-dead-firs-trees-pack-high-poly-e844586b21d04da9a7bfded2e1b55a10 (CC Attribution)
+
+## Ground textures (CC0)
+
+Packed by `tools/fetch_terrain_tex.py` into `public/world/tex/terrain_*.jpg`: Poly Haven (polyhaven.com) grass_ground, forest_ground_04, aerial_rocks_02, snow_02, coast_sand_01, aerial_beach_01, rock_boulder_cracked, dry_ground_01, brown_mud_leaves_01, forest_leaves_02, rocks_ground_02; ambientCG (ambientcg.com) Ice002.
+
+## Animals (Sketchfab, CC Attribution; `public/models/animals/`, textures resized)
+
+- rabbits: "Hare (animated)" by bluekiwi.dog — https://sketchfab.com/3d-models/hare-animated-948938cd237d49a9868662213fa05543 (CC Attribution)
+- rats: "Black Rat ( Free download )" by Nestaeric — https://sketchfab.com/3d-models/black-rat-free-download-3db3acb4140d4de8bd62a171212bad9c (CC Attribution)
+- squirrels: "Animated Chipmunk" by igor-lir — https://sketchfab.com/3d-models/animated-chipmunk-209cfae5e4c647df8fca2691647229ff (CC Attribution)
+- deer: "Realistic Animated Elk 3D Model" by WildMesh 3D — https://sketchfab.com/3d-models/realistic-animated-elk-3d-model-787834f9caa2474d9f1814b807c072d7 (CC Attribution)
+- ground birds: "Pigeon" by kenchoo — https://sketchfab.com/3d-models/pigeon-ddd5ef4a94eb4159937a9de25c45697c (CC Attribution)
+- flying birds: "Dove Bird Rigged" by FourthGreen — https://sketchfab.com/3d-models/dove-bird-rigged-6b91be2a28fb4404a2d57d5ca98bd4dc (CC Attribution)

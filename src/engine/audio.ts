@@ -189,6 +189,57 @@ function createAudio() {
         src.start();
       });
     },
+    /**
+     * Synthesized thunder. near 0..1: 1 is a strike overhead (a sharp tearing crack, then a heavy
+     * boom), 0 a distant storm (a soft low rumble rolling on for seconds). pan -1..1.
+     */
+    thunder(near: number, pan = 0, delay = 0) {
+      const c = ctx;
+      if (!c || c.state !== 'running') return;
+      const len = 4 + (1 - near) * 4;
+      const rate = c.sampleRate;
+      const buf = c.createBuffer(2, Math.floor(len * rate), rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        // brown noise (deep, rumbly) with a slowly wandering loudness: the roll of thunder
+        let b = 0;
+        let roll = 0.6;
+        let rollTarget = 0.6;
+        for (let i = 0; i < d.length; i++) {
+          if (i % 2400 === 0) rollTarget = 0.25 + Math.random() * 0.9;
+          roll += (rollTarget - roll) * 0.0006;
+          b = (b + (Math.random() * 2 - 1) * 0.02) / 1.02;
+          const t = i / rate;
+          const env = Math.min(1, t / (0.05 + (1 - near) * 0.6)) * Math.exp(-t * (0.45 + near * 0.35));
+          d[i] = b * 3.5 * env * roll;
+        }
+        if (near > 0.35) {
+          // the crack: a burst of bright noise and a few sub-booms in the first half second
+          const crack = Math.floor(rate * 0.45);
+          for (let i = 0; i < crack; i++) {
+            const t = i / rate;
+            const e = Math.exp(-t * 9) * (0.6 + 0.4 * Math.sin(t * 90 + ch));
+            d[i] += (Math.random() * 2 - 1) * e * near * 0.9;
+          }
+        }
+      }
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const low = c.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 180 + near * 2600;
+      low.Q.value = 0.4;
+      const boom = c.createBiquadFilter();
+      boom.type = 'lowshelf';
+      boom.frequency.value = 120;
+      boom.gain.value = 9;
+      const g = c.createGain();
+      g.gain.value = 0.45 + near * 0.75;
+      const p = c.createStereoPanner();
+      p.pan.value = clamp(pan, -0.8, 0.8);
+      src.connect(low).connect(boom).connect(g).connect(p).connect(buses.get('ambient')!);
+      src.start(c.currentTime + delay);
+    },
     /** A looping emitter (ambience, campfire, swimming). Starts silent; drive it with setVolume. */
     loop(name: string, at: THREE.Vector3 | null = null): LoopHandle {
       const def = defs.get(name) ?? {};

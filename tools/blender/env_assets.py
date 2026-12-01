@@ -1,6 +1,6 @@
 """Split a Sketchfab environment pack into one GLB per object (tree, rock, house...).
 
-blender -b --factory-startup -P tools/blender/env_assets.py -- PACK_DIR OUT_DIR PREFIX [single] [maxtris=N]
+blender -b --factory-startup -P tools/blender/env_assets.py -- PACK_DIR OUT_DIR PREFIX [single] [maxtris=N] [lod]
 Meshes whose footprints overlap are grouped (trunk + canopy). Each group is joined, sat on the
 origin, decimated if heavy (opaque parts only), textures capped at 1024 px, saved as Draco + WebP.
 """
@@ -15,6 +15,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 pack, out_dir, prefix = Path(argv[0]), Path(argv[1]), argv[2]
 single = "single" in argv
 max_tris = next((int(a.split("=")[1]) for a in argv if a.startswith("maxtris=")), 2500)
+lod = "lod" in argv
 # tag=NAME: mark vertices of meshes named NAME* with a custom _TAG attribute (e.g. windmill sails)
 tag = next((a.split("=", 1)[1] for a in argv if a.startswith("tag=")), None)
 out_dir.mkdir(parents=True, exist_ok=True)
@@ -154,9 +155,10 @@ manifest = []
 for gi, objs in enumerate(groups):
     for o in objs:
         t = tris(o)
-        if t > max_tris and not blended(o):
+        # lod: a far-distance twin, so decimate everything (leaf cards too) as far as it takes
+        if t > max_tris and (lod or not blended(o)):
             mod = o.modifiers.new("dec", "DECIMATE")
-            mod.ratio = max(0.25, max_tris / t)
+            mod.ratio = max(0.02 if lod else 0.25, max_tris / t)
             bpy.context.view_layer.objects.active = o
             bpy.ops.object.modifier_apply(modifier="dec")
     bpy.ops.object.select_all(action="DESELECT")
@@ -184,6 +186,8 @@ bpy.ops.export_scene.gltf(
     export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=6,
     export_draco_position_quantization=14, export_draco_normal_quantization=10, export_draco_texcoord_quantization=12,
     export_attributes=bool(tag),
+    # LOD twins carry geometry only; the game reuses the full model's materials
+    export_materials="PLACEHOLDER" if lod else "EXPORT",
 )
 for m in manifest:
     print("ENV", json.dumps(m))

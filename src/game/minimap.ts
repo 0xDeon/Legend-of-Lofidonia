@@ -1,6 +1,12 @@
-import { HUB_RADIUS, WATER_LEVEL, WORLD_HALF, heightAt } from '../world/terrain';
+import { HUB_RADIUS, WATER_LEVEL, WORLD_HALF, heightAt, layersAt } from '../world/terrain';
 
-const RES = 256;
+/** Map colour per ground layer (worldgen LAYERS order). */
+const LAYER_RGB: [number, number, number][] = [
+  [86, 120, 56], [124, 104, 78], [128, 124, 116], [232, 238, 244], [196, 182, 140], [222, 190, 128],
+  [190, 116, 70], [182, 166, 136], [72, 66, 44], [92, 112, 50], [168, 210, 222], [140, 132, 122],
+];
+
+const RES = 512;
 const SIZE = 196;
 const VIEW = 90;
 
@@ -16,13 +22,10 @@ function bakeTerrain(): HTMLCanvasElement {
       const z = -WORLD_HALF + (j + 0.5) * step;
       const h = heightAt(x, z);
       const shade = Math.max(-1, Math.min(1, (heightAt(x - step, z - step) - h) * 0.25));
-      let rgb: [number, number, number];
+      const w = layersAt(x, z);
+      let rgb: [number, number, number] = [0, 0, 0];
+      w.forEach((v, l) => (rgb = [rgb[0] + LAYER_RGB[l][0] * v, rgb[1] + LAYER_RGB[l][1] * v, rgb[2] + LAYER_RGB[l][2] * v]));
       if (h < WATER_LEVEL) rgb = [46, 98, 132];
-      else if (h < WATER_LEVEL + 1.2) rgb = [168, 160, 120];
-      else if (h > 34) rgb = [228, 234, 240];
-      else if (h > 22) rgb = [128, 124, 116];
-      else rgb = [70 + h * 1.5, 112 + h * 0.8, 58];
-      if (Math.hypot(x, z) < HUB_RADIUS) rgb = [150, 132, 104];
       const k = (j * RES + i) * 4;
       const f = 1 + shade * 0.35;
       img.data[k] = rgb[0] * f;
