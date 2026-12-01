@@ -53,6 +53,14 @@ export const MOVESETS: Record<Weapon, Moveset> = {
     heavy: m('Axe_Spin', 1.4, 2.3, 0.5, 360, 0.5),
     block: { idle: 'Axe_BlockIdle', hit: 'Axe_BlockHit' },
   },
+  bow: {
+    combo: [m('Fight_Jab', 1.3, 0.8, 0.35), m('Fight_Hook', 1.25, 1, 0.4), m('Punch_Cross', 1.2, 1.1, 0.4), m('Fight_Kick', 1.15, 1.4, 0.45, 140, 0.4)],
+    run: m('Sword_Kick', 1.2, 1.4, 0.4, 140, 0.6),
+    air: m('Fight_Kick', 1.3, 1.5, 0.4, 160, 0.4),
+    slide: m('Axe_Kick', 1.3, 1.3, 0.35, 160, 0.4),
+    heavy: m('Great_Kick', 1.1, 2, 0.45, 160, 0.5),
+    block: { idle: 'Sword_Block', hit: 'Fight_Hit' },
+  },
 };
 
 /** Combo chaining measured from the end of the previous swing, so every hit in the chain is reachable. */

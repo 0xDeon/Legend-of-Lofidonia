@@ -28,6 +28,8 @@ export function weaponHit(w: Weapon) {
     sword: { damage: 16, range: 2.9, arc: 130, delay: 0.38, knock: 2.5 },
     axe: { damage: 20, range: 2.8, arc: 140, delay: 0.42, knock: 3 },
     great: { damage: 28, range: 3.4, arc: 160, delay: 0.55, knock: 4.5 },
+    // up close the bow is used bare-handed
+    bow: { damage: 9, range: 2.2, arc: 110, delay: 0.28, knock: 1.5 },
   }[w];
 }
 

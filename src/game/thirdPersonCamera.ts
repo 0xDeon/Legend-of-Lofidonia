@@ -76,19 +76,27 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
     if (q.get('dist')) dist = targetDist = Number(q.get('dist'));
   }
   let shakeAmt = 0;
+  let aiming = false;
+  let aimK = 0;
   return {
     get yaw() {
       return yaw;
+    },
+    /** Aiming a bow: close in over the right shoulder. */
+    setAim(on: boolean) {
+      aiming = on;
     },
     shake(amount: number) {
       shakeAmt = Math.max(shakeAmt, amount);
     },
     update(target: THREE.Vector3, dt: number, sprint01 = 0) {
-      look.set(target.x, target.y + 1.55, target.z);
+      aimK += ((aiming ? 1 : 0) - aimK) * Math.min(1, dt * 9);
+      // over the right shoulder: shift the look point right and a little up, and close in
+      look.set(target.x + Math.cos(yaw) * 0.6 * aimK, target.y + 1.55 + 0.1 * aimK, target.z - Math.sin(yaw) * 0.6 * aimK);
       if (first) smoothLook.copy(look);
       smoothLook.lerp(look, Math.min(1, dt * 14));
 
-      dist += (targetDist - dist) * Math.min(1, dt * 8);
+      dist += (targetDist + (2.3 - targetDist) * aimK - dist) * Math.min(1, dt * 8);
       const dx = Math.sin(yaw) * Math.cos(pitch);
       const dy = Math.sin(pitch);
       const dz = Math.cos(yaw) * Math.cos(pitch);

@@ -376,7 +376,7 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
       // dry country is open savanna: big trees thin out, leaving golden fields with lone trees
       const thin = spec.height[1] > 5 && spec.pack !== 'palm' ? 0.9 : spec.height[1] > 1.5 ? 0.5 : 0;
       // keep trails walkable: trees well back, bushes and rocks off the edge, ground cover off the bed
-      const clear = spec.height[1] > 5 ? 4.5 : spec.cast === false ? 1.8 : 2.8;
+      const clear = spec.height[1] > 5 ? 3 : spec.cast === false ? 1.3 : 1.9;
       const ok = (x: number, z: number, h: number, s: number) => {
         if (trailDistanceAt(x, z) < clear) return false;
         const c = climateAt(x, z);

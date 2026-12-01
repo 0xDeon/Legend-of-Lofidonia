@@ -20,6 +20,8 @@ import { DAY_SECONDS } from '../world/biome';
 import { audio } from '../engine/audio';
 import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
+import { ARROW_DAMAGE, ARROW_SPEED, createBow, segmentNear } from './bow';
+import { ANIMAL_SIZE } from '../world/wildlife/critters';
 
 const BOUND = WORLD_HALF - 6;
 const PLAYER_RADIUS = 0.5;
@@ -123,6 +125,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
 
   /** Attack for the situation: combo on the ground, running attack when sprinting, air and slide attacks, heavy on E. */
   function attack(heavy = false) {
+    if (weapon === 'bow' && !heavy) return shoot();
     if (!hero || deadUntil || player.mode === 'swim' || player.mode === 'roll' || player.mode === 'climb') return;
     if (now < busyUntil) {
       queued = { heavy, at: now }; // buffer the press; it fires when the swing allows a follow-up
@@ -153,6 +156,46 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     player = { ...player, yaw, vx: player.vx * keep, vz: player.vz * keep, mode: slide ? 'ground' : player.mode };
   }
 
+  /** Loose an arrow if drawn far enough; otherwise snap into a quick draw that looses by itself. */
+  function shoot() {
+    if (!hero || deadUntil || !canAim()) return;
+    if (now - lastShot < 0.35) return;
+    if (draw >= 0.35) loose();
+    else if (!quickShotAt) quickShotAt = now + 0.45;
+  }
+
+  function canAim() {
+    return player.grounded && (player.mode === 'ground' || player.mode === 'crouch');
+  }
+
+  /** Where the crosshair points: march along the camera ray to the ground, up to 200 m. */
+  function aimTarget(out: THREE.Vector3) {
+    camera.getWorldDirection(aimDir);
+    out.copy(camera.position);
+    for (let d = 0; d < 200; d += 1.5) {
+      out.addScaledVector(aimDir, 1.5);
+      if (out.y < heightAt(out.x, out.z)) break;
+    }
+    return out;
+  }
+
+  function loose() {
+    if (!hero) return;
+    const nock = hero.root.getObjectByName('hand_r')!.getWorldPosition(new THREE.Vector3());
+    const target = aimTarget(new THREE.Vector3());
+    const power = Math.max(0.35, draw);
+    const speed = ARROW_SPEED[0] + (ARROW_SPEED[1] - ARROW_SPEED[0]) * power;
+    // aim a little high to make up for the drop over the distance
+    const dist = nock.distanceTo(target);
+    const fall = 0.5 * 9.8 * (dist / speed) ** 2;
+    const dir = target.clone().setY(target.y + fall).sub(nock).normalize();
+    bow.fire(nock.addScaledVector(dir, 0.35), dir, speed, ARROW_DAMAGE * (0.4 + 0.6 * power));
+    audio.play('swing', { rate: 1.7, volume: 0.7 });
+    draw = 0;
+    lastShot = now;
+    quickShotAt = 0;
+  }
+
   function roll() {
     if (!hero || deadUntil) return;
     const r = startRoll(player);
@@ -169,7 +212,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
 
   const onAction = (e: KeyboardEvent) => {
     if (!wheel.hidden) return;
-    const slot = /^Digit([1-4])$/.exec(e.code);
+    const slot = /^Digit([1-5])$/.exec(e.code);
     if (e.code === 'KeyF') attack();
     else if (e.code === 'KeyE') attack(true);
     else if (e.code === 'KeyV') blockHeld.key = true;
@@ -193,6 +236,14 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   canvas.addEventListener('mousedown', onMouse);
   window.addEventListener('mouseup', onMouseUp);
   let hero: Character | null = null;
+  const bow = createBow(scene);
+  const aimDir = new THREE.Vector3();
+  const aimPoint = new THREE.Vector3();
+  const bowFacing = new THREE.Vector3();
+  let draw = 0;
+  let aiming = false;
+  let quickShotAt = 0;
+  let lastShot = -10;
   const climbUp = new THREE.Vector3();
   const climbNormal = new THREE.Vector3();
   let climbPhase = 0;
@@ -245,7 +296,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     <div class="hud-game" hidden><span class="hud-game-label">Game</span><strong class="hud-game-count">0</strong></div>
     <div class="hud-toast" aria-live="polite"></div>
     <div class="hud-dead" hidden><strong>Defeated</strong><span>Returning to Frostfall Village</span></div>
-    <p class="hud-hint">Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-4 or Q weapon, B emotes. Esc frees the mouse.</p>
+    <p class="hud-hint">Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), B emotes. Esc frees the mouse.</p>
     <div class="hud-cursor" aria-hidden="true"></div>
   `;
   document.getElementById('ui')!.appendChild(hud);
@@ -294,8 +345,22 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       now = t;
       const busy = t < busyUntil || deadUntil > 0;
       const move = busy ? { ...input.state, forward: false, back: false, left: false, right: false, jump: false } : input.state;
-      blocking = !!hero && (blockHeld.mouse || blockHeld.key) && !deadUntil && player.grounded && (player.mode === 'ground' || player.mode === 'crouch') && t >= busyUntil;
-      player = stepActor(player, blocking ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL);
+      aiming = weapon === 'bow' && !!hero && !deadUntil && canAim() && (blockHeld.mouse || blockHeld.key || quickShotAt > 0);
+      blocking = weapon !== 'bow' && !!hero && (blockHeld.mouse || blockHeld.key) && !deadUntil && player.grounded && (player.mode === 'ground' || player.mode === 'crouch') && t >= busyUntil;
+      player = stepActor(player, blocking || aiming ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL);
+      cam.setAim(aiming);
+      document.body.classList.toggle('is-aiming', aiming);
+      if (aiming) {
+        // bow drawn: walk slowly, always facing where the crosshair points
+        aimTarget(aimPoint);
+        const k = Math.min(1, 2 / Math.max(0.001, player.speed));
+        player = { ...player, vx: player.vx * k, vz: player.vz * k, speed: Math.min(player.speed, 2), yaw: Math.atan2(aimPoint.x - player.x, aimPoint.z - player.z) };
+        draw = Math.min(1, draw + dt / 0.7);
+        if (quickShotAt && t >= quickShotAt) loose();
+      } else {
+        draw = 0;
+        quickShotAt = 0;
+      }
       if (blocking) {
         // guard up: slow strafe, always facing where the camera looks
         const k = Math.min(1, 1.6 / Math.max(0.001, player.speed));
@@ -394,7 +459,23 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         });
         prevYaw = player.yaw;
         prevSpeed = player.speed;
+        if (aiming) {
+          camera.getWorldDirection(aimDir);
+          hero.setAim({ dir: aimDir, draw });
+        } else hero.setAim(null);
         hero.update(dt);
+        if (weapon === 'bow' && player.mode !== 'swim') {
+          hero.root.updateMatrixWorld(true);
+          if (aiming) {
+            const hand = hero.root.getObjectByName('hand_l')!.getWorldPosition(new THREE.Vector3());
+            const nock = hero.root.getObjectByName('hand_r')!.getWorldPosition(new THREE.Vector3());
+            bow.hold(hand, aimDir, nock, t - lastShot > 0.25);
+          } else {
+            bowFacing.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+            const back = hero.root.getObjectByName('spine_03')!.getWorldPosition(new THREE.Vector3()).addScaledVector(bowFacing, -0.24);
+            bow.sling(back, bowFacing);
+          }
+        } else bow.hide();
       }
 
       for (const h of pending.filter((p) => t >= p.at)) {
@@ -404,7 +485,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         if (enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera))
           cam.shake(0.5 + dmg / 40);
         // hunting: the same blow lands on any animal in the arc
-        if (world.hunt.hit((a) => inArc(from, a, w.range + h.move.reach + 0.4, h.move.arc), dmg, t, from).length) {
+        if (world.hunt.hit((a) => inArc(from, a, w.range + h.move.reach + 0.4, h.move.arc), dmg, t, from).struck) {
           audio.play('punch', { volume: 0.6 });
           cam.shake(0.3);
         }
@@ -418,6 +499,23 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         deadEl.hidden = true;
         hero?.setStance(null);
       }
+      bow.update(t, dt, heightAt, (a, b, dmg) => {
+        const struck = world.hunt.hit((an) => {
+          const s = segmentNear(a, b, an);
+          const g = heightAt(an.x, an.z);
+          const size = ANIMAL_SIZE[an.kind];
+          return s.dist < size.r && s.y > g - 0.1 && s.y < g + size.h;
+        }, dmg, t, a).struck;
+        if (struck) {
+          audio.play('punch', { volume: 0.5 });
+          return true;
+        }
+        return !!enemies.hit((e) => {
+          const s = segmentNear(a, b, e);
+          const g = heightAt(e.x, e.z);
+          return s.dist < 0.6 && s.y > g - 0.1 && s.y < g + 2.3;
+        }, dmg, 2, { x: a.x, z: a.z }, camera);
+      });
       enemies.update(dt, t, focus, camera, (dmg, from) => {
         if (deadUntil || player.mode === 'roll') return;
         if (blocking && blocks(player, from)) {

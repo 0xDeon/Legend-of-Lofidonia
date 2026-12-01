@@ -1,4 +1,4 @@
-export const WEAPONS = ['fists', 'sword', 'great', 'axe'] as const;
+export const WEAPONS = ['fists', 'sword', 'great', 'axe', 'bow'] as const;
 export type Weapon = (typeof WEAPONS)[number];
 
 export type WeaponPart = { model: string; hand: 'l' | 'r'; length: number; headUp?: boolean };
@@ -24,6 +24,8 @@ export const WEAPON_INFO: Record<Weapon, { label: string; stance: string; attack
     attacks: ['Axe_Attack1', 'Axe_Attack2', 'Axe_Attack3'],
     parts: [{ model: 'axe', hand: 'r', length: 0.95, headUp: true }],
   },
+  // the bow is drawn and posed by game/bow.ts; up close it falls back to fists
+  bow: { label: 'Bow', stance: 'Fight', attacks: ['Fight_Jab', 'Fight_Hook', 'Fight_Kick'], parts: [] },
 };
 
 export function nextWeapon(w: Weapon): Weapon {

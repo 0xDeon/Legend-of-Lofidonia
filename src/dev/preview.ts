@@ -70,8 +70,21 @@ const feet = () => {
   return Math.min(...ys);
 };
 (window as unknown as { footY: () => number }).footY = feet;
+// ?aim=0..1: draw a bow along +z at that draw, with an arrow in flight in front
+const aimDraw = q.get('aim');
+const bowRig = aimDraw !== null ? (await import('../game/bow')).createBow(scene) : null;
+const aimYaw = Number(q.get('yaw') ?? 0);
+const aimDir = new THREE.Vector3(Math.sin(aimYaw), 0.05, Math.cos(aimYaw)).normalize();
 renderer.setAnimationLoop(() => {
+  if (bowRig) c.setAim({ dir: aimDir, draw: Number(aimDraw) });
   if (!t && !rest) c.update(clock.getDelta());
+  if (bowRig) {
+    c.root.updateMatrixWorld(true);
+    const hand = c.root.getObjectByName('hand_l')!.getWorldPosition(new THREE.Vector3());
+    const nock = c.root.getObjectByName('hand_r')!.getWorldPosition(new THREE.Vector3());
+    bowRig.hold(hand, aimDir, nock, true);
+    bowRig.update(0, 0.0001, () => -10, () => false);
+  }
   renderer.render(scene, camera);
 });
 // Dev probe: step the animation and report how far hands and feet travel (in metres, relative to the root).

@@ -34,7 +34,7 @@ function aim(bone: THREE.Object3D, child: THREE.Object3D, want: THREE.Vector3) {
  * knee) pushed toward `pole`. Works in world space, so it doesn't care how each skeleton's bones are
  * oriented.
  */
-function reach(upper: THREE.Object3D, lower: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3) {
+export function reach(upper: THREE.Object3D, lower: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3) {
   const a = upper.getWorldPosition(new THREE.Vector3());
   const b = lower.getWorldPosition(new THREE.Vector3());
   const c = end.getWorldPosition(new THREE.Vector3());
