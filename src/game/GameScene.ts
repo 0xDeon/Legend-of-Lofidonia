@@ -8,7 +8,7 @@ import { buildWorld, regionName } from '../world/buildWorld';
 import { HUB_HEIGHT, WATER_LEVEL, WORLD_HALF, heightAt } from '../world/terrain';
 import { followTargets, stepFollower, type Follower } from './follow';
 import { createInput } from './input';
-import { CROUCH_SPEED, SWIM_SPEED, initActor, startRoll, stepActor, type ActorState } from './actor';
+import { CLIMB_SPEED, CROUCH_SPEED, SWIM_SPEED, initActor, slopeHere, startRoll, stepActor, type ActorState } from './actor';
 import { RUN_SPEED, WALK_SPEED } from './movement';
 import { WEAPONS, WEAPON_INFO, nextWeapon, type Weapon } from './weapons';
 import { ATTACK_SPEED, MOVESETS, blocks, chooseAttack, comboStep, type Move } from './moveset';
@@ -123,7 +123,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
 
   /** Attack for the situation: combo on the ground, running attack when sprinting, air and slide attacks, heavy on E. */
   function attack(heavy = false) {
-    if (!hero || deadUntil || player.mode === 'swim' || player.mode === 'roll') return;
+    if (!hero || deadUntil || player.mode === 'swim' || player.mode === 'roll' || player.mode === 'climb') return;
     if (now < busyUntil) {
       queued = { heavy, at: now }; // buffer the press; it fires when the swing allows a follow-up
       return;
@@ -145,7 +145,8 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     pending.push({ at: now + d * move.hitAt, w: weapon, move });
     sounds.swing(heavy || weapon === 'great' || weapon === 'axe');
     lastFight = now;
-    const target = enemies.nearest(player.x, player.z, weaponHit(weapon).range + move.reach + 2.5);
+    const reach = weaponHit(weapon).range + move.reach + 2.5;
+    const target = enemies.nearest(player.x, player.z, reach) ?? world.hunt.nearest(player.x, player.z, reach);
     const yaw = target ? Math.atan2(target.x - player.x, target.z - player.z) : Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw));
     // running and slide attacks keep some momentum; air attacks keep falling
     const keep = sprint || slide ? 0.55 : air ? 1 : 0;
@@ -192,6 +193,9 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   canvas.addEventListener('mousedown', onMouse);
   window.addEventListener('mouseup', onMouseUp);
   let hero: Character | null = null;
+  const climbUp = new THREE.Vector3();
+  const climbNormal = new THREE.Vector3();
+  let climbPhase = 0;
   let alive = true;
 
   const party = sel.companions
@@ -238,8 +242,10 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       ).join('')}<div class="hud-slot hud-slot-key"><kbd>Q</kbd><span>Swap</span></div></div>
     </div>
     <div class="hud-vignette"></div>
+    <div class="hud-game" hidden><span class="hud-game-label">Game</span><strong class="hud-game-count">0</strong></div>
+    <div class="hud-toast" aria-live="polite"></div>
     <div class="hud-dead" hidden><strong>Defeated</strong><span>Returning to Frostfall Village</span></div>
-    <p class="hud-hint">Click to steer the camera. WASD move, Shift sprint, Space jump, C crouch / slide / dive, R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-4 or Q weapon, B emotes. Esc frees the mouse.</p>
+    <p class="hud-hint">Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-4 or Q weapon, B emotes. Esc frees the mouse.</p>
     <div class="hud-cursor" aria-hidden="true"></div>
   `;
   document.getElementById('ui')!.appendChild(hud);
@@ -252,6 +258,19 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   const hpNum = hud.querySelector('.hud-hp-num') as HTMLElement;
   const vignette = hud.querySelector('.hud-vignette') as HTMLElement;
   const deadEl = hud.querySelector('.hud-dead') as HTMLElement;
+  const gameEl = hud.querySelector('.hud-game') as HTMLElement;
+  const gameCount = hud.querySelector('.hud-game-count') as HTMLElement;
+  const toastEl = hud.querySelector('.hud-toast') as HTMLElement;
+  const bag = new Map<string, number>();
+  let toastTimer = 0;
+  const toast = (text: string) => {
+    toastEl.textContent = text;
+    toastEl.classList.remove('is-on');
+    void toastEl.offsetWidth;
+    toastEl.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove('is-on'), 2200);
+  };
   const sounds = createGameAudio(species.voice ?? 'm');
   const enemies = createEnemies(scene, hud, { hit: sounds.hit, windup: sounds.enemyWindup });
   const map = createMinimap(hud);
@@ -312,7 +331,23 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
 
       if (hero) {
         hero.root.position.copy(focus);
+        hero.root.rotation.order = 'YXZ';
         hero.root.rotation.y = player.yaw;
+        if (player.mode === 'climb') {
+          // lie along the rock face, body held a hand's width off it, hands and feet gripping it
+          const g = slopeHere(heightAt, player.x, player.z);
+          const angle = Math.atan(g.s);
+          const lean = (Math.PI / 2 - angle) * 0.85;
+          climbUp.set(g.ux * Math.cos(angle), Math.sin(angle), g.uz * Math.cos(angle));
+          climbNormal.set(-g.ux * Math.sin(angle), Math.cos(angle), -g.uz * Math.sin(angle));
+          hero.root.rotation.x += (lean - hero.root.rotation.x) * Math.min(1, dt * 10);
+          hero.root.position.addScaledVector(climbNormal, 0.32).addScaledVector(climbUp, -0.15);
+          climbPhase = (climbPhase + (player.speed / CLIMB_SPEED) * dt * 0.85) % 1;
+          hero.setClimb({ up: climbUp, normal: climbNormal, phase: climbPhase, effort: 0.35 + 0.65 * Math.min(1, player.speed / CLIMB_SPEED) });
+        } else {
+          hero.root.rotation.x *= Math.max(0, 1 - dt * 10);
+          hero.setClimb(null);
+        }
         const fighting = weapon !== 'fists' || t - lastFight < 5;
         hero.setStance(fighting && player.mode !== 'swim' ? WEAPON_INFO[weapon].stance : null);
         hero.setOverride(blocking ? MOVESETS[weapon].block.idle : null);
@@ -321,8 +356,9 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         for (const side of ['l', 'r'] as const)
           hero.setGrip(side, drawn && player.mode !== 'swim' && WEAPON_INFO[weapon].parts.some((p) => p.hand === side));
         backed.forEach((o) => (o.visible = !drawn || player.mode === 'swim'));
-        hero.setGrounding(player.mode !== 'swim' && (player.grounded || player.airTime < 0.15));
-        if (player.mode === 'swim') hero.play(player.speed > 0.5 ? 'swim' : 'swimIdle', clamp(player.speed / SWIM_SPEED, 0.7, 1.4));
+        hero.setGrounding(player.mode !== 'swim' && player.mode !== 'climb' && (player.grounded || player.airTime < 0.15));
+        if (player.mode === 'climb') hero.play('idle', 1);
+        else if (player.mode === 'swim') hero.play(player.speed > 0.5 ? 'swim' : 'swimIdle', clamp(player.speed / SWIM_SPEED, 0.7, 1.4));
         else if (player.mode === 'crouch' || player.mode === 'slide')
           hero.play(player.speed > 0.3 && player.mode === 'crouch' ? 'crawl' : 'crouch', clamp(player.speed / CROUCH_SPEED, 0.6, 1.3));
         else if (player.mode === 'roll') void 0;
@@ -367,6 +403,11 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         const dmg = w.damage * h.move.dmg;
         if (enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera))
           cam.shake(0.5 + dmg / 40);
+        // hunting: the same blow lands on any animal in the arc
+        if (world.hunt.hit((a) => inArc(from, a, w.range + h.move.reach + 0.4, h.move.arc), dmg, t, from).length) {
+          audio.play('punch', { volume: 0.6 });
+          cam.shake(0.3);
+        }
       }
       pending = pending.filter((p) => t < p.at);
 
@@ -430,7 +471,18 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       cam.update(focus, dt, player.speed / RUN_SPEED);
       audio.listen(camera, focus);
       sounds.update(player, world.env, dt, t);
+      // sneaking (crouched, slow) lets you get close to game
+      world.setSneaking(player.mode === 'crouch' && player.speed < 2.6);
       world.update(t + timeShift, focus, dt, camera);
+      for (const name of world.hunt.gather(player.x, player.z, t)) {
+        bag.set(name, (bag.get(name) ?? 0) + 1);
+        const total = [...bag.values()].reduce((a, b) => a + b, 0);
+        gameEl.hidden = false;
+        gameCount.textContent = `${total}`;
+        gameEl.title = [...bag].map(([n, c]) => `${n} ${c}`).join(', ');
+        toast(`Gathered: ${name}`);
+        audio.play('cloth', { volume: 0.8 });
+      }
 
       const name = regionName(player.x, player.z);
       if (frame++ % 3 === 0)

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CLIMATE, LAYERS } from './worldgen';
 import { WORLD_HALF, bakedGrids } from './terrain';
 
-type WorldTex = { ground: THREE.DataTexture[]; climate: THREE.DataTexture[] };
+type WorldTex = { ground: THREE.DataTexture[]; climate: THREE.DataTexture[]; trail: THREE.DataTexture };
 let cached: WorldTex | null = null;
 
 /** Split an interleaved byte grid into RGBA textures, four channels each. */
@@ -32,7 +32,10 @@ export function worldTextures(): WorldTex {
   if (cached) return cached;
   const g = bakedGrids();
   if (!g) throw new Error('worldTextures() before loadWorld()');
-  cached = { ground: pack(g.ground, g.M, LAYERS.length), climate: pack(g.climate, g.M, CLIMATE.length) };
+  const trail = new THREE.DataTexture(g.trail, g.M, g.M, THREE.RedFormat);
+  trail.magFilter = trail.minFilter = THREE.LinearFilter;
+  trail.needsUpdate = true;
+  cached = { ground: pack(g.ground, g.M, LAYERS.length), climate: pack(g.climate, g.M, CLIMATE.length), trail };
   return cached;
 }
 
@@ -45,6 +48,7 @@ export function worldUniforms() {
     uGround2: { value: t.ground[2] },
     uClimate0: { value: t.climate[0] },
     uClimate1: { value: t.climate[1] },
+    uTrail: { value: t.trail },
   };
 }
 
@@ -55,4 +59,7 @@ vec2 worldUv(vec2 xz) { return (xz + ${WORLD_HALF.toFixed(1)}) / ${(WORLD_HALF *
 /** snow, rain, sun, desert */
 vec4 climateA(vec2 xz) { return texture2D(uClimate0, worldUv(xz)); }
 /** marsh, forest, dry, grass */
-vec4 climateB(vec2 xz) { return texture2D(uClimate1, worldUv(xz)); }`;
+vec4 climateB(vec2 xz) { return texture2D(uClimate1, worldUv(xz)); }
+uniform sampler2D uTrail;
+/** metres to the nearest trail centreline (up to 25.5) */
+float trailDist(vec2 xz) { return texture2D(uTrail, worldUv(xz)).r * 25.5; }`;

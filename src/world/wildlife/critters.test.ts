@@ -1,0 +1,67 @@
+import * as THREE from 'three';
+import { SpotIndex, type WildFrame, type WildWorld } from './common';
+import { createCritters } from './critters';
+
+// the animated models stream from the web server; the behaviour runs on the stand-ins
+vi.mock('./models', () => ({ makeAnimal: () => new Promise(() => {}) }));
+
+const world: WildWorld = { heightAt: () => 1, meadow: () => 1, snow: () => 0, waterLevel: -1 };
+
+function setup() {
+  const bushes = new SpotIndex();
+  const trees = new SpotIndex();
+  for (let a = 0; a < 40; a++) {
+    const r = 15 + (a % 8) * 6;
+    bushes.add({ x: Math.cos(a) * r, z: Math.sin(a) * r, r: 0.6 });
+    trees.add({ x: Math.cos(a + 0.5) * r, z: Math.sin(a + 0.5) * r, r: 0.3 });
+  }
+  const critters = createCritters(world, bushes, trees, [], () => {});
+  const frame: WildFrame = { t: 0, dt: 0.1, focus: new THREE.Vector3(), threat: 0, day: 1, rain: 0, wind: new THREE.Vector2(), sneaking: false, view: new THREE.Vector2(0, -1) };
+  const run = (seconds: number) => {
+    for (let i = 0; i < seconds * 10; i++) {
+      frame.t += 0.1;
+      critters.update(frame);
+    }
+  };
+  return { critters, frame, run };
+}
+
+test('animals appear away from the player, never right beside them', () => {
+  const { critters, run } = setup();
+  run(40);
+  const near = critters.nearest(0, 0, 12);
+  expect(near).toBeNull();
+  expect(critters.nearest(0, 0, 100)).not.toBeNull();
+});
+
+test('a killed animal can be gathered once, and does not come straight back', () => {
+  const { critters, frame, run } = setup();
+  run(60);
+  const prey = critters.nearest(0, 0, 100)!;
+  expect(prey).not.toBeNull();
+  // walk up to it while sneaking, and strike
+  frame.focus.set(prey.x + 1, 0, prey.z);
+  frame.sneaking = true;
+  const killed = critters.hit((a) => Math.hypot(a.x - prey.x, a.z - prey.z) < 0.01, 999, frame.t, { x: prey.x + 1, z: prey.z });
+  expect(killed).toHaveLength(1);
+  frame.t += 1;
+  const got = critters.gather(prey.x, prey.z, frame.t);
+  expect(got).toHaveLength(1);
+  expect(critters.gather(prey.x, prey.z, frame.t + 1)).toHaveLength(0);
+});
+
+test('a wounded animal runs off, away from the player', () => {
+  const { critters, frame, run } = setup();
+  run(60);
+  const prey = critters.nearest(0, 0, 100)!;
+  const start = { x: prey.x, z: prey.z };
+  const from = { x: prey.x + 1.5, z: prey.z };
+  frame.focus.set(from.x, 0, from.z);
+  critters.hit((a) => a === prey, 1, frame.t, from);
+  run(1.5);
+  const now = critters.nearest(start.x, start.z, 60);
+  // it moved and it moved away (x decreased, away from the player on its +x side)
+  expect(now).not.toBeNull();
+  expect(Math.hypot(prey.x - start.x, prey.z - start.z)).toBeGreaterThan(1);
+  expect(prey.x).toBeLessThan(start.x);
+});

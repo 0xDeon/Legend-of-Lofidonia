@@ -1,4 +1,4 @@
-import { CROUCH_SPEED, SWIM_SPEED, initActor, startRoll, stepActor, type ActorInput } from './actor';
+import { CLIMB_SPEED, CROUCH_SPEED, SWIM_SPEED, initActor, startRoll, stepActor, type ActorInput } from './actor';
 
 const none: ActorInput = { forward: false, back: false, left: false, right: false, sprint: false, jump: false, crouch: false, dive: false };
 const flat = (h: number) => () => h;
@@ -57,4 +57,35 @@ test('a roll bursts forward and then ends; it is ignored while swimming', () => 
   expect(s.mode).toBe('ground');
   const wet = run(initActor(0, -5, 0), none, 30, flat(-5), 0);
   expect(startRoll(wet).mode).toBe('swim');
+});
+
+// a 56-degree rock face from x = 3 to x = 11, with flat ground below and a plateau on top
+const cliff = (x: number) => (x < 3 ? 2 : x < 11 ? 2 + (x - 3) * 1.5 : 14);
+
+test('walking into a face too steep to walk up starts a climb, and climbing reaches the top', () => {
+  let s = run(initActor(0, 2, 0), { ...none, right: true }, 90, cliff);
+  expect(s.mode).toBe('climb');
+  s = run(s, { ...none, right: true }, 60 * 12, cliff);
+  expect(s.mode).toBe('ground');
+  expect(s.y).toBeCloseTo(14, 1);
+  expect(s.x).toBeGreaterThan(11);
+});
+
+test('climbing moves at climbing pace and faces the rock', () => {
+  let s = run(initActor(0, 2, 0), { ...none, right: true }, 90, cliff);
+  s = run(s, { ...none, right: true }, 60, cliff);
+  expect(s.mode).toBe('climb');
+  expect(s.speed).toBeCloseTo(CLIMB_SPEED, 1);
+  expect(Math.sin(s.yaw)).toBeCloseTo(1, 1);
+});
+
+test('jump kicks off the rock and C lets go', () => {
+  let s = run(initActor(0, 2, 0), { ...none, right: true }, 90, cliff);
+  s = run(s, { ...none, right: true }, 120, cliff);
+  const leap = stepActor(s, { ...none, jump: true }, 0, 1 / 60, cliff, 100, 0);
+  expect(leap.mode).toBe('ground');
+  expect(leap.grounded).toBe(false);
+  expect(leap.vx).toBeLessThan(0);
+  const drop = stepActor(s, { ...none, crouch: true }, 0, 1 / 60, cliff, 100, 0);
+  expect(drop.mode).toBe('ground');
 });

@@ -23,6 +23,10 @@ export type WildFrame = {
   day: number;
   rain: number;
   wind: THREE.Vector2;
+  /** Player is crouched and moving slowly: animals only notice from close by. */
+  sneaking: boolean;
+  /** Horizontal direction the camera looks (unit xz), so animals appear out of sight. */
+  view: THREE.Vector2;
 };
 
 /** Bucketed spot lookup so "nearest bush" stays cheap with thousands of bushes. */
