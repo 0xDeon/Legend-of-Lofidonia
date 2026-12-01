@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { biomeAt, dayPhase, sunHeight, weatherAt } from './biome';
 import { createPrecipitation } from './precipitation';
 import { heightAt } from './terrain';
+import { createLightning } from './lightning';
 
 type Preset = { sun: THREE.Color; sunI: number; sky: THREE.Color; ground: THREE.Color; hemiI: number; fog: THREE.Color; bg: number; env: number };
 const P = (sun: string, sunI: number, sky: string, ground: string, hemiI: number, fog: string, bg: number, env: number): Preset => ({
@@ -18,12 +19,17 @@ const P = (sun: string, sunI: number, sky: string, ground: string, hemiI: number
 // Time-of-day presets, blended by sun height.
 const DAY = P('#fff0d6', 2.6, '#bcd6ff', '#4a5a32', 0.25, '#a9bfd6', 1, 0.9);
 const GOLD = P('#ffb27a', 2.3, '#f3c2a8', '#5a4a38', 0.55, '#dcae92', 0.8, 0.8);
-const NIGHT = P('#8ea7ff', 0.5, '#33457a', '#181c26', 0.35, '#0f1828', 0.07, 0.22);
+// moonlight: cool silver, bright enough to read the land and glint on the lakes
+const NIGHT = P('#b2c4ff', 0.95, '#3a5088', '#1a1f2a', 0.4, '#111b2d', 0.07, 0.25);
 // Weather overlays.
 const RAIN_FOG = new THREE.Color('#717d89');
 const SNOW_FOG = new THREE.Color('#c6d2df');
+const GREY_SKY = new THREE.Color('#9aa3ad');
+const SAND_FOG = new THREE.Color('#c79c62');
+const MARSH_FOG = new THREE.Color('#8c968a');
+const WHITE = new THREE.Color(1, 1, 1);
 
-export type Env = { night: number; rain: number; snow: number; storm: number; wind: number; wet: number; flash: number };
+export type Env = { night: number; rain: number; snow: number; storm: number; wind: number; wet: number; flash: number; overcast: number; sand: number };
 
 /**
  * Drives the sky: day/night cycle with golden dawn and dusk, regional weather (rain, snow, storms
@@ -32,14 +38,18 @@ export type Env = { night: number; rain: number; snow: number; storm: number; wi
 export function createWeather(scene: THREE.Scene, sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, fog: THREE.FogExp2) {
   const precip = createPrecipitation();
   scene.add(precip.mesh);
-  const cur = { rain: 0, snow: 0, storm: 0, wind: 0.3, wet: 0 };
-  const env: Env = { night: 0, rain: 0, snow: 0, storm: 0, wind: 0.3, wet: 0, flash: 0 };
+  const lightning = createLightning();
+  scene.add(lightning.group);
+  const cloudLight = new THREE.Color();
+  let strikeGlow = 1;
+  const cur = { rain: 0, snow: 0, storm: 0, sand: 0, marsh: 0, wind: 0.3, wet: 0 };
+  const env: Env = { night: 0, rain: 0, snow: 0, storm: 0, wind: 0.3, wet: 0, flash: 0, overcast: 0, sand: 0 };
   const c = new THREE.Color();
   const sunDir = new THREE.Vector3();
   const windV = new THREE.Vector2();
-  let nextBolt = 8;
+  let nextBolt = NaN;
   const wetUniform = { value: 0 };
-  let forced: 'rain' | 'snow' | 'storm' | null = null;
+  let forced: 'rain' | 'snow' | 'storm' | 'sand' | null = null;
 
   function blend(out: Preset, a: Preset, b: Preset, k: number) {
     out.sun.copy(a.sun).lerp(b.sun, k);
@@ -58,7 +68,9 @@ export function createWeather(scene: THREE.Scene, sun: THREE.DirectionalLight, h
     env,
     wet: wetUniform,
     sunDir,
-    force(k: 'rain' | 'snow' | 'storm' | null) {
+    cloudLight,
+    wind: windV,
+    force(k: 'rain' | 'snow' | 'storm' | 'sand' | null) {
       forced = k;
     },
     update(t: number, dt: number, focus: THREE.Vector3, camera: THREE.Camera) {
@@ -73,49 +85,71 @@ export function createWeather(scene: THREE.Scene, sun: THREE.DirectionalLight, h
 
       // weather where the player is, eased so crossing a border feels gradual
       const b = biomeAt(focus.x, focus.z, heightAt(focus.x, focus.z));
-      const w = forced ? { rain: forced === 'snow' ? 0 : forced === 'storm' ? 1 : 0.7, snow: forced === 'snow' ? 1 : 0, storm: forced === 'storm' ? 1 : 0, wind: 0.7 } : weatherAt(b, t);
+      const w = forced
+        ? { rain: forced === 'rain' ? 0.7 : forced === 'storm' ? 1 : 0, snow: forced === 'snow' ? 1 : 0, storm: forced === 'storm' ? 1 : 0, sand: forced === 'sand' ? 1 : 0, wind: forced === 'sand' ? 1.4 : 0.7 }
+        : weatherAt(b, t);
       const k = Math.min(1, dt * 0.35);
       cur.rain += (w.rain - cur.rain) * k;
       cur.snow += (w.snow - cur.snow) * k;
       cur.storm += (w.storm - cur.storm) * k;
+      cur.sand += (w.sand - cur.sand) * k;
+      cur.marsh += (b.marsh - cur.marsh) * k;
       cur.wind += (w.wind - cur.wind) * k;
       cur.wet += ((cur.rain > 0.15 ? 1 : 0) - cur.wet) * Math.min(1, dt * (cur.rain > 0.15 ? 0.08 : 0.02));
-      Object.assign(env, { rain: cur.rain, snow: cur.snow, storm: cur.storm, wind: cur.wind, wet: cur.wet });
+      Object.assign(env, { rain: cur.rain, snow: cur.snow, storm: cur.storm, sand: cur.sand, wind: cur.wind, wet: cur.wet });
       wetUniform.value = cur.wet * b.rain;
 
-      const overcast = Math.min(1, cur.rain * 1.3 + cur.snow * 0.9);
+      // clouds roll in ahead of the rain, so the sky has greyed over by the time it pours
+      // a sandstorm fills the whole sky with dust the same way
+      const overcast = Math.min(1, Math.max(cur.rain * 1.8 + cur.snow * 0.9, cur.sand * 1.2));
+      env.overcast = overcast;
       c.copy(mix.fog).lerp(RAIN_FOG, cur.rain * 0.8 * day + cur.rain * 0.2).lerp(SNOW_FOG, cur.snow * 0.85 * (0.3 + day * 0.7));
       if (env.night > 0.5) c.lerp(mix.fog, 0.6);
+      // the swamp sits in a standing grey-green mist; a sandstorm swallows the desert in ochre dust
+      const lit = 0.25 + day * 0.75;
+      c.lerp(MARSH_FOG.clone().multiplyScalar(lit), cur.marsh * 0.6).lerp(SAND_FOG.clone().multiplyScalar(lit), cur.sand * 0.9);
       fog.color.copy(c);
-      fog.density = 0.0042 + cur.rain * 0.009 + cur.snow * 0.009;
+      fog.density = 0.0042 + cur.rain * 0.009 + cur.snow * 0.009 + cur.marsh * 0.006 + cur.sand * cur.sand * 0.045;
 
       // sun sweeps a low arc on the same side so shading always reads; the moon takes over at night
-      const elev = h > -0.05 ? 0.25 + h * 0.85 : 0.45;
+      const elev = h > -0.05 ? 0.25 + h * 0.85 : 0.3;
       const az = THREE.MathUtils.degToRad(140) + (phase - 0.5) * 1.6;
       sunDir.setFromSphericalCoords(1, Math.PI / 2 - elev, h > -0.05 ? az : az + Math.PI);
       sun.color.copy(mix.sun);
-      sun.intensity = mix.sunI * (1 - overcast * 0.75);
-      hemi.color.copy(mix.sky);
+      // under rain cloud the sunshine fades to a dull, slightly darker grey day
+      sun.intensity = mix.sunI * (1 - overcast * 0.85) * (1 - cur.sand * 0.7);
+      hemi.color.copy(mix.sky).lerp(GREY_SKY, overcast * 0.7);
       hemi.groundColor.copy(mix.ground);
-      hemi.intensity = mix.hemiI * (1 + overcast * 0.8);
-      scene.backgroundIntensity = mix.bg * (1 - overcast * 0.62);
-      scene.environmentIntensity = mix.env * (1 - overcast * 0.35);
+      hemi.intensity = mix.hemiI * (1 + overcast * 0.5);
+      scene.backgroundIntensity = mix.bg * (1 - overcast * 0.7) * (1 - cur.sand * 0.8);
+      scene.environmentIntensity = mix.env * (1 - overcast * 0.45);
+      cloudLight.copy(mix.sun).lerp(WHITE, 0.6).multiplyScalar(0.12 + day * 0.78);
+      cloudLight.lerp(SAND_FOG.clone().multiplyScalar(1.25 * (0.15 + day * 0.85)), cur.sand);
 
-      // lightning in storms
-      env.flash = Math.max(0, env.flash - dt * 6);
-      if (cur.storm > 0.3 && t > nextBolt) {
-        env.flash = 1;
-        nextBolt = t + 4 + Math.random() * 14 / cur.storm;
-      }
+      // lightning whenever a real shower is falling, day or night; storms strike far more often
+      const charge = Math.max(0, cur.rain - 0.3) / 0.7 + cur.storm;
+      // the wait between strikes tracks the storm as it builds, so the first bolt never waits minutes
+      const gap = 18 / Math.max(0.4, Math.min(2, charge));
+      if (Number.isNaN(nextBolt)) nextBolt = t + 5;
+      nextBolt = Math.min(nextBolt, t + 3 + gap);
+      if (charge > 0.05 && t > nextBolt) {
+        strikeGlow = lightning.strike(focus, heightAt, camera);
+        nextBolt = t + 3 + Math.random() * gap;
+      } else if (charge <= 0.05) nextBolt = Math.max(nextBolt, t + 4);
+      // the stroke flickers, then the lit clouds fade over a few tenths of a second
+      env.flash = Math.max(lightning.update(dt) * strikeGlow, env.flash - dt * 3.5);
       if (env.flash > 0) {
-        hemi.intensity += env.flash * 2.5 * (Math.sin(t * 90) > -0.3 ? 1 : 0.3);
-        scene.backgroundIntensity += env.flash * 0.8;
+        // a flash floods a dark night but only brightens a grey day a little
+        const punch = 0.35 + env.night * 0.65;
+        hemi.intensity += env.flash * 3 * punch;
+        sun.intensity += env.flash * 1.5 * env.night;
+        scene.backgroundIntensity += env.flash * 0.8 * punch;
       }
 
       windV.set(0.8, 0.3).multiplyScalar(0.6 + cur.wind * 2.2);
       const amount = Math.max(cur.rain, cur.snow);
       const weight = cur.rain + cur.snow > 0.001 ? cur.rain / (cur.rain + cur.snow) : 1;
-      precip.update(t, (camera as THREE.PerspectiveCamera).position, amount, weight, windV, 0.35 + day * 0.65 + env.flash);
+      precip.update(t, (camera as THREE.PerspectiveCamera).position, amount, weight, windV, 0.35 + day * 0.65 + env.flash, cur.sand);
     },
   };
 }

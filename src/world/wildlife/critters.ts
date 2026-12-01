@@ -1,0 +1,606 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { rand, ringPoint, wrapAngle, type Spot, type SpotIndex, type WildFrame, type WildWorld } from './common';
+import { makeAnimal, type AnimalName, type AnimalRig } from './models';
+
+type Kind = 'rabbit' | 'squirrel' | 'rat' | 'deer';
+
+// ------------------------------------------------------------------ models (forward +z, feet on y=0)
+
+type V3 = [number, number, number];
+
+/** A coloured, transformed piece of a model, ready to merge. */
+function piece(g: THREE.BufferGeometry, color: string, pos: V3, scale: V3 = [1, 1, 1], rot: V3 = [0, 0, 0], fluff = 0): THREE.BufferGeometry {
+  let geo = g.index ? g.toNonIndexed() : g.clone();
+  geo.deleteAttribute('uv');
+  if (fluff > 0) {
+    // shaggy fur: push vertices out by a hash of their position so shared corners move together
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i);
+      const y = p.getY(i);
+      const z = p.getZ(i);
+      const h = Math.abs(Math.sin(Math.round(x * 997) * 12.9898 + Math.round(y * 991) * 78.233 + Math.round(z * 983) * 37.719) * 43758.5453) % 1;
+      const k = 1 + h * fluff;
+      p.setXYZ(i, x * k, y * k, z * k);
+    }
+    geo.computeVertexNormals();
+  }
+  geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scale)));
+  const c = new THREE.Color(color);
+  const pa = geo.attributes.position;
+  const cols = new Float32Array(pa.count * 3);
+  // fluffy pieces get light tips and darker roots so the fur reads as tufts, not a stone
+  for (let i = 0; i < pa.count; i++) {
+    const k = fluff > 0 ? 0.8 + (Math.abs(Math.sin(pa.getX(i) * 431.7 + pa.getY(i) * 217.3 + pa.getZ(i) * 389.1) * 4375.85) % 1) * 0.45 : 1;
+    cols.set([c.r * k, c.g * k, c.b * k], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  return geo;
+}
+
+const SPHERE = new THREE.SphereGeometry(1, 12, 9);
+const BALL = new THREE.SphereGeometry(1, 8, 6);
+const FUZZ = new THREE.IcosahedronGeometry(1, 2);
+const CONE = new THREE.ConeGeometry(1, 1, 8);
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 6);
+
+const merge = (parts: THREE.BufferGeometry[]) => {
+  const g = mergeGeometries(parts)!;
+  g.computeBoundingSphere();
+  return g;
+};
+
+type Model = { body: THREE.BufferGeometry; head: THREE.BufferGeometry; headAt: V3; tail: THREE.BufferGeometry; tailAt: V3; flat?: boolean };
+
+function rabbit(fur: string, belly: string): Model {
+  const eye = '#120d0a';
+  return {
+    body: merge([
+      piece(SPHERE, fur, [0, 0.12, -0.03], [0.1, 0.095, 0.14]),
+      piece(SPHERE, fur, [0, 0.115, -0.09], [0.115, 0.105, 0.1]),
+      piece(SPHERE, belly, [0, 0.11, 0.07], [0.075, 0.085, 0.07]),
+      piece(BALL, fur, [0.065, 0.03, -0.06], [0.028, 0.022, 0.075]),
+      piece(BALL, fur, [-0.065, 0.03, -0.06], [0.028, 0.022, 0.075]),
+      piece(CYL, belly, [0.035, 0.04, 0.09], [0.015, 0.08, 0.015]),
+      piece(CYL, belly, [-0.035, 0.04, 0.09], [0.015, 0.08, 0.015]),
+    ]),
+    headAt: [0, 0.17, 0.1],
+    head: merge([
+      piece(SPHERE, fur, [0, 0.03, 0.04], [0.058, 0.056, 0.07]),
+      piece(SPHERE, belly, [0, 0.01, 0.095], [0.034, 0.03, 0.03]),
+      piece(BALL, '#d08a8a', [0, 0.022, 0.123], [0.01, 0.008, 0.006]),
+      piece(BALL, eye, [0.043, 0.045, 0.07], [0.012, 0.014, 0.012]),
+      piece(BALL, eye, [-0.043, 0.045, 0.07], [0.012, 0.014, 0.012]),
+      piece(SPHERE, fur, [0.026, 0.13, 0.0], [0.022, 0.085, 0.01], [-0.25, 0, -0.18]),
+      piece(SPHERE, fur, [-0.026, 0.13, 0.0], [0.022, 0.085, 0.01], [-0.25, 0, 0.18]),
+      piece(SPHERE, '#c99a94', [0.027, 0.13, 0.006], [0.013, 0.065, 0.006], [-0.25, 0, -0.18]),
+      piece(SPHERE, '#c99a94', [-0.027, 0.13, 0.006], [0.013, 0.065, 0.006], [-0.25, 0, 0.18]),
+    ]),
+    tailAt: [0, 0.14, -0.18],
+    tail: merge([piece(FUZZ, '#f2eee6', [0, 0, 0], [0.035, 0.035, 0.03], [0, 0, 0], 0.25)]),
+  };
+}
+
+function squirrel(): Model {
+  const fur = '#93491f';
+  const belly = '#e8d4b0';
+  const eye = '#0d0a08';
+  const tail: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 9; k++) {
+    const s = k / 8;
+    const r = 0.03 + Math.sin(s * Math.PI) * 0.03;
+    tail.push(piece(FUZZ, k % 2 ? '#8a4220' : '#a3562a', [0, 0.02 + s * 0.2, -0.02 - Math.sin(s * Math.PI * 0.9) * 0.09 + s * 0.03], [r, r, r], [0, 0, 0], 0.35));
+  }
+  return {
+    body: merge([
+      piece(SPHERE, fur, [0, 0.085, 0], [0.055, 0.06, 0.09]),
+      piece(SPHERE, fur, [0, 0.07, -0.05], [0.062, 0.058, 0.06]),
+      piece(SPHERE, belly, [0, 0.075, 0.05], [0.042, 0.05, 0.04]),
+      // acorn held to the chest
+      piece(BALL, '#7a4e26', [0, 0.11, 0.088], [0.017, 0.02, 0.017]),
+      piece(BALL, '#4a2e17', [0, 0.128, 0.088], [0.019, 0.009, 0.019]),
+      piece(BALL, fur, [0.045, 0.025, -0.045], [0.02, 0.022, 0.05]),
+      piece(BALL, fur, [-0.045, 0.025, -0.045], [0.02, 0.022, 0.05]),
+      piece(CYL, fur, [0.025, 0.03, 0.06], [0.01, 0.06, 0.01]),
+      piece(CYL, fur, [-0.025, 0.03, 0.06], [0.01, 0.06, 0.01]),
+    ]),
+    headAt: [0, 0.12, 0.075],
+    head: merge([
+      piece(SPHERE, fur, [0, 0.02, 0.03], [0.042, 0.04, 0.048]),
+      piece(SPHERE, belly, [0, 0.0, 0.065], [0.024, 0.02, 0.024]),
+      piece(BALL, '#2a1a14', [0, 0.01, 0.088], [0.007, 0.006, 0.005]),
+      piece(BALL, eye, [0.03, 0.032, 0.048], [0.01, 0.011, 0.01]),
+      piece(BALL, eye, [-0.03, 0.032, 0.048], [0.01, 0.011, 0.01]),
+      piece(CONE, fur, [0.022, 0.065, 0.012], [0.011, 0.03, 0.007]),
+      piece(CONE, fur, [-0.022, 0.065, 0.012], [0.011, 0.03, 0.007]),
+    ]),
+    tailAt: [0, 0.07, -0.09],
+    tail: merge(tail),
+  };
+}
+
+function rat(fur: string): Model {
+  const pink = '#c99488';
+  const eye = '#0b0807';
+  const pts: THREE.Vector3[] = [];
+  for (let k = 0; k <= 8; k++) {
+    const s = k / 8;
+    pts.push(new THREE.Vector3(Math.sin(s * 3) * 0.04, 0.01 + Math.sin(s * Math.PI) * 0.02, -s * 0.2));
+  }
+  const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.006, 5);
+  return {
+    flat: true,
+    body: merge([
+      piece(FUZZ, fur, [0, 0.075, 0], [0.08, 0.075, 0.11], [0, 0, 0], 0.22),
+      piece(FUZZ, '#a39280', [0, 0.065, 0.06], [0.06, 0.055, 0.06], [0, 0, 0], 0.2),
+      piece(BALL, pink, [0.04, 0.008, 0.06], [0.014, 0.008, 0.02]),
+      piece(BALL, pink, [-0.04, 0.008, 0.06], [0.014, 0.008, 0.02]),
+      piece(BALL, pink, [0.045, 0.008, -0.06], [0.016, 0.008, 0.026]),
+      piece(BALL, pink, [-0.045, 0.008, -0.06], [0.016, 0.008, 0.026]),
+    ]),
+    headAt: [0, 0.075, 0.1],
+    head: merge([
+      piece(FUZZ, fur, [0, 0.0, 0.03], [0.048, 0.044, 0.055], [0, 0, 0], 0.28),
+      piece(CONE, '#7d6f60', [0, -0.008, 0.085], [0.024, 0.05, 0.022], [Math.PI / 2, 0, 0]),
+      piece(BALL, pink, [0, -0.008, 0.112], [0.008, 0.007, 0.006]),
+      piece(BALL, eye, [0.026, 0.018, 0.06], [0.009, 0.01, 0.009]),
+      piece(BALL, eye, [-0.026, 0.018, 0.06], [0.009, 0.01, 0.009]),
+      piece(CYL, pink, [0.034, 0.045, 0.02], [0.022, 0.006, 0.022], [Math.PI / 2 - 0.3, 0, -0.4]),
+      piece(CYL, pink, [-0.034, 0.045, 0.02], [0.022, 0.006, 0.022], [Math.PI / 2 - 0.3, 0, 0.4]),
+    ]),
+    tailAt: [0, 0.03, -0.1],
+    tail: merge([piece(tube, pink, [0, 0, 0])]),
+  };
+}
+
+// ------------------------------------------------------------------ behaviour
+
+type Mode = 'hidden' | 'idle' | 'move' | 'flee' | 'watch' | 'climb' | 'perch' | 'descend';
+/** What an animal does while standing still: the pauses are what make them readable. */
+type Act = 'graze' | 'sniff' | 'groom' | 'eat' | 'look';
+
+type Critter = {
+  kind: Kind;
+  root: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Object3D;
+  tail: THREE.Object3D;
+  x: number;
+  z: number;
+  yaw: number;
+  mode: Mode;
+  act: Act;
+  timer: number;
+  tx: number;
+  tz: number;
+  speed: number;
+  gait: number;
+  phase: number;
+  look: number;
+  spot: Spot | null;
+  climb: number;
+  climbTo: number;
+  active: boolean;
+  snowy: boolean;
+  /** Short dashes left before the next long pause; 0 on a flight to cover. */
+  hops: number;
+  /** The animated Sketchfab model, once loaded (until then the simple stand-in shows). */
+  rig: AnimalRig | null;
+};
+
+const SPEC: Record<Kind, { walk: number; run: number; scare: number; hz: number; hop: number; scale: [number, number]; acts: Act[] }> = {
+  rabbit: { walk: 1.4, run: 5.5, scare: 4.5, hz: 2.6, hop: 0.12, scale: [1.5, 1.8], acts: ['graze', 'graze', 'groom', 'sniff', 'look'] },
+  squirrel: { walk: 2.6, run: 4.2, scare: 4, hz: 5.5, hop: 0.06, scale: [1.6, 1.9], acts: ['eat', 'eat', 'sniff', 'look', 'groom'] },
+  rat: { walk: 1.8, run: 3.6, scare: 3, hz: 11, hop: 0.016, scale: [1.5, 1.8], acts: ['sniff', 'sniff', 'groom', 'eat', 'graze'] },
+  deer: { walk: 1.3, run: 8, scare: 16, hz: 0, hop: 0, scale: [0.9, 1.1], acts: ['graze', 'graze', 'graze', 'look', 'sniff'] },
+};
+
+/** Which model each kind wears, and how big it is relative to the model's real size. */
+const RIG: Record<Kind, { model: AnimalName; scale: [number, number] }> = {
+  rabbit: { model: 'hare', scale: [0.95, 1.15] },
+  squirrel: { model: 'chipmunk', scale: [0.95, 1.15] },
+  rat: { model: 'rat', scale: [0.9, 1.15] },
+  deer: { model: 'elk', scale: [0.85, 1.1] },
+};
+
+/**
+ * Small animals that live around the bushes and trees near the player. They move in short dashes
+ * and spend most of their time stopped doing something you can watch: squirrels sit up and nibble a
+ * nut, rabbits graze and wash their faces, woolly rats sniff about. Startled, they dash a few metres
+ * and turn to watch; only when you keep coming do rabbits and rats dive into a bush (rustling it) and
+ * squirrels scramble up a trunk.
+ */
+export function createCritters(
+  world: WildWorld,
+  bushes: SpotIndex,
+  trees: SpotIndex,
+  clearings: THREE.Vector3[],
+  onRustle: (x: number, y: number, z: number, r: number) => void,
+) {
+  const group = new THREE.Group();
+  const furMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  const fuzzMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, flatShading: true });
+  const models = {
+    rabbit: rabbit('#8a6d4c', '#cdbb9c'),
+    hare: rabbit('#e6e9ee', '#f4f5f7'),
+    squirrel: squirrel(),
+    rat: [rat('#8a7663'), rat('#9b8670'), rat('#77695c')],
+  };
+
+  function build(kind: Kind, model: Model): Critter {
+    const mat = model.flat ? fuzzMat : furMat;
+    const root = new THREE.Group();
+    root.rotation.order = 'YXZ';
+    const body = new THREE.Group();
+    const bodyMesh = new THREE.Mesh(model.body, mat);
+    const head = new THREE.Mesh(model.head, mat);
+    head.position.set(...model.headAt);
+    const tail = new THREE.Mesh(model.tail, mat);
+    tail.position.set(...model.tailAt);
+    for (const m of [bodyMesh, head, tail]) m.castShadow = true;
+    body.add(bodyMesh, head, tail);
+    root.add(body);
+    root.visible = false;
+    root.scale.setScalar(rand(...SPEC[kind].scale));
+    group.add(root);
+    const c: Critter = { kind, root, body, head, tail, x: 0, z: 0, yaw: 0, mode: 'hidden', act: 'graze', timer: 0, tx: 0, tz: 0, speed: 0, gait: 0, phase: rand(0, 10), look: 0, spot: null, climb: 0, climbTo: 0, active: false, snowy: false, hops: 0, rig: null };
+    // swap the stand-in for the real animated model as soon as it has streamed in
+    void makeAnimal(RIG[kind].model)
+      .then((rig) => {
+        body.clear();
+        body.add(rig.object);
+        root.scale.setScalar(rand(...RIG[kind].scale));
+        c.rig = rig;
+        rig.play('idle');
+      })
+      .catch((e) => console.warn('animal model failed', kind, e));
+    return c;
+  }
+
+  const critters: Critter[] = [];
+  for (let i = 0; i < 7; i++) critters.push(build('rabbit', models.rabbit));
+  for (let i = 0; i < 3; i++) {
+    const h = build('rabbit', models.hare);
+    h.snowy = true;
+    critters.push(h);
+  }
+  for (let i = 0; i < 7; i++) critters.push(build('squirrel', models.squirrel));
+  for (let i = 0; i < 7; i++) critters.push(build('rat', models.rat[i % 3]));
+  // deer have no stand-in: they only appear once their model is in
+  const noModel: Model = { body: new THREE.BufferGeometry(), head: new THREE.BufferGeometry(), headAt: [0, 0, 0], tail: new THREE.BufferGeometry(), tailAt: [0, 0, 0] };
+  for (let i = 0; i < 6; i++) critters.push(build('deer', noModel));
+
+  const groundAt = (x: number, z: number) => world.heightAt(x, z);
+  const dry = (x: number, z: number) => groundAt(x, z) > world.waterLevel + 0.5;
+  const climateOk = (c: Critter, x: number, z: number) => {
+    const s = world.snow(x, z);
+    if (c.kind === 'rabbit') return c.snowy ? s > 0.4 : s < 0.4;
+    if (c.kind === 'deer') return s < 0.4 && world.meadow(x, z) > 0.25;
+    return s < 0.35;
+  };
+
+  function pause(c: Critter, min = 2.5, max = 6) {
+    c.mode = 'idle';
+    const acts = SPEC[c.kind].acts;
+    c.act = acts[Math.floor(Math.random() * acts.length)];
+    c.timer = rand(min, max);
+    c.look = rand(-0.7, 0.7);
+  }
+
+  function spawn(c: Critter, focus: THREE.Vector3, day: number) {
+    c.active = false;
+    c.root.visible = false;
+    if (c.kind === 'deer') {
+      // herds: join a deer that is already out, else start a new herd in open country
+      if (!c.rig) return;
+      const mate = critters.find((o) => o !== c && o.kind === 'deer' && o.active);
+      const p = mate
+        ? ringPoint(mate.x, mate.z, 2, 7, (x, z) => dry(x, z))
+        : ringPoint(focus.x, focus.z, 30, 55, (x, z) => climateOk(c, x, z) && dry(x, z));
+      if (!p) return;
+      c.spot = null;
+      c.x = p.x;
+      c.z = p.z;
+      c.yaw = mate ? mate.yaw + rand(-0.6, 0.6) : rand(0, Math.PI * 2);
+      pause(c);
+      c.active = true;
+      return;
+    }
+    if (c.kind === 'squirrel') {
+      if (day < 0.4) return;
+      // squirrels forage on the ground around a tree
+      const t = trees.ring(focus.x, focus.z, 9, 26, (s) => climateOk(c, s.x, s.z) && dry(s.x, s.z));
+      if (!t) return;
+      const a = rand(0, Math.PI * 2);
+      const r = t.r + rand(0.6, 2.5);
+      c.spot = t;
+      c.x = t.x + Math.sin(a) * r;
+      c.z = t.z + Math.cos(a) * r;
+      if (!dry(c.x, c.z)) return;
+      c.yaw = rand(0, Math.PI * 2);
+      pause(c);
+    } else {
+      const b = bushes.ring(focus.x, focus.z, 8, 26, (s) => climateOk(c, s.x, s.z) && dry(s.x, s.z));
+      if (b) {
+        c.spot = b;
+        c.x = b.x;
+        c.z = b.z;
+        c.mode = 'hidden';
+        c.timer = rand(0.5, 4);
+      } else {
+        const p = ringPoint(focus.x, focus.z, 9, 26, (x, z) => climateOk(c, x, z) && dry(x, z) && world.meadow(x, z) > 0.3);
+        if (!p) return;
+        c.spot = null;
+        c.x = p.x;
+        c.z = p.z;
+        pause(c);
+      }
+    }
+    c.active = true;
+  }
+
+  /** A short dash: a metre or three, then a stop. */
+  function dash(c: Critter) {
+    const r = c.kind === 'deer' ? rand(3, 8) : c.kind === 'rabbit' ? rand(0.8, 2.5) : c.kind === 'rat' ? rand(0.8, 2.2) : rand(1, 3);
+    let a = c.yaw + rand(-1.4, 1.4);
+    if (c.spot && Math.hypot(c.x - c.spot.x, c.z - c.spot.z) > 6) a = Math.atan2(c.spot.x - c.x, c.spot.z - c.z) + rand(-0.6, 0.6);
+    const tx = c.x + Math.sin(a) * r;
+    const tz = c.z + Math.cos(a) * r;
+    if (!dry(tx, tz)) return false;
+    c.tx = tx;
+    c.tz = tz;
+    c.mode = 'move';
+    c.speed = SPEC[c.kind].walk * rand(0.85, 1.2);
+    return true;
+  }
+
+  /** Startled: dash a few metres away, then stop and watch. */
+  function startle(c: Critter, focus: THREE.Vector3) {
+    const away = Math.atan2(c.x - focus.x, c.z - focus.z) + rand(-0.5, 0.5);
+    const r = c.kind === 'deer' ? rand(18, 30) : rand(3, 6);
+    c.tx = c.x + Math.sin(away) * r;
+    c.tz = c.z + Math.cos(away) * r;
+    c.mode = 'flee';
+    c.speed = SPEC[c.kind].run;
+    c.hops = 1;
+  }
+
+  /** Pressed again while watching: make for real cover. */
+  function bolt(c: Critter, focus: THREE.Vector3) {
+    const away = Math.atan2(c.x - focus.x, c.z - focus.z);
+    const ahead = (s: Spot) => Math.abs(wrapAngle(Math.atan2(s.x - c.x, s.z - c.z) - away)) < 1.9;
+    if (c.kind === 'deer') return startle(c, focus);
+    const cover = c.kind === 'squirrel' ? (trees.nearest(c.x, c.z, 12, ahead) ?? trees.nearest(c.x, c.z, 6)) : bushes.nearest(c.x, c.z, 14, ahead);
+    if (!cover) return startle(c, focus);
+    c.spot = cover;
+    const a = Math.atan2(cover.x - focus.x, cover.z - focus.z);
+    const edge = c.kind === 'squirrel' ? cover.r : 0;
+    c.tx = cover.x + Math.sin(a) * edge;
+    c.tz = cover.z + Math.cos(a) * edge;
+    c.mode = 'flee';
+    c.speed = SPEC[c.kind].run * 1.15;
+    c.hops = 0;
+  }
+
+  function step(c: Critter, f: WildFrame) {
+    const { dt } = f;
+    const spec = SPEC[c.kind];
+    const d = Math.hypot(c.x - f.focus.x, c.z - f.focus.z);
+    const scare = spec.scare + (f.threat > 4.5 ? 3 : 0);
+    if ((c.mode === 'idle' || c.mode === 'move') && d < scare) startle(c, f.focus);
+    else if (c.mode === 'watch' && d < scare * 0.8) bolt(c, f.focus);
+    c.timer -= dt;
+    c.phase += dt;
+
+    let moving = false;
+    switch (c.mode) {
+      case 'hidden':
+        if (c.timer <= 0) {
+          if (d > 7 && c.spot) {
+            // peek out on the side facing the player
+            const a = Math.atan2(f.focus.x - c.spot.x, f.focus.z - c.spot.z) + rand(-1.2, 1.2);
+            c.x = c.spot.x + Math.sin(a) * (c.spot.r + 0.25);
+            c.z = c.spot.z + Math.cos(a) * (c.spot.r + 0.25);
+            c.yaw = a;
+            pause(c, 1.5, 3.5);
+            c.act = 'look';
+            onRustle(c.spot.x, groundAt(c.spot.x, c.spot.z), c.spot.z, c.spot.r);
+          } else c.timer = rand(2, 5);
+        }
+        break;
+      case 'idle':
+        if (c.timer <= 0) {
+          // a burst of 1-3 dashes with quick stops between, then a long activity pause
+          if (c.hops <= 0) c.hops = Math.floor(rand(1, 4));
+          if (!dash(c)) pause(c, 1, 2);
+        }
+        break;
+      case 'watch':
+        if (c.timer <= 0) pause(c);
+        break;
+      case 'move':
+      case 'flee': {
+        const dx = c.tx - c.x;
+        const dz = c.tz - c.z;
+        const dist = Math.hypot(dx, dz);
+        c.yaw += wrapAngle(Math.atan2(dx, dz) - c.yaw) * Math.min(1, dt * (c.mode === 'flee' ? 12 : 7));
+        moving = true;
+        const stepLen = Math.min(dist, c.speed * dt);
+        const nx = c.x + Math.sin(c.yaw) * stepLen;
+        const nz = c.z + Math.cos(c.yaw) * stepLen;
+        if (dry(nx, nz)) {
+          c.x = nx;
+          c.z = nz;
+        } else {
+          c.tx = c.x;
+          c.tz = c.z;
+        }
+        if (dist < 0.15) {
+          if (c.mode === 'flee' && c.hops === 0 && c.spot) {
+            if (c.kind === 'squirrel') {
+              c.mode = 'climb';
+              c.climb = 0;
+              c.climbTo = rand(2.5, 5);
+            } else {
+              c.mode = 'hidden';
+              c.timer = rand(5, 12);
+              onRustle(c.spot.x, groundAt(c.spot.x, c.spot.z), c.spot.z, c.spot.r);
+            }
+          } else if (c.mode === 'flee') {
+            // turn round and keep an eye on the player
+            c.mode = 'watch';
+            c.yaw = Math.atan2(f.focus.x - c.x, f.focus.z - c.z);
+            c.timer = rand(3, 6);
+          } else {
+            c.hops--;
+            if (c.hops > 0) {
+              c.mode = 'idle';
+              c.act = 'look';
+              c.timer = rand(0.4, 1.2);
+            } else pause(c);
+          }
+        }
+        break;
+      }
+      case 'climb':
+        c.climb += dt * 2.2;
+        moving = true;
+        if (c.climb >= c.climbTo) {
+          c.climb = c.climbTo;
+          c.mode = 'perch';
+          c.timer = rand(5, 12);
+        }
+        break;
+      case 'perch':
+        if (c.timer <= 0) {
+          if (d > 8) c.mode = 'descend';
+          else c.timer = rand(2, 4);
+        }
+        break;
+      case 'descend':
+        c.climb -= dt * 1.8;
+        moving = true;
+        if (c.climb <= 0 && c.spot) {
+          const a = Math.atan2(c.x - c.spot.x, c.z - c.spot.z);
+          c.climb = 0;
+          c.yaw = a;
+          c.x = c.spot.x + Math.sin(a) * (c.spot.r + 0.35);
+          c.z = c.spot.z + Math.cos(a) * (c.spot.r + 0.35);
+          pause(c, 1.5, 3);
+          c.act = 'look';
+        }
+        break;
+    }
+
+    // ---- pose
+    const g = groundAt(c.x, c.z);
+    if (c.rig) {
+      // the model's own animation does the moving: pick the clip for what the animal is doing
+      if (moving) c.rig.play(c.mode === 'flee' ? 'run' : 'walk', c.mode === 'climb' || c.mode === 'descend' ? 1.6 : 1);
+      else c.rig.play(c.mode === 'idle' && (c.act === 'graze' || c.act === 'eat') ? 'eat' : 'idle');
+      c.rig.update(dt);
+    }
+    c.gait = moving ? c.gait + dt * spec.hz * (c.mode === 'flee' ? 1.4 : 1) : 0;
+    const cycle = Math.sin(c.gait * Math.PI * 2);
+    const bounce = moving ? Math.abs(cycle) * spec.hop * (c.mode === 'flee' ? 1.5 : 1) : 0;
+    const onTrunk = c.mode === 'climb' || c.mode === 'perch' || c.mode === 'descend';
+    c.root.visible = c.mode !== 'hidden';
+    const t = c.phase;
+    if (onTrunk && c.spot) {
+      const a = Math.atan2(c.x - c.spot.x, c.z - c.spot.z);
+      c.root.position.set(c.spot.x + Math.sin(a) * (c.spot.r + 0.08), g + c.climb + 0.1, c.spot.z + Math.cos(a) * (c.spot.r + 0.08));
+      // feet against the bark: nose up while climbing or perched, nose down coming down
+      if (c.mode === 'descend') c.root.rotation.set(Math.PI / 2, a, 0);
+      else c.root.rotation.set(-Math.PI / 2, a + Math.PI, 0);
+      c.body.position.set(0, 0, 0);
+      c.body.rotation.set(0, 0, 0);
+      if (c.rig) return;
+      c.head.rotation.set(c.mode === 'perch' ? -0.5 : 0, c.mode === 'perch' ? Math.sin(t * 0.8) * 0.6 : 0, 0);
+      c.tail.rotation.set(0.4 + Math.sin(t * (c.mode === 'perch' ? 3 : 10)) * 0.25, 0, 0);
+      return;
+    }
+    c.root.position.set(c.x, g, c.z);
+    c.root.rotation.set(0, c.yaw, 0);
+    if (c.rig) {
+      c.body.position.set(0, 0, 0);
+      c.body.rotation.set(0, 0, 0);
+      return;
+    }
+    c.body.position.y = bounce;
+    let bodyPitch = moving ? -cycle * (c.kind === 'rabbit' ? 0.25 : 0.12) : 0;
+    let headPitch = 0;
+    let headYaw = 0;
+    let headRoll = 0;
+    let tailFlick = 0;
+    const upright = c.kind === 'rabbit' ? -0.6 : c.kind === 'squirrel' ? -1.0 : -0.5;
+    if (c.mode === 'watch') {
+      bodyPitch = upright;
+      c.body.position.y = 0.02;
+      headPitch = 0.4;
+      headYaw = Math.sin(t * 0.9) * 0.15;
+      tailFlick = Math.sin(t * 9) * 0.2;
+    } else if (c.mode === 'idle') {
+      switch (c.act) {
+        case 'graze':
+          // head down in the grass chewing, looking up now and then
+          headPitch = Math.sin(t * 0.7) > -0.6 ? 0.55 + Math.sin(t * 9) * 0.05 : 0;
+          bodyPitch = 0.08;
+          break;
+        case 'eat':
+          // sit up holding food, rapid nibbling
+          bodyPitch = upright;
+          c.body.position.y = 0.015;
+          headPitch = 0.45 + Math.max(0, Math.sin(t * 16)) * 0.12;
+          tailFlick = Math.sin(t * 2.2) * 0.15;
+          break;
+        case 'sniff':
+          // nose twitching, head lifting and turning in small jerks
+          headPitch = -0.15 + Math.sin(t * 22) * 0.04;
+          headYaw = Math.round(Math.sin(t * 1.3) * 3) * 0.2;
+          bodyPitch = -0.12;
+          break;
+        case 'groom':
+          // wash the face: sit up, head tucked, rubbing side to side
+          bodyPitch = upright * 0.8;
+          headPitch = 0.8;
+          headRoll = Math.sin(t * 7) * 0.3;
+          headYaw = Math.sin(t * 3.5) * 0.25;
+          break;
+        case 'look':
+          bodyPitch = upright * 0.6;
+          headPitch = 0.25;
+          headYaw = c.look * Math.sin(t * 0.8);
+          tailFlick = Math.sin(t * 6) * 0.15;
+          break;
+      }
+    }
+    c.body.rotation.x = bodyPitch;
+    c.head.rotation.set(headPitch, headYaw, headRoll);
+    const wag = c.kind === 'squirrel' ? Math.sin(t * (moving ? 12 : 2.5)) * (moving ? 0.25 : 0.12) + tailFlick : 0;
+    c.tail.rotation.set(c.kind === 'squirrel' ? wag : 0, c.kind === 'rat' ? Math.sin(t * 3) * 0.3 : c.kind === 'rabbit' ? tailFlick : 0, 0);
+  }
+
+  return {
+    group,
+    update(f: WildFrame) {
+      const ready = bushes.count > 0 || trees.count > 0;
+      for (const c of critters) {
+        if (!c.active || Math.hypot(c.x - f.focus.x, c.z - f.focus.z) > 45) {
+          c.active = false;
+          c.root.visible = false;
+          if (ready && Math.random() < f.dt * 1.5) spawn(c, f.focus, f.day);
+          if (!c.active) continue;
+        }
+        step(c, f);
+      }
+      // each animal on the ground flattens a little patch of grass so it stays in view
+      critters.forEach((c, i) => {
+        const slot = clearings[i];
+        if (!slot) return;
+        const onGround = c.active && c.root.visible && c.mode !== 'climb' && c.mode !== 'perch' && c.mode !== 'descend';
+        slot.set(c.root.position.x, c.root.position.z, onGround ? (c.kind === 'deer' ? 1.6 : c.rig ? 0.8 : 1.2 * c.root.scale.x) : -1);
+      });
+    },
+  };
+}

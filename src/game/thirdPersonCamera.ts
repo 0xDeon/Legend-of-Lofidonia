@@ -67,6 +67,14 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
     return max;
   }
 
+  let devCam: number[] | null = null;
+  if (import.meta.env.DEV) {
+    const q = new URLSearchParams(location.search);
+    devCam = q.get('cam')?.split(',').map(Number) ?? null;
+    if (q.get('yaw')) yaw = Number(q.get('yaw'));
+    if (q.get('pitch')) pitch = Number(q.get('pitch'));
+    if (q.get('dist')) dist = targetDist = Number(q.get('dist'));
+  }
   let shakeAmt = 0;
   return {
     get yaw() {
@@ -100,6 +108,11 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
         shakeAmt *= Math.exp(-dt * 9);
       }
 
+      if (devCam) {
+        const [x, z, y, lx, lz, ly] = devCam;
+        camera.position.set(x, groundAt(x, z) + y, z);
+        camera.lookAt(lx, groundAt(lx, lz) + ly, lz);
+      }
       const fov = BASE_FOV + Math.max(0, sprint01 - 0.6) * 18;
       if (Math.abs(camera.fov - fov) > 0.05) {
         camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);

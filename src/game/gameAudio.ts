@@ -110,7 +110,7 @@ export function createGameAudio(voice: 'm' | 'f') {
       loops.river.setVolume(Math.min(1, water * 2.2) * 0.9, 1.5);
       loops.rain.setVolume(Math.min(1, env.rain * 1.6) * (1 - env.storm), 1);
       loops.storm.setVolume(env.storm, 2);
-      loops.wind.setVolume(Math.min(1, env.snow * 1.1 + Math.max(0, h - 22) / 25) * 0.9, 2);
+      loops.wind.setVolume(Math.min(1, env.snow * 1.1 + env.sand * 1.2 + Math.max(0, h - 22) / 25) * 0.9, 2);
       loops.wind.setRate(0.85 + env.wind * 0.25);
 
       // a wolf somewhere in the dark

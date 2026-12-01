@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bake:world": "vite-node tools/bake_world.ts"
   },
   "dependencies": {
     "three": "^0.170.0"

@@ -30,6 +30,7 @@ export function createPrecipitation() {
     uWind: { value: new THREE.Vector2(0.8, 0.3) },
     uColor: { value: new THREE.Color('#c7d4e2') },
     uLight: { value: 1 },
+    uSand: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms,
@@ -38,15 +39,16 @@ export function createPrecipitation() {
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
       attribute vec4 seed;
-      uniform float uTime, uWeight;
+      uniform float uTime, uWeight, uSand;
       uniform vec3 uCam, uBox;
       uniform vec2 uWind;
       varying vec2 vUv;
       varying float vFade;
       void main() {
-        float speed = mix(1.1, 16.0, uWeight) * (0.8 + seed.w * 0.4);
-        vec3 drift = vec3(uWind.x, 0.0, uWind.y) * mix(2.2, 1.4, uWeight);
-        float sway = (1.0 - uWeight) * 0.6;
+        // sand: dust driven almost flat along the ground by the gale, swirling
+        float speed = mix(mix(1.1, 16.0, uWeight) * (0.8 + seed.w * 0.4), 0.6 + seed.w, uSand);
+        vec3 drift = vec3(uWind.x, 0.0, uWind.y) * mix(mix(2.2, 1.4, uWeight), 9.0 + seed.w * 6.0, uSand);
+        float sway = (1.0 - uWeight) * 0.6 + uSand * 1.5;
         vec3 p = seed.xyz * uBox + drift * uTime - vec3(0.0, speed * uTime, 0.0);
         p.x += sin(uTime * 1.3 + seed.w * 40.0) * sway;
         p.z += cos(uTime * 1.1 + seed.w * 23.0) * sway;
@@ -56,9 +58,9 @@ export function createPrecipitation() {
         vec3 toCam = normalize(cameraPosition - p);
         vec3 side = normalize(cross(fall, toCam));
         float d0 = length(p - cameraPosition);
-        float len = mix(0.11, 0.7 + seed.w * 0.4, uWeight);
-        float wid = mix(0.11, 0.03, uWeight) * max(1.0, d0 * 0.08);
-        vec3 up = mix(normalize(cross(toCam, side)), -fall, uWeight);
+        float len = mix(mix(0.11, 0.7 + seed.w * 0.4, uWeight), 0.5 + seed.w * 1.2, uSand);
+        float wid = mix(mix(0.11, 0.03, uWeight), 0.05, uSand) * max(1.0, d0 * 0.08);
+        vec3 up = mix(normalize(cross(toCam, side)), -fall, max(uWeight, uSand));
         vec3 world = p + side * (position.x * wid) + up * (position.y * len);
         vUv = uv;
         float d = length(p - uCam);
@@ -66,7 +68,7 @@ export function createPrecipitation() {
         gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uWeight, uLight;
+      uniform float uWeight, uLight, uSand;
       uniform vec3 uColor;
       varying vec2 vUv;
       varying float vFade;
@@ -74,7 +76,7 @@ export function createPrecipitation() {
         vec2 c = vUv - 0.5;
         float flake = smoothstep(0.5, 0.1, length(c));
         float streak = (1.0 - abs(c.x) * 1.6) * smoothstep(0.0, 0.4, vUv.y);
-        float a = mix(flake, streak * 0.7, uWeight) * vFade;
+        float a = mix(flake, streak * 0.7, uWeight) * vFade * mix(1.0, 0.45, uSand);
         if (a < 0.01) discard;
         gl_FragColor = vec4(uColor * uLight, a);
       }`,
@@ -86,14 +88,15 @@ export function createPrecipitation() {
   return {
     mesh,
     /** amount 0..1, weight 1 = rain, 0 = snow. */
-    update(t: number, camPos: THREE.Vector3, amount: number, weight: number, wind: THREE.Vector2, light: number) {
+    update(t: number, camPos: THREE.Vector3, amount: number, weight: number, wind: THREE.Vector2, light: number, sand = 0) {
       uniforms.uTime.value = t;
       uniforms.uCam.value.copy(camPos);
       uniforms.uWeight.value = weight;
       uniforms.uWind.value.copy(wind);
       uniforms.uLight.value = light;
-      uniforms.uColor.value.set(weight > 0.5 ? '#b9c7d6' : '#f4f8ff');
-      geo.instanceCount = Math.round(MAX * Math.min(1, amount) * (weight > 0.5 ? 1 : 0.55));
+      uniforms.uSand.value = sand > amount ? 1 : 0;
+      uniforms.uColor.value.set(sand > amount ? '#d2aa6e' : weight > 0.5 ? '#b9c7d6' : '#f4f8ff');
+      geo.instanceCount = Math.round(MAX * Math.min(1, Math.max(amount, sand)) * (sand > amount ? 0.9 : weight > 0.5 ? 1 : 0.55));
       mesh.visible = geo.instanceCount > 0;
     },
   };

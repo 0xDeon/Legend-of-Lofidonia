@@ -31,14 +31,15 @@ export function applyWind(mat: THREE.Material, height: number, amount: number, p
     shader.uniforms.uWindTime = wind.time;
     shader.uniforms.uWindDir = wind.dir;
     shader.uniforms.uWindStrength = wind.strength;
+    shader.uniforms.uWindFlex = { value: new THREE.Vector3(height, amount, pivotY) };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${WIND_GLSL}`)
+      .replace('#include <common>', `#include <common>\n${WIND_GLSL}\nuniform vec3 uWindFlex;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
 {
-  float flex = clamp((position.y - ${pivotY.toFixed(3)}) / ${height.toFixed(3)}, 0.0, 1.0);
-  flex = flex * flex * ${amount.toFixed(3)};
+  float flex = clamp((position.y - uWindFlex.z) / uWindFlex.x, 0.0, 1.0);
+  flex = flex * flex * uWindFlex.y;
   #ifdef USE_INSTANCING
     vec3 wp = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
     mat3 inv = inverse(mat3(instanceMatrix));
@@ -51,5 +52,6 @@ export function applyWind(mat: THREE.Material, height: number, amount: number, p
 }`,
       );
   };
-  mat.customProgramCacheKey = () => `${prevKey()}|wind-${height}-${amount}-${pivotY}`;
+  // amounts are uniforms, so every swaying plant shares one compiled program
+  mat.customProgramCacheKey = () => `${prevKey()}|wind`;
 }

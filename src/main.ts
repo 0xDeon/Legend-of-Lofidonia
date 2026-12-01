@@ -3,6 +3,7 @@ import { audio, music } from './engine/audio';
 import { createApp } from './engine/sceneManager';
 import { loader, nextPaint } from './engine/loader';
 import { createGameView } from './game/GameScene';
+import { loadWorld } from './world/terrain';
 import { saveSelection } from './game/selection';
 import { createMenuView } from './menu/MenuScene';
 import type { Selection } from './data/types';
@@ -30,12 +31,12 @@ audio.preload('ui_hover', 'ui_click', 'ui_confirm', 'ui_switch', 'ui_back');
 // Every view switch goes through a loading screen: build the view behind it, wait for its models,
 // textures and sky to finish loading, compile its shaders, then fade in.
 let busy = false;
-async function enter(heading: string, make: () => void) {
+async function enter(heading: string, make: () => void | Promise<void>) {
   if (busy) return;
   busy = true;
   loader.show(heading);
   await nextPaint();
-  make();
+  await make();
   await loader.idle();
   await app.prepare();
   await loader.hide();
@@ -52,7 +53,8 @@ function showMenu() {
 
 function startGame(sel: Selection) {
   saveSelection(sel);
-  void enter('Entering Frostfall Village', () => {
+  void enter('Entering Frostfall Village', async () => {
+    await loadWorld();
     document.body.dataset.view = 'game';
     music.playlist(['music_sudo', 'music_boy'], 3.2);
     app.setView(createGameView(sel, showMenu));

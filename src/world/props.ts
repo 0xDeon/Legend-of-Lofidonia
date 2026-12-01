@@ -3,14 +3,15 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { applyWind } from './wind';
 
-const loader = new GLTFLoader();
 const draco = new DRACOLoader();
 draco.setDecoderPath('/draco/');
-loader.setDRACOLoader(draco);
+const loader = new GLTFLoader().setDRACOLoader(draco);
+/** Streams after the loading screen lifts: its own manager, so the loading screen doesn't wait for it. */
+const streamLoader = new GLTFLoader(new THREE.LoadingManager()).setDRACOLoader(draco);
 const cache = new Map<string, Promise<GLTF>>();
-const load = (url: string) => {
+const load = (url: string, stream = false) => {
   let p = cache.get(url);
-  if (!p) cache.set(url, (p = loader.loadAsync(url)));
+  if (!p) cache.set(url, (p = (stream ? streamLoader : loader).loadAsync(url)));
   return p;
 };
 
@@ -129,16 +130,16 @@ function solidNormals(mat: THREE.Material) {
 }
 
 /** Load every top-level object of a pack GLB as normalised parts, keyed by object name. */
-export async function loadPack(url: string, opts: Record<string, PartOpts> = {}): Promise<Map<string, Part[]>> {
-  const gltf = await load(url);
+export async function loadPack(url: string, opts: Record<string, PartOpts> = {}, stream = false): Promise<Map<string, Part[]>> {
+  const gltf = await load(url, stream);
   const out = new Map<string, Part[]>();
   for (const child of gltf.scene.children) out.set(child.name, toParts(child, opts[child.name] ?? opts['*'] ?? {}));
   return out;
 }
 
 /** Legacy single-prop GLB (Poly Haven), normalised the same way. */
-export async function loadProp(url: string, opts: PartOpts = {}): Promise<Part[]> {
-  const gltf = await load(url);
+export async function loadProp(url: string, opts: PartOpts = {}, stream = false): Promise<Part[]> {
+  const gltf = await load(url, stream);
   return toParts(gltf.scene, opts);
 }
 
@@ -148,7 +149,7 @@ export type Field = { group: THREE.Group; update(focus: THREE.Vector3): void };
 
 /**
  * Scatter a prop over the world in square cells. Each cell is its own InstancedMesh so the camera
- * and the shadow camera cull it; cells past `far` are hidden and cells past `lod` swap to `farParts`.
+ * and the shadow camera cull it; cells past `far` are hidden, and each instance past `lod` swaps to `farParts`.
  * Placement `scale` is the prop's height in metres.
  */
 export function scatterField(
@@ -170,39 +171,90 @@ export function scatterField(
   const up = new THREE.Vector3(0, 1, 0);
   const v = new THREE.Vector3();
   const s = new THREE.Vector3();
-  const build = (ps: Part[], items: Placement[]) =>
+  const build = (ps: Part[], mats: Float32Array, n: number) =>
     ps.map((part) => {
-      const inst = new THREE.InstancedMesh(part.geo, part.mat, items.length);
-      items.forEach((p, i) => {
-        q.setFromAxisAngle(up, p.rot);
-        inst.setMatrixAt(i, m.compose(v.set(p.x, p.y, p.z), q, s.setScalar(p.scale)));
-      });
+      const inst = new THREE.InstancedMesh(part.geo, part.mat, n);
+      inst.instanceMatrix.array.set(mats);
       inst.computeBoundingSphere();
       inst.castShadow = o.castShadow !== false;
       inst.receiveShadow = true;
       group.add(inst);
       return inst;
     });
-  const cells: Cell[] = [];
+  type LodCell = Cell & { items: Placement[]; mats: Float32Array; state: 'near' | 'far' | 'split' | '' };
+  const cells: LodCell[] = [];
   for (const [k, items] of buckets) {
     const [i, j] = k.split(',').map(Number);
-    cells.push({ cx: (i + 0.5) * size, cz: (j + 0.5) * size, near: build(parts, items), far: o.farParts ? build(o.farParts, items) : [] });
+    const mats = new Float32Array(items.length * 16);
+    items.forEach((p, n) => {
+      q.setFromAxisAngle(up, p.rot);
+      m.compose(v.set(p.x, p.y, p.z), q, s.setScalar(p.scale)).toArray(mats, n * 16);
+    });
+    cells.push({
+      cx: (i + 0.5) * size,
+      cz: (j + 0.5) * size,
+      near: build(parts, mats, items.length),
+      far: o.farParts ? build(o.farParts, mats, items.length) : [],
+      items,
+      mats,
+      state: '',
+    });
   }
   const pad = size * 0.71;
+  const lod = o.lod ?? Infinity;
+
+  /** Fill a cell's near and far batches with every instance on the chosen side of the LOD line. */
+  function split(c: LodCell, fx: number, fz: number) {
+    let nn = 0;
+    let nf = 0;
+    const nearArr = c.near.map((x) => x.instanceMatrix.array as Float32Array);
+    const farArr = c.far.map((x) => x.instanceMatrix.array as Float32Array);
+    c.items.forEach((p, k) => {
+      const src = c.mats.subarray(k * 16, k * 16 + 16);
+      if (Math.hypot(p.x - fx, p.z - fz) < lod) {
+        for (const a of nearArr) a.set(src, nn * 16);
+        nn++;
+      } else {
+        for (const a of farArr) a.set(src, nf * 16);
+        nf++;
+      }
+    });
+    for (const x of c.near) {
+      x.count = nn;
+      x.instanceMatrix.needsUpdate = true;
+    }
+    for (const x of c.far) {
+      x.count = nf;
+      x.instanceMatrix.needsUpdate = true;
+    }
+  }
+  function whole(c: LodCell, list: THREE.InstancedMesh[]) {
+    for (const x of list) {
+      (x.instanceMatrix.array as Float32Array).set(c.mats);
+      x.count = c.items.length;
+      x.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   return {
     group,
     update(f) {
       for (const c of cells) {
-        const d = Math.hypot(c.cx - f.x, c.cz - f.z) - pad;
-        const show = d < o.far;
-        const useFar = show && c.far.length > 0 && d > (o.lod ?? Infinity);
-        const shadow = d < (o.shadow ?? 50);
+        const d = Math.hypot(c.cx - f.x, c.cz - f.z);
+        const show = d - pad < o.far;
+        const shadow = d - pad < (o.shadow ?? 50);
+        // per instance LOD: whole cell near, whole cell far, or split along the LOD distance
+        let state: LodCell['state'] = 'near';
+        if (c.far.length > 0) state = d + pad < lod ? 'near' : d - pad > lod ? 'far' : 'split';
+        if (state === 'split') split(c, f.x, f.z);
+        else if (state !== c.state) whole(c, state === 'near' ? c.near : c.far);
+        c.state = state;
         for (const n of c.near) {
-          n.visible = show && !useFar;
+          n.visible = show && state !== 'far' && n.count > 0;
           n.castShadow = shadow && o.castShadow !== false;
         }
         for (const n of c.far) {
-          n.visible = useFar;
+          n.visible = show && state !== 'near' && n.count > 0;
           n.castShadow = false;
         }
       }
