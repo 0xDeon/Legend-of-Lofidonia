@@ -12,18 +12,20 @@ const M = (WORLD_HALF * 2) / GEN.gStep + 1;
 let heights: Float32Array | null = null;
 let ground: Uint8Array | null = null;
 let climate: Uint8Array | null = null;
+let trail: Uint8Array | null = null;
 
 /** Fetch the baked world. Until it has loaded, every query falls back to the (slow) generator. */
 export async function loadWorld(base = '/world/gen') {
   if (heights) return;
   const get = async (f: string) => new Uint8Array(await (await fetch(`${base}/${f}`)).arrayBuffer());
-  const [h, g, c] = await Promise.all([get('height.bin'), get('ground.bin'), get('climate.bin')]);
+  const [h, g, c, t] = await Promise.all([get('height.bin'), get('ground.bin'), get('climate.bin'), get('trail.bin')]);
   const q = new Uint16Array(h.buffer, h.byteOffset, h.byteLength / 2);
   const out = new Float32Array(q.length);
   for (let k = 0; k < q.length; k++) out[k] = H_MIN + (q[k] / 65535) * (H_MAX - H_MIN);
   heights = out;
   ground = g;
   climate = c;
+  trail = t;
 }
 
 export const worldLoaded = () => heights !== null;
@@ -70,7 +72,14 @@ export function layersAt(x: number, z: number): number[] {
   return LAYERS.map((_, ch) => lerp2((k) => g[k * n + ch], M, GEN.gStep, x, z) / 255);
 }
 
+/** Distance (m) to the nearest trail centreline, up to 25.5 m. */
+export function trailDistanceAt(x: number, z: number): number {
+  const t = trail;
+  if (!t) return 25.5;
+  return lerp2((k) => t[k], M, GEN.gStep, x, z) / 10;
+}
+
 /** Raw baked grids, for building GPU textures. Null until loadWorld() has finished. */
 export function bakedGrids() {
-  return heights && ground && climate ? { heights, ground, climate, N, M } : null;
+  return heights && ground && climate && trail ? { heights, ground, climate, trail, N, M } : null;
 }

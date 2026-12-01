@@ -15,7 +15,8 @@ import { createNightSky } from './sky';
 import { createTerrainLight } from './terrainLight';
 import { fbm, noise2, rng } from './noise';
 import type { Climate } from './worldgen';
-import { HUB_HEIGHT, HUB_RADIUS, WATER_LEVEL, WORLD_HALF, climateAt, heightAt, slopeAt } from './terrain';
+import { HUB_HEIGHT, HUB_RADIUS, WATER_LEVEL, WORLD_HALF, climateAt, heightAt, slopeAt, trailDistanceAt } from './terrain';
+import { placeSignposts } from './signposts';
 
 const CHUNK = 96;
 const CHUNK_SEG = 60;
@@ -374,7 +375,10 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
       const [near, far] = await Promise.all([pack(spec.pack), spec.lod ? pack(spec.lod.pack) : spec.autoLod ? pack(`${spec.pack}_lo`) : null]);
       // dry country is open savanna: big trees thin out, leaving golden fields with lone trees
       const thin = spec.height[1] > 5 && spec.pack !== 'palm' ? 0.9 : spec.height[1] > 1.5 ? 0.5 : 0;
+      // keep trails walkable: trees well back, bushes and rocks off the edge, ground cover off the bed
+      const clear = spec.height[1] > 5 ? 4.5 : spec.cast === false ? 1.8 : 2.8;
       const ok = (x: number, z: number, h: number, s: number) => {
+        if (trailDistanceAt(x, z) < clear) return false;
         const c = climateAt(x, z);
         return spec.ok(x, z, h, s, c) && (thin === 0 || c.desert > 0.3 || (noise2(x * 3.7, z * 3.7) * 0.5 + 0.5) > c.dry * thin);
       };
@@ -460,6 +464,10 @@ export function buildWorld(scene: THREE.Scene) {
   scene.add(wildlife.group);
   scene.add(grass.mesh);
   void addVegetation(scene, colliders, fields, wildlife);
+  void placeSignposts(scene, colliders, heightAt, (x, z) => {
+    const c = climateAt(x, z);
+    return c.snow > 0.5 || c.desert > 0.5;
+  }).catch((e) => console.warn('signposts failed', e));
   const hub = buildHub(colliders);
   scene.add(hub.group);
 
@@ -468,6 +476,8 @@ export function buildWorld(scene: THREE.Scene) {
   let tick = 0;
   return {
     colliders,
+    hunt: wildlife.hunt,
+    setSneaking: wildlife.setSneaking,
     env: weather.env,
     forceWeather: weather.force,
     update(t: number, focus: THREE.Vector3, dt = 1 / 60, camera?: THREE.Camera) {

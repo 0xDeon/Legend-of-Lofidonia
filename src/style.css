@@ -734,3 +734,35 @@ body.is-mouse-locked .hud-hint { opacity: 0; }
 .weapon-grid button[aria-checked='true'] { background: var(--gold); color: var(--gold-ink); }
 .hero-detail { max-height: calc(100vh - 160px); overflow-y: auto; scrollbar-width: thin; }
 .emote-grid { max-height: 5.5rem; }
+
+/* hunting: tally of gathered game, and a toast when something is gathered */
+.hud-game {
+  position: absolute;
+  top: 92px;
+  left: 24px;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  color: #fff;
+  text-shadow: 0 2px 10px rgba(10, 16, 40, 0.55);
+  pointer-events: none;
+}
+.hud-game-label { font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; }
+.hud-game-count { font-family: var(--cond); font-size: 1.5rem; }
+.hud-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  transform: translate(-50%, 8px);
+  padding: 0.45rem 1.1rem;
+  border-radius: 999px;
+  background: rgba(12, 18, 36, 0.72);
+  color: #fff;
+  font-family: var(--cond);
+  font-size: 1.15rem;
+  letter-spacing: 0.04em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.hud-toast.is-on { opacity: 1; transform: translate(-50%, 0); }

@@ -26,10 +26,17 @@ export function createWildlife(world: WildWorld, clearings: THREE.Vector3[] = []
   const last = new THREE.Vector3();
   let threat = 0;
   let first = true;
-  const frame: WildFrame = { t: 0, dt: 0, focus: new THREE.Vector3(), threat: 0, day: 1, rain: 0, wind: new THREE.Vector2() };
+  const frame: WildFrame = { t: 0, dt: 0, focus: new THREE.Vector3(), threat: 0, day: 1, rain: 0, wind: new THREE.Vector2(), sneaking: false, view: new THREE.Vector2(0, -1) };
+  const fwd = new THREE.Vector3();
 
   return {
     group,
+    /** Hunting: strike, find, and gather animals. */
+    hunt: { hit: critters.hit, nearest: critters.nearest, gather: critters.gather },
+    /** The player is sneaking (crouched, slow). */
+    setSneaking(on: boolean) {
+      frame.sneaking = on;
+    },
     addTrees(list: Spot[]) {
       for (const s of list) trees.add(s);
     },
@@ -45,6 +52,10 @@ export function createWildlife(world: WildWorld, clearings: THREE.Vector3[] = []
       Object.assign(frame, { t, dt, threat, day: 1 - env.night, rain: env.rain });
       frame.focus.copy(focus);
       frame.wind.copy(wind);
+      if (camera) {
+        camera.getWorldDirection(fwd);
+        frame.view.set(fwd.x, fwd.z).normalize();
+      }
       if (camera) particles.resize(window.innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)));
       birds.update(frame);
       butterflies.update(frame);

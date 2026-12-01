@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createClimbRig, type ClimbFrame } from './climb';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -170,6 +171,8 @@ export type Character = {
   setStance(stance: string | null): void;
   /** Pin the lowest foot to the floor (off while swimming or airborne). */
   setGrounding(on: boolean): void;
+  /** Climbing: hands and feet grip the slope described by `frame` (null to stop). */
+  setClimb(frame: ClimbFrame | null): void;
   /** Close a hand into a fist around a held weapon (the animation clips leave fingers open). */
   setGrip(side: 'l' | 'r', on: boolean): void;
   /** Brief red hit flash. */
@@ -458,6 +461,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   // Secondary motion: lean, banking, head look, breathing and per-character drift on top of the clips.
   let seedN = 0;
   for (const ch of species.id) seedN = (seedN * 31 + ch.charCodeAt(0)) % 997;
+  const climbRig = createClimbRig(model);
+  let climbFrame: ClimbFrame | null = null;
   const secondary = createSecondaryMotion(model, seedN + 1 + Math.floor(Math.random() * 500));
   const drive: Drive = { speed: 0, turn: 0, accel: 0, look: 0, airborne: false };
   let strideT = 0;
@@ -682,6 +687,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       for (const f of furs) f.update(furT);
       mixer.update(dt);
       secondary?.apply(dt, drive);
+      if (climbFrame && climbRig) climbRig.apply(climbFrame);
 
       if (flashT > 0) {
         flashT = Math.max(0, flashT - dt);
@@ -704,6 +710,9 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     setGrip() {},
     setGrounding(on: boolean) {
       grounding = on;
+    },
+    setClimb(frame) {
+      climbFrame = frame;
     },
     dispose() {
       mixer.stopAllAction();

@@ -1,7 +1,7 @@
 import { RUN_SPEED, WALK_SPEED, lerpAngle, moveDirection, stepPlayer, type Input, type PlayerState } from './movement';
 
 export type ActorInput = Input & { crouch: boolean; dive: boolean };
-export type Mode = 'ground' | 'crouch' | 'slide' | 'roll' | 'swim';
+export type Mode = 'ground' | 'crouch' | 'slide' | 'roll' | 'swim' | 'climb';
 export type ActorState = PlayerState & { mode: Mode; modeTime: number; sink: number };
 
 export const SWIM_SPEED = 3.2;
@@ -12,13 +12,28 @@ const FLOAT = 1.25; // body centre sits this far under the surface while swimmin
 const ROLL_TIME = 0.65;
 const ROLL_SPEED = 9.5;
 const SLIDE_TIME = 0.9;
+/** Climbing speed along the rock face, m/s. */
+export const CLIMB_SPEED = 1.6;
+/** Slope (rise per metre) too steep to walk up: pushing into it starts a climb (45 degrees). */
+const CLIMB_START = 1.0;
+/** Slope gentle enough to stand on again: the climb ends and you walk off the top (32 degrees). */
+const CLIMB_END = 0.62;
+
+/** Uphill direction (unit, horizontal) and steepness (rise per metre) of the ground at a point. */
+export function slopeHere(heightAt: (x: number, z: number) => number, x: number, z: number) {
+  const e = 0.6;
+  const gx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
+  const gz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+  const s = Math.hypot(gx, gz);
+  return { ux: s > 1e-4 ? gx / s : 0, uz: s > 1e-4 ? gz / s : 1, s };
+}
 
 export function initActor(x: number, y: number, z: number): ActorState {
   return { x, y, z, vx: 0, vy: 0, vz: 0, yaw: Math.PI, speed: 0, grounded: true, airTime: 0, jumpBuffer: 0, mode: 'ground', modeTime: 0, sink: 0 };
 }
 
 export function startRoll(s: ActorState): ActorState {
-  if (s.mode === 'swim' || s.mode === 'roll' || !s.grounded) return s;
+  if (s.mode === 'swim' || s.mode === 'roll' || s.mode === 'climb' || !s.grounded) return s;
   return { ...s, mode: 'roll', modeTime: 0 };
 }
 
@@ -54,6 +69,37 @@ export function stepActor(
   }
   if (s.mode === 'swim') s = { ...s, mode: 'ground', modeTime: 0, y: ground, grounded: true, sink: 0 };
 
+  // --- climbing: hands and feet on the rock, moving over its face
+  if (s.mode === 'climb') {
+    const g = slopeHere(heightAt, s.x, s.z);
+    const jumped = input.jump && !s.jumpHeld;
+    if (jumped) {
+      // kick off the rock: up and back, then fall like any jump
+      return { ...s, mode: 'ground', modeTime: 0, grounded: false, airTime: 0.2, vy: 5.5, vx: -g.ux * 3.5, vz: -g.uz * 3.5, jumpHeld: true };
+    }
+    if (input.crouch || g.s < CLIMB_END) {
+      // let go, or reached ground gentle enough to stand on (over the top: a little step forward)
+      const top = g.s < CLIMB_END && !input.crouch;
+      const x = top ? s.x + g.ux * 0.4 : s.x;
+      const z = top ? s.z + g.uz * 0.4 : s.z;
+      return { ...s, x, z, y: heightAt(x, z), mode: 'ground', modeTime: 0, grounded: true, vx: 0, vz: 0, vy: 0, speed: 0, jumpHeld: input.jump };
+    }
+    const dir = moveDirection(input, cameraYaw);
+    // the input, read against the rock: up/down the fall line and sideways across it
+    const up = dir.x * g.ux + dir.z * g.uz;
+    const side = dir.x * -g.uz + dir.z * g.ux;
+    // ground covered horizontally per metre climbed along the surface
+    const flat = 1 / Math.sqrt(1 + g.s * g.s);
+    const v = CLIMB_SPEED * Math.min(1, Math.hypot(up, side));
+    const len = Math.hypot(up, side) || 1;
+    const x = Math.max(-bound, Math.min(bound, s.x + ((g.ux * up * flat - g.uz * side) / len) * v * dt));
+    const z = Math.max(-bound, Math.min(bound, s.z + ((g.uz * up * flat + g.ux * side) / len) * v * dt));
+    return {
+      ...s, x, z, y: heightAt(x, z), vx: 0, vy: 0, vz: 0, speed: up || side ? v : 0, yaw: Math.atan2(g.ux, g.uz),
+      grounded: true, airTime: 0, mode: 'climb', modeTime: t, jumpHeld: input.jump,
+    };
+  }
+
   // --- roll: committed burst along facing
   if (s.mode === 'roll') {
     const f = 1 - t / ROLL_TIME;
@@ -81,6 +127,17 @@ export function stepActor(
       ...s, x, z, vx, vz, y: heightAt(x, z), speed,
       mode: done ? (input.crouch ? 'crouch' : 'ground') : 'slide', modeTime: done ? 0 : t,
     };
+  }
+
+  // --- walking into rock too steep to walk up starts a climb
+  if (s.grounded && !input.crouch && s.mode === 'ground') {
+    const dir = moveDirection(input, cameraYaw);
+    if (dir.x || dir.z) {
+      const rise = heightAt(s.x + dir.x * 0.6, s.z + dir.z * 0.6) - ground;
+      const g = slopeHere(heightAt, s.x + dir.x * 0.6, s.z + dir.z * 0.6);
+      if (rise / 0.6 > CLIMB_START && g.s > CLIMB_START && dir.x * g.ux + dir.z * g.uz > 0.5)
+        return { ...s, mode: 'climb', modeTime: 0, vx: 0, vz: 0, vy: 0, speed: 0, yaw: Math.atan2(g.ux, g.uz) };
+    }
   }
 
   // --- walking, sprinting, jumping, crouching

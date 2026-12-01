@@ -156,7 +156,7 @@ function rat(fur: string): Model {
 
 // ------------------------------------------------------------------ behaviour
 
-type Mode = 'hidden' | 'idle' | 'move' | 'flee' | 'watch' | 'climb' | 'perch' | 'descend';
+type Mode = 'hidden' | 'idle' | 'move' | 'flee' | 'watch' | 'climb' | 'perch' | 'descend' | 'dead';
 /** What an animal does while standing still: the pauses are what make them readable. */
 type Act = 'graze' | 'sniff' | 'groom' | 'eat' | 'look';
 
@@ -187,6 +187,12 @@ type Critter = {
   hops: number;
   /** The animated Sketchfab model, once loaded (until then the simple stand-in shows). */
   rig: AnimalRig | null;
+  hp: number;
+  /** Seconds left of being spooked: keeps moving away from the player, won't settle near them. */
+  wary: number;
+  /** Time of death (carcass lies until gathered), and earliest time a new one may take its place. */
+  diedAt: number;
+  respawnAt: number;
 };
 
 const SPEC: Record<Kind, { walk: number; run: number; scare: number; hz: number; hop: number; scale: [number, number]; acts: Act[] }> = {
@@ -197,6 +203,10 @@ const SPEC: Record<Kind, { walk: number; run: number; scare: number; hz: number;
 };
 
 /** Which model each kind wears, and how big it is relative to the model's real size. */
+/** Health per kind (fists hit for 9, a sword 16, an axe 20, the great sword 28). */
+const HP: Record<Kind, number> = { rabbit: 12, squirrel: 9, rat: 7, deer: 55 };
+export const GAME_NAMES: Record<Kind, string> = { rabbit: 'Hare', squirrel: 'Chipmunk', rat: 'Rat', deer: 'Elk' };
+
 const RIG: Record<Kind, { model: AnimalName; scale: [number, number] }> = {
   rabbit: { model: 'hare', scale: [0.95, 1.15] },
   squirrel: { model: 'chipmunk', scale: [0.95, 1.15] },
@@ -244,7 +254,7 @@ export function createCritters(
     root.visible = false;
     root.scale.setScalar(rand(...SPEC[kind].scale));
     group.add(root);
-    const c: Critter = { kind, root, body, head, tail, x: 0, z: 0, yaw: 0, mode: 'hidden', act: 'graze', timer: 0, tx: 0, tz: 0, speed: 0, gait: 0, phase: rand(0, 10), look: 0, spot: null, climb: 0, climbTo: 0, active: false, snowy: false, hops: 0, rig: null };
+    const c: Critter = { kind, root, body, head, tail, x: 0, z: 0, yaw: 0, mode: 'hidden', act: 'graze', timer: 0, tx: 0, tz: 0, speed: 0, gait: 0, phase: rand(0, 10), look: 0, spot: null, climb: 0, climbTo: 0, active: false, snowy: false, hops: 0, rig: null, hp: HP[kind], wary: 0, diedAt: 0, respawnAt: 0 };
     // swap the stand-in for the real animated model as soon as it has streamed in
     void makeAnimal(RIG[kind].model)
       .then((rig) => {
@@ -288,16 +298,29 @@ export function createCritters(
     c.look = rand(-0.7, 0.7);
   }
 
-  function spawn(c: Critter, focus: THREE.Vector3, day: number) {
+  /** Somewhere the player isn't looking (or far enough off that popping in can't be seen). */
+  const unseen = (f: WildFrame) => (x: number, z: number) => {
+    const dx = x - f.focus.x;
+    const dz = z - f.focus.z;
+    const d = Math.hypot(dx, dz) || 1;
+    return d > 55 || (dx * f.view.x + dz * f.view.y) / d < 0.2;
+  };
+
+  function spawn(c: Critter, f: WildFrame) {
+    const focus = f.focus;
+    const day = f.day;
+    const hiddenOk = unseen(f);
     c.active = false;
     c.root.visible = false;
+    c.hp = HP[c.kind];
+    c.wary = 0;
     if (c.kind === 'deer') {
       // herds: join a deer that is already out, else start a new herd in open country
       if (!c.rig) return;
-      const mate = critters.find((o) => o !== c && o.kind === 'deer' && o.active);
+      const mate = critters.find((o) => o !== c && o.kind === 'deer' && o.active && o.mode !== 'dead' && o.wary <= 0);
       const p = mate
-        ? ringPoint(mate.x, mate.z, 2, 7, (x, z) => dry(x, z))
-        : ringPoint(focus.x, focus.z, 30, 55, (x, z) => climateOk(c, x, z) && dry(x, z));
+        ? ringPoint(mate.x, mate.z, 2, 7, (x, z) => dry(x, z) && hiddenOk(x, z))
+        : ringPoint(focus.x, focus.z, 45, 75, (x, z) => climateOk(c, x, z) && dry(x, z) && hiddenOk(x, z));
       if (!p) return;
       c.spot = null;
       c.x = p.x;
@@ -310,7 +333,7 @@ export function createCritters(
     if (c.kind === 'squirrel') {
       if (day < 0.4) return;
       // squirrels forage on the ground around a tree
-      const t = trees.ring(focus.x, focus.z, 9, 26, (s) => climateOk(c, s.x, s.z) && dry(s.x, s.z));
+      const t = trees.ring(focus.x, focus.z, 28, 50, (s) => climateOk(c, s.x, s.z) && dry(s.x, s.z) && hiddenOk(s.x, s.z));
       if (!t) return;
       const a = rand(0, Math.PI * 2);
       const r = t.r + rand(0.6, 2.5);
@@ -321,7 +344,7 @@ export function createCritters(
       c.yaw = rand(0, Math.PI * 2);
       pause(c);
     } else {
-      const b = bushes.ring(focus.x, focus.z, 8, 26, (s) => climateOk(c, s.x, s.z) && dry(s.x, s.z));
+      const b = bushes.ring(focus.x, focus.z, 22, 48, (s) => climateOk(c, s.x, s.z) && dry(s.x, s.z));
       if (b) {
         c.spot = b;
         c.x = b.x;
@@ -329,7 +352,7 @@ export function createCritters(
         c.mode = 'hidden';
         c.timer = rand(0.5, 4);
       } else {
-        const p = ringPoint(focus.x, focus.z, 9, 26, (x, z) => climateOk(c, x, z) && dry(x, z) && world.meadow(x, z) > 0.3);
+        const p = ringPoint(focus.x, focus.z, 28, 50, (x, z) => climateOk(c, x, z) && dry(x, z) && world.meadow(x, z) > 0.3 && hiddenOk(x, z));
         if (!p) return;
         c.spot = null;
         c.x = p.x;
@@ -344,7 +367,8 @@ export function createCritters(
   function dash(c: Critter) {
     const r = c.kind === 'deer' ? rand(3, 8) : c.kind === 'rabbit' ? rand(0.8, 2.5) : c.kind === 'rat' ? rand(0.8, 2.2) : rand(1, 3);
     let a = c.yaw + rand(-1.4, 1.4);
-    if (c.spot && Math.hypot(c.x - c.spot.x, c.z - c.spot.z) > 6) a = Math.atan2(c.spot.x - c.x, c.spot.z - c.z) + rand(-0.6, 0.6);
+    if (c.wary > 0) a = Math.atan2(c.x - lastFocus.x, c.z - lastFocus.z) + rand(-0.8, 0.8);
+    else if (c.spot && Math.hypot(c.x - c.spot.x, c.z - c.spot.z) > 6) a = Math.atan2(c.spot.x - c.x, c.spot.z - c.z) + rand(-0.6, 0.6);
     const tx = c.x + Math.sin(a) * r;
     const tz = c.z + Math.cos(a) * r;
     if (!dry(tx, tz)) return false;
@@ -358,7 +382,10 @@ export function createCritters(
   /** Startled: dash a few metres away, then stop and watch. */
   function startle(c: Critter, focus: THREE.Vector3) {
     const away = Math.atan2(c.x - focus.x, c.z - focus.z) + rand(-0.5, 0.5);
-    const r = c.kind === 'deer' ? rand(18, 30) : rand(3, 6);
+    const r = c.kind === 'deer' ? rand(18, 30) : rand(5, 9);
+    // it won't wander back to the bush it came from, toward the player
+    if (c.kind !== 'squirrel') c.spot = null;
+    c.wary = rand(25, 40);
     c.tx = c.x + Math.sin(away) * r;
     c.tz = c.z + Math.cos(away) * r;
     c.mode = 'flee';
@@ -371,6 +398,7 @@ export function createCritters(
     const away = Math.atan2(c.x - focus.x, c.z - focus.z);
     const ahead = (s: Spot) => Math.abs(wrapAngle(Math.atan2(s.x - c.x, s.z - c.z) - away)) < 1.9;
     if (c.kind === 'deer') return startle(c, focus);
+    c.wary = rand(25, 40);
     const cover = c.kind === 'squirrel' ? (trees.nearest(c.x, c.z, 12, ahead) ?? trees.nearest(c.x, c.z, 6)) : bushes.nearest(c.x, c.z, 14, ahead);
     if (!cover) return startle(c, focus);
     c.spot = cover;
@@ -387,7 +415,9 @@ export function createCritters(
     const { dt } = f;
     const spec = SPEC[c.kind];
     const d = Math.hypot(c.x - f.focus.x, c.z - f.focus.z);
-    const scare = spec.scare + (f.threat > 4.5 ? 3 : 0);
+    if (c.mode === 'dead') return poseDead(c, f);
+    c.wary = Math.max(0, c.wary - dt);
+    const scare = f.sneaking ? spec.scare * 0.4 : spec.scare * (c.wary > 0 ? 1.6 : 1) + (f.threat > 4.5 ? 3 : 0);
     if ((c.mode === 'idle' || c.mode === 'move') && d < scare) startle(c, f.focus);
     else if (c.mode === 'watch' && d < scare * 0.8) bolt(c, f.focus);
     c.timer -= dt;
@@ -397,7 +427,7 @@ export function createCritters(
     switch (c.mode) {
       case 'hidden':
         if (c.timer <= 0) {
-          if (d > 7 && c.spot) {
+          if (d > 14 && c.spot) {
             // peek out on the side facing the player
             const a = Math.atan2(f.focus.x - c.spot.x, f.focus.z - c.spot.z) + rand(-1.2, 1.2);
             c.x = c.spot.x + Math.sin(a) * (c.spot.r + 0.25);
@@ -581,15 +611,75 @@ export function createCritters(
     c.tail.rotation.set(c.kind === 'squirrel' ? wag : 0, c.kind === 'rat' ? Math.sin(t * 3) * 0.3 : c.kind === 'rabbit' ? tailFlick : 0, 0);
   }
 
+  const lastFocus = new THREE.Vector3();
+
+  /** Fall over and lie still: the elk plays its death, the small animals topple onto their side. */
+  function poseDead(c: Critter, f: WildFrame) {
+    const k = Math.min(1, (f.t - c.diedAt) / 0.45);
+    if (c.rig) c.rig.update(k < 1 ? f.dt : 0);
+    if (c.kind !== 'deer' || !c.rig) c.root.rotation.set(0, c.yaw, (Math.PI / 2) * k * k);
+    c.root.position.set(c.x, world.heightAt(c.x, c.z) + (c.kind === 'deer' ? 0 : 0.04 * k), c.z);
+  }
+
   return {
     group,
+    /** Strike every animal `test` accepts. Returns the ones killed by this blow. */
+    hit(test: (a: { x: number; z: number }) => boolean, damage: number, t: number, from: { x: number; z: number }) {
+      const killed: Kind[] = [];
+      for (const c of critters) {
+        if (!c.active || c.mode === 'dead' || c.mode === 'hidden' || !c.root.visible) continue;
+        if (c.mode === 'climb' || c.mode === 'perch' || c.mode === 'descend') continue;
+        if (!test(c)) continue;
+        c.hp -= damage;
+        onRustle(c.x, world.heightAt(c.x, c.z), c.z, 0.3);
+        if (c.hp > 0) {
+          startle(c, new THREE.Vector3(from.x, 0, from.z));
+          continue;
+        }
+        c.mode = 'dead';
+        c.diedAt = t;
+        if (c.rig) c.rig.play('die');
+        killed.push(c.kind);
+      }
+      return killed;
+    },
+    /** Nearest living animal within `r` (for turning to face prey when attacking). */
+    nearest(x: number, z: number, r: number) {
+      let best: { x: number; z: number } | null = null;
+      let bd = r;
+      for (const c of critters) {
+        if (!c.active || c.mode === 'dead' || c.mode === 'hidden' || !c.root.visible) continue;
+        const d = Math.hypot(c.x - x, c.z - z);
+        if (d < bd) {
+          bd = d;
+          best = c;
+        }
+      }
+      return best;
+    },
+    /** Gather any carcass within reach of the player. Returns what was gathered. */
+    gather(x: number, z: number, t: number) {
+      const got: string[] = [];
+      for (const c of critters) {
+        if (c.mode !== 'dead' || t - c.diedAt < 0.6 || Math.hypot(c.x - x, c.z - z) > 1.8) continue;
+        got.push(GAME_NAMES[c.kind]);
+        c.active = false;
+        c.root.visible = false;
+        c.mode = 'hidden';
+        c.respawnAt = t + rand(60, 120);
+      }
+      return got;
+    },
     update(f: WildFrame) {
       const ready = bushes.count > 0 || trees.count > 0;
+      lastFocus.copy(f.focus);
       for (const c of critters) {
-        if (!c.active || Math.hypot(c.x - f.focus.x, c.z - f.focus.z) > 45) {
+        const far = Math.hypot(c.x - f.focus.x, c.z - f.focus.z) > 90;
+        if (!c.active || far) {
           c.active = false;
           c.root.visible = false;
-          if (ready && Math.random() < f.dt * 1.5) spawn(c, f.focus, f.day);
+          // new animals arrive slowly, out of sight, and never straight after one was taken
+          if (ready && f.t > c.respawnAt && Math.random() < f.dt * 0.25) spawn(c, f);
           if (!c.active) continue;
         }
         step(c, f);

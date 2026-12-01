@@ -133,6 +133,8 @@ vec3 tTri;
 float tW[${N}];
 int tId[3];
 float tWt[3];
+float tWorn;
+int tBed;
 float wetness;
 // top-down with anti-tiling; steep ground adds side projections so cliffs don't smear. Gradients are
 // taken once up front: sampling inside per-pixel branches would otherwise pick garbage mip levels.
@@ -216,6 +218,17 @@ float splatRough = 0.0;
     splatDiff += tWt[k] * c;
     splatRough += tWt[k] * uRough[i];
   }
+  // trails: a worn bed of packed earth (clay in the desert, scree in the snow) with a ragged edge
+  float tDist = trailDist(p);
+  tWorn = 1.0 - smoothstep(0.95, 1.75, tDist + (tNoise(p * 0.8) - 0.5) * 0.7);
+  tBed = cA.w > 0.5 ? 7 : cA.x > 0.5 ? 11 : 1;
+  if (tWorn > 0.0) {
+    vec3 bc = tSample(uDiff, float(tBed)).rgb * mix(uLush[tBed], uDry[tBed], dry);
+    // the trodden middle is darker and smoother than the loose edges
+    bc *= mix(0.86, 1.04, smoothstep(0.0, 1.2, tDist));
+    splatDiff = mix(splatDiff, bc, tWorn);
+    splatRough = mix(splatRough, uRough[tBed], tWorn);
+  }
   // ice is pale and glassy; mud in the swamp is dark and always wet
   splatDiff = mix(splatDiff, splatDiff * 0.75 + vec3(0.2, 0.24, 0.27), tW[10] * 0.5);
   // field-scale tone: sunlit and shaded swathes, darker hollows of soil
@@ -254,6 +267,7 @@ float roughnessFactor = mix(splatRough, 0.2, wetness);`,
   // small over a whole world for float precision).
   vec3 splatNor = vec3(0.0);
   for (int k = 0; k < 3; k++) if (tWt[k] > 0.0) splatNor += tWt[k] * tSample(uNor, float(tId[k])).xyz;
+  if (tWorn > 0.0) splatNor = mix(splatNor, tSample(uNor, float(tBed)).xyz, tWorn);
   vec3 mapN = splatNor * 2.0 - 1.0;
   mapN.xy *= 1.25;
   vec3 nW = normalize(vWorldNrm);
@@ -263,6 +277,6 @@ float roughnessFactor = mix(splatRough, 0.2, wetness);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'terrain-world-v5';
+  mat.customProgramCacheKey = () => 'terrain-world-v6';
   return mat;
 }
