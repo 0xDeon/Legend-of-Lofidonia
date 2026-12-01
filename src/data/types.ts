@@ -19,4 +19,4 @@ export type Species = {
   ability: { name: string; description: string };
   skins: Skin[];
 };
-export type Selection = { speciesId: string; skinId: string; companions: string[]; weapon?: 'fists' | 'sword' | 'great' | 'axe' };
+export type Selection = { speciesId: string; skinId: string; companions: string[]; weapon?: 'fists' | 'sword' | 'great' | 'axe' | 'bow' };

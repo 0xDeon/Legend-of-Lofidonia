@@ -10,34 +10,21 @@ import { WATER_LEVEL } from './worldgen';
 
 export type Pt = [number, number];
 
-/** Waypoints: the village, then a few places in each region (north is -z). */
+/** Where the trails start and end (north is -z). */
 export const NODES: Record<string, Pt> = {
   village: [0, 0],
-  lakesN: [0, -150],
-  meadowS: [0, 170],
   woodEdge: [-200, -40],
   woodHeart: [-390, -70],
-  woodSouth: [-330, 110],
-  flatsEdge: [200, -40],
-  flatsHeart: [390, -70],
   flatsSouth: [330, 110],
-  iceMid: [0, -440],
-  iceWest: [-320, -410],
-  iceEast: [320, -410],
-  swampNorth: [-420, 230],
-  swampHeart: [-330, 360],
-  swampSouth: [-150, 470],
-  dunesNorth: [420, 230],
-  oasis: [300, 282],
-  dunesSouth: [150, 470],
 };
 
-export const EDGES: [string, string][] = [
-  ['village', 'lakesN'], ['village', 'meadowS'], ['village', 'woodEdge'], ['village', 'flatsEdge'],
-  ['woodEdge', 'woodHeart'], ['woodEdge', 'woodSouth'], ['flatsEdge', 'flatsHeart'], ['flatsEdge', 'flatsSouth'],
-  ['lakesN', 'iceMid'], ['iceMid', 'iceWest'], ['iceMid', 'iceEast'], ['woodHeart', 'iceWest'], ['flatsHeart', 'iceEast'],
-  ['woodSouth', 'swampNorth'], ['swampNorth', 'swampHeart'], ['swampHeart', 'swampSouth'], ['meadowS', 'swampSouth'],
-  ['flatsSouth', 'dunesNorth'], ['dunesNorth', 'oasis'], ['oasis', 'dunesSouth'], ['meadowS', 'dunesSouth'],
+/**
+ * Just two trails, each one continuous walk: west from the village deep into the Whispering
+ * Greenwood, and south-east out across Ember Flats. Everything else is left wild.
+ */
+export const TRAILS: string[][] = [
+  ['village', 'woodEdge', 'woodHeart'],
+  ['village', 'flatsSouth'],
 ];
 
 /** Path half-width (m) of the worn strip; the ground frays out to twice that. */
@@ -162,7 +149,31 @@ export function buildTrails(h: Float32Array, n: number, step: number, half: numb
   for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) coarse[j * m + i] = h[j * k * n + i * k];
   const grid: Grid = { h: coarse, n: m, step: step * k, half };
   const reuse = new Uint8Array(m * m);
-  return EDGES.map(([a, b], e) => soften(route(grid, NODES[a], NODES[b], reuse), e * 7.3));
+  return TRAILS.map((stops, e) => {
+    // detour through waypoints pushed off the straight line, alternating sides, so the trail
+    // swings back and forth in long bends instead of running ruler-straight
+    const pts: Pt[] = [];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const [ax, az] = NODES[stops[i]];
+      const [bx, bz] = NODES[stops[i + 1]];
+      const len = Math.hypot(bx - ax, bz - az);
+      const nx = -(bz - az) / len;
+      const nz = (bx - ax) / len;
+      const bends = Math.max(2, Math.round(len / 70));
+      const via: Pt[] = [[ax, az]];
+      for (let k = 1; k < bends; k++) {
+        const f = k / bends;
+        const swing = (k % 2 ? 1 : -1) * (22 + 14 * (noise2(e * 13.1 + k, i * 3.7) * 0.5 + 0.5));
+        via.push([ax + (bx - ax) * f + nx * swing, az + (bz - az) * f + nz * swing]);
+      }
+      via.push([bx, bz]);
+      for (let k = 0; k < via.length - 1; k++) {
+        const leg = route(grid, via[k], via[k + 1], reuse);
+        pts.push(...(pts.length ? leg.slice(1) : leg));
+      }
+    }
+    return soften(pts, e * 7.3);
+  });
 }
 
 /**

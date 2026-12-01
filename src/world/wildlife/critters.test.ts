@@ -43,7 +43,7 @@ test('a killed animal can be gathered once, and does not come straight back', ()
   frame.focus.set(prey.x + 1, 0, prey.z);
   frame.sneaking = true;
   const killed = critters.hit((a) => Math.hypot(a.x - prey.x, a.z - prey.z) < 0.01, 999, frame.t, { x: prey.x + 1, z: prey.z });
-  expect(killed).toHaveLength(1);
+  expect(killed.killed).toHaveLength(1);
   frame.t += 1;
   const got = critters.gather(prey.x, prey.z, frame.t);
   expect(got).toHaveLength(1);

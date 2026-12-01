@@ -766,3 +766,25 @@ body.is-mouse-locked .hud-hint { opacity: 0; }
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
 .hud-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+/* bow drawn: the cursor becomes a ring crosshair */
+body.is-aiming .hud-cursor {
+  opacity: 1;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  background: transparent;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(13, 18, 48, 0.45), inset 0 0 0 1px rgba(13, 18, 48, 0.35);
+}
+body.is-aiming .hud-cursor::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  margin: -1.5px 0 0 -1.5px;
+  border-radius: 50%;
+  background: #fff;
+}

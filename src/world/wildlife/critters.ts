@@ -3,7 +3,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { rand, ringPoint, wrapAngle, type Spot, type SpotIndex, type WildFrame, type WildWorld } from './common';
 import { makeAnimal, type AnimalName, type AnimalRig } from './models';
 
-type Kind = 'rabbit' | 'squirrel' | 'rat' | 'deer';
+export type Kind = 'rabbit' | 'squirrel' | 'rat' | 'deer';
+/** Body height (m) and radius per kind, for arrows. */
+export const ANIMAL_SIZE: Record<Kind, { h: number; r: number }> = {
+  rabbit: { h: 0.5, r: 0.3 },
+  squirrel: { h: 0.35, r: 0.25 },
+  rat: { h: 0.25, r: 0.22 },
+  deer: { h: 1.9, r: 0.65 },
+};
 
 // ------------------------------------------------------------------ models (forward +z, feet on y=0)
 
@@ -623,13 +630,15 @@ export function createCritters(
 
   return {
     group,
-    /** Strike every animal `test` accepts. Returns the ones killed by this blow. */
-    hit(test: (a: { x: number; z: number }) => boolean, damage: number, t: number, from: { x: number; z: number }) {
+    /** Strike every animal `test` accepts. Returns how many were struck and which kinds died. */
+    hit(test: (a: { x: number; z: number; kind: Kind }) => boolean, damage: number, t: number, from: { x: number; z: number }) {
       const killed: Kind[] = [];
+      let struck = 0;
       for (const c of critters) {
         if (!c.active || c.mode === 'dead' || c.mode === 'hidden' || !c.root.visible) continue;
         if (c.mode === 'climb' || c.mode === 'perch' || c.mode === 'descend') continue;
         if (!test(c)) continue;
+        struck++;
         c.hp -= damage;
         onRustle(c.x, world.heightAt(c.x, c.z), c.z, 0.3);
         if (c.hp > 0) {
@@ -641,7 +650,7 @@ export function createCritters(
         if (c.rig) c.rig.play('die');
         killed.push(c.kind);
       }
-      return killed;
+      return { struck, killed };
     },
     /** Nearest living animal within `r` (for turning to face prey when attacking). */
     nearest(x: number, z: number, r: number) {
