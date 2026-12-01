@@ -98,8 +98,13 @@ function buildBeam(): THREE.Mesh {
   return beam;
 }
 
-function buildBanner(): THREE.Mesh {
-  const tex = canvasTex(256, 768, (c) => {
+/** A hanging banner with a sponsor logo in its dark oval. `mirrored` banners are flipped in the scene, so the logo is drawn pre-flipped. */
+function buildBanner(logo: string, mirrored: boolean): THREE.Mesh {
+  const S = 2;
+  let ctx: CanvasRenderingContext2D | null = null;
+  const tex = canvasTex(256 * S, 768 * S, (c) => {
+    ctx = c;
+    c.scale(S, S);
     c.fillStyle = '#28323f';
     c.fillRect(0, 0, 256, 768);
     for (let i = 0; i < 3000; i++) {
@@ -118,6 +123,26 @@ function buildBanner(): THREE.Mesh {
     c.fillStyle = '#3d7fe0';
     c.fillRect(214, 140, 18, 520);
   });
+  const img = new Image();
+  img.onload = () => {
+    const c = ctx!;
+    const box = 168;
+    const k = Math.min(box / img.width, box / img.height);
+    const w = img.width * k;
+    const h = img.height * k;
+    c.save();
+    c.translate(118, 430);
+    if (mirrored) c.scale(-1, 1);
+    const glow = c.createRadialGradient(0, 0, 0, 0, 0, box * 0.75);
+    glow.addColorStop(0, 'rgba(77,162,255,0.28)');
+    glow.addColorStop(1, 'rgba(77,162,255,0)');
+    c.fillStyle = glow;
+    c.fillRect(-box, -box, box * 2, box * 2);
+    c.drawImage(img, -w / 2, -h / 2, w, h);
+    c.restore();
+    tex.needsUpdate = true;
+  };
+  img.src = logo;
   const geo = new THREE.PlaneGeometry(1.7, 5.6, 8, 28);
   geo.userData.base = (geo.attributes.position.array as Float32Array).slice();
   const m = new THREE.Mesh(
@@ -156,7 +181,7 @@ export function buildStage(scene: THREE.Scene) {
   const { group: platform, spinA, spinB } = buildPlatform();
   scene.add(platform, buildBeam());
   const banners = [-1, 1].map((s) => {
-    const b = buildBanner();
+    const b = buildBanner(s < 0 ? '/brand/sui.svg' : '/brand/lofi.png', s > 0);
     b.position.set(s * 4.0, 3.1, -4);
     b.rotation.y = -s * 0.3;
     b.scale.setScalar(0.85);
