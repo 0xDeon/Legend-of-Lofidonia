@@ -88,3 +88,24 @@ test('left alone, the startled animal runs once the stare is over', () => {
   run(2);
   expect(Math.hypot(prey.x - start.x, prey.z - start.z)).toBeGreaterThan(2);
 });
+
+test('online: a follower mirrors the host’s animals, and its blows go to the host', () => {
+  const host = setup();
+  const guest = setup();
+  host.run(60);
+  const hits: number[] = [];
+  guest.critters.setFollower({ hit: (i) => hits.push(i), gather: () => {} });
+  guest.critters.apply(host.critters.snapshot(), host.frame.t);
+  guest.run(0.3);
+  const prey = host.critters.nearest(0, 0, 100)!;
+  const mirror = guest.critters.nearest(prey.x, prey.z, 0.5);
+  expect(mirror).not.toBeNull();
+  // the guest strikes: nothing dies there, the blow is sent to the host
+  const r = guest.critters.hit((a) => Math.hypot(a.x - prey.x, a.z - prey.z) < 0.5, 999, guest.frame.t, { x: prey.x + 1, z: prey.z });
+  expect(r.killed).toEqual([]);
+  expect(hits).toHaveLength(1);
+  // the host applies it; the next update shows the animal dead on the guest too
+  expect(host.critters.hitAt(hits[0], 999, host.frame.t, { x: prey.x + 1, z: prey.z }).killed).toHaveLength(1);
+  guest.critters.apply(host.critters.snapshot(), host.frame.t);
+  expect(guest.critters.nearest(prey.x, prey.z, 0.5)).toBeNull(); // dead animals are not 'nearest'
+});
