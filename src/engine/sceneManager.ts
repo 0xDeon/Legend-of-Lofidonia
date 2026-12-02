@@ -51,6 +51,10 @@ export function createApp(container: HTMLElement): App {
       else o.matrixWorld.copy(o.matrix);
       o.matrixWorldNeedsUpdate = false;
       parentMoved = true;
+      // a skinned mesh bound in 'attached' mode keeps the inverse of its world matrix (three.js does this
+      // in SkinnedMesh.updateMatrixWorld, which this walk replaces); without it the body is drawn offset
+      const sk = o as THREE.SkinnedMesh;
+      if (sk.isSkinnedMesh && sk.bindMode === 'attached') sk.bindMatrixInverse.copy(sk.matrixWorld).invert();
     }
     const kids = o.children;
     for (let i = 0; i < kids.length; i++) if (kids[i].visible) updateVisible(kids[i], parentMoved);

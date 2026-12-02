@@ -3,6 +3,8 @@ import { createCharacter, type Character } from '../characters/character';
 import { HEROES } from '../data/roster';
 import { CROUCH_SPEED, SWIM_SPEED } from '../game/actor';
 import { RUN_SPEED, WALK_SPEED, lerpAngle } from '../game/movement';
+import { SEAT_HEIGHT, horseGait, makeHorse } from '../game/stables';
+import type { AnimalRig } from '../world/wildlife/models';
 import type { SessionStart } from './client';
 import type { PlayerState, Relay } from './protocol';
 
@@ -15,6 +17,8 @@ type Remote = {
   yaw: number;
   tag: HTMLElement;
   gone: boolean;
+  /** their horse while they ride (loading: 'loading') */
+  horse: AnimalRig | 'loading' | null;
 };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -31,7 +35,7 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
     tag.textContent = m.user;
     tag.hidden = true;
     ui.appendChild(tag);
-    const r: Remote = { user: m.user, char: null, target: null, pos: new THREE.Vector3(), yaw: 0, tag, gone: false };
+    const r: Remote = { user: m.user, char: null, target: null, pos: new THREE.Vector3(), yaw: 0, tag, gone: false, horse: null };
     remotes.set(m.user, r);
     const species = HEROES.find((h) => h.id === m.hero) ?? HEROES[0];
     createCharacter(species, species.skins[0]).then((c) => {
@@ -42,7 +46,12 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
     });
   }
 
+  function dropHorse(r: Remote) {
+    if (r.horse && r.horse !== 'loading') r.horse.object.removeFromParent();
+    r.horse = null;
+  }
   function drop(r: Remote) {
+    dropHorse(r);
     r.gone = true;
     r.char?.dispose();
     r.char?.root.removeFromParent();
@@ -94,12 +103,38 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
         const c = r.char;
         c.root.position.copy(r.pos);
         c.root.rotation.y = r.yaw;
+        if (s.ride) {
+          // on horseback: a saddled horse under them, the rider seated
+          if (!r.horse) {
+            r.horse = 'loading';
+            void makeHorse().then((h) => {
+              if (!alive || r.gone || r.horse !== 'loading') return;
+              r.horse = h;
+              scene.add(h.object);
+            });
+          }
+          if (r.horse && r.horse !== 'loading') {
+            r.horse.object.position.copy(r.pos);
+            r.horse.object.rotation.y = r.yaw;
+            horseGait(r.horse, s.speed);
+            r.horse.update(dt);
+          }
+          c.root.position.y += SEAT_HEIGHT - 0.62;
+          c.setGrounding(false);
+          c.setOverride('Sitting_Idle_Loop');
+          c.play('idle');
+        } else {
+          if (r.horse) {
+            dropHorse(r);
+            c.setOverride(null);
+          }
         c.setGrounding(s.mode !== 'swim' && s.mode !== 'climb' && s.grounded);
         if (s.mode === 'swim') c.play(s.speed > 0.5 ? 'swim' : 'swimIdle', clamp(s.speed / SWIM_SPEED, 0.7, 1.4));
         else if (s.mode === 'crouch' || s.mode === 'slide') c.play(s.speed > 0.3 && s.mode === 'crouch' ? 'crawl' : 'crouch', clamp(s.speed / CROUCH_SPEED, 0.6, 1.3));
         else if (s.mode === 'climb') c.play('idle', 1);
         else if (s.mode !== 'roll' && !s.grounded) c.play('fall', 1);
         else if (s.mode !== 'roll') c.locomote(s.speed, WALK_SPEED, RUN_SPEED);
+        }
         c.update(dt);
 
         // name tag over the head

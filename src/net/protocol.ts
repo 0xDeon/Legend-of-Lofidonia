@@ -13,6 +13,8 @@ export type PlayerState = {
   mode: string;
   grounded: boolean;
   hp: number;
+  /** 1 while on horseback */
+  ride?: number;
 };
 
 /** One enemy as the session host sends it: id, x, z, yaw, hp, state, speed, kind (story enemies are spawned on the fly). */

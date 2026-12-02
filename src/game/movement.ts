@@ -16,6 +16,9 @@ export type PlayerState = {
 };
 
 /** Normal pace (a jog) and sprint, m/s: what the run clips show at hero size, so they play near 1x. */
+/** Moving at other than foot pace: normal and sprint speed (m/s) and how fast the heading turns. */
+export type Gait = { walk: number; run: number; turn: number };
+
 export const WALK_SPEED = 3.5;
 export const RUN_SPEED = 6;
 const JUMP_SPEED = 7.5;
@@ -67,10 +70,12 @@ export function stepPlayer(
   dt: number,
   heightAt: (x: number, z: number) => number,
   bound: number,
+  /** Speeds and turn rate other than on foot (riding). */
+  gait?: Gait,
 ): PlayerState {
   const dir = moveDirection(input, cameraYaw);
   const moving = dir.x !== 0 || dir.z !== 0;
-  const max = input.sprint ? RUN_SPEED : WALK_SPEED;
+  const max = input.sprint ? (gait?.run ?? RUN_SPEED) : (gait?.walk ?? WALK_SPEED);
 
   let { x, y, z, vx, vy, vz, yaw, grounded, airTime, jumpBuffer } = s;
 
@@ -86,7 +91,7 @@ export function stepPlayer(
     vx += (dir.x * target - vx) * blend;
     vz += (dir.z * target - vz) * blend;
   }
-  if (moving) yaw = lerpAngle(yaw, Math.atan2(dir.x, dir.z), Math.min(1, dt * (grounded ? TURN_GROUND : TURN_AIR)));
+  if (moving) yaw = lerpAngle(yaw, Math.atan2(dir.x, dir.z), Math.min(1, dt * (grounded ? (gait?.turn ?? TURN_GROUND) : TURN_AIR)));
 
   // horizontal move with steep-slope blocking
   let nx = Math.max(-bound, Math.min(bound, x + vx * dt));

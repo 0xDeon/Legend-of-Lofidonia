@@ -74,7 +74,8 @@ function regionCentres(): { name: string; x: number; z: number }[] {
   return [...acc].filter(([, a]) => a.c > 4).map(([name, a]) => ({ name, x: a.x / a.c, z: a.z / a.c }));
 }
 
-export function createMinimap(parent: HTMLElement) {
+/** `places`: extra named spots labelled on the full map (the stables). */
+export function createMinimap(parent: HTMLElement, places: { name: string; x: number; z: number }[] = []) {
   const wrap = document.createElement('div');
   wrap.className = 'hud-map';
   wrap.innerHTML = '<canvas></canvas><span class="hud-map-n">N</span><span class="hud-map-region"></span>';
@@ -180,7 +181,7 @@ export function createMinimap(parent: HTMLElement) {
       closeHint.textContent = `${closeLabel} to close`;
       if (!labelled) {
         labelled = true;
-        labels.innerHTML = regionCentres()
+        labels.innerHTML = [...regionCentres(), ...places]
           .map((r) => `<span style="left:${((r.x + WORLD_HALF) / (WORLD_HALF * 2)) * 100}%;top:${((r.z + WORLD_HALF) / (WORLD_HALF * 2)) * 100}%">${r.name}</span>`)
           .join('');
       }
