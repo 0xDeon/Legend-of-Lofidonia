@@ -1,0 +1,264 @@
+import { randomInt } from 'node:crypto';
+import type { Db } from './db.ts';
+import { MAX_PARTY, NAME_RULE, POINTS, type ClientMsg, type Member, type Mode, type ServerMsg } from '../src/net/protocol.ts';
+
+/** One open connection; `user` is set once it has signed in. */
+export type Conn = { send(msg: ServerMsg): void; user?: string };
+
+type Party = { id: number; leader: string; members: string[]; session: { mode: Mode; host: string } | null };
+
+/**
+ * Presence, friends, party invites and in-game relay. Accounts and friendships live in the database;
+ * who is online, parties and invites live only in memory.
+ */
+export function createHub(db: Db) {
+  const online = new Map<string, Conn>(); // by lower-case name
+  const parties = new Map<number, Party>();
+  const partyOf = new Map<string, number>(); // lower-case name -> party id
+  const invites = new Map<string, Set<string>>(); // invitee (lower) -> inviter display names
+  const heroes = new Map<string, string>(); // each player's chosen hero follows them from party to party
+  const lastScores = new Map<string, number[]>(); // recent score times per player, to cap spam
+  let nextParty = 1;
+  const k = (n: string) => n.toLowerCase();
+
+  const to = (user: string, msg: ServerMsg) => online.get(k(user))?.send(msg);
+  const partyFor = (user: string) => {
+    const id = partyOf.get(k(user));
+    return id === undefined ? undefined : parties.get(id);
+  };
+  const members = (p: Party): Member[] =>
+    p.members.map((u) => ({ user: u, hero: heroes.get(k(u)) ?? 'lofi', online: online.has(k(u)) }));
+
+  function pushSocial(user: string) {
+    if (!online.has(k(user))) return;
+    to(user, {
+      t: 'social',
+      friends: db.friends(user).map((f) => ({ user: f, online: online.has(k(f)), inParty: (partyFor(f)?.members.length ?? 0) > 1 })),
+      requests: db.requests(user),
+      invites: [...(invites.get(k(user)) ?? [])],
+    });
+  }
+  /** Friends see each other come online, go offline, and join parties. */
+  function pushFriendsOf(user: string) {
+    for (const f of db.friends(user)) pushSocial(f);
+  }
+  function pushParty(p: Party) {
+    const msg: ServerMsg = { t: 'party', leader: p.leader, members: members(p), inSession: p.session !== null };
+    for (const u of p.members) to(u, msg);
+  }
+
+  function partyOfOne(user: string): Party {
+    const existing = partyFor(user);
+    if (existing) return existing;
+    const p: Party = { id: nextParty++, leader: user, members: [user], session: null };
+    parties.set(p.id, p);
+    partyOf.set(k(user), p.id);
+    return p;
+  }
+
+  function leave(user: string) {
+    const p = partyFor(user);
+    if (!p) return;
+    p.members = p.members.filter((u) => k(u) !== k(user));
+    partyOf.delete(k(user));
+    if (!p.members.length) {
+      parties.delete(p.id);
+      return;
+    }
+    if (k(p.leader) === k(user)) p.leader = p.members[0];
+    if (p.session) {
+      for (const u of p.members) to(u, { t: 'peer.left', user });
+      if (k(p.session.host) === k(user)) p.session.host = p.leader;
+    }
+    pushParty(p);
+    for (const u of p.members) pushFriendsOf(u);
+  }
+
+  function signIn(conn: Conn, user: string, token: string) {
+    // one connection per account: a newer sign-in replaces the older one
+    const prev = online.get(k(user));
+    if (prev && prev !== conn) {
+      prev.user = undefined;
+      prev.send({ t: 'auth.err', msg: 'Signed in somewhere else.' });
+    }
+    conn.user = user;
+    online.set(k(user), conn);
+    conn.send({ t: 'auth.ok', user, token });
+    conn.send({ t: 'points', total: db.points(user), gained: 0, why: '' });
+    pushSocial(user);
+    pushFriendsOf(user);
+    const p = partyOfOne(user);
+    pushParty(p);
+  }
+
+  function handle(conn: Conn, m: ClientMsg) {
+    if (m.t === 'register') {
+      if (!NAME_RULE.test(m.user)) return conn.send({ t: 'auth.err', msg: 'Usernames are 3 to 16 letters, numbers or _.' });
+      if (typeof m.pass !== 'string' || m.pass.length < 6) return conn.send({ t: 'auth.err', msg: 'Passwords need at least 6 characters.' });
+      const token = db.register(m.user, m.pass);
+      if (!token) return conn.send({ t: 'auth.err', msg: 'That username is taken.' });
+      return signIn(conn, m.user, token);
+    }
+    if (m.t === 'login') {
+      const r = typeof m.pass === 'string' ? db.login(String(m.user), m.pass) : null;
+      if (!r) return conn.send({ t: 'auth.err', msg: 'Wrong username or password.' });
+      return signIn(conn, r.name, r.token);
+    }
+    if (m.t === 'resume') {
+      const name = db.resume(String(m.token));
+      if (!name) return conn.send({ t: 'auth.err', msg: 'Please sign in again.' });
+      return signIn(conn, name, m.token);
+    }
+
+    const me = conn.user;
+    if (!me) return conn.send({ t: 'err', msg: 'Sign in first.' });
+
+    switch (m.t) {
+      case 'logout':
+        db.logout(me);
+        close(conn);
+        return;
+      case 'friend.add': {
+        const other = db.name(String(m.user));
+        if (!other) return conn.send({ t: 'err', msg: `No player called ${m.user}.` });
+        if (k(other) === k(me)) return conn.send({ t: 'err', msg: 'That is you.' });
+        if (db.areFriends(me, other)) return conn.send({ t: 'err', msg: `${other} is already your friend.` });
+        db.request(me, other);
+        pushSocial(me);
+        pushSocial(other);
+        return;
+      }
+      case 'friend.accept': {
+        if (!db.requests(me).some((r) => k(r) === k(m.user))) return;
+        db.accept(me, m.user);
+        pushSocial(me);
+        pushSocial(m.user);
+        return;
+      }
+      case 'friend.remove':
+        db.remove(me, m.user);
+        pushSocial(me);
+        pushSocial(m.user);
+        return;
+      case 'party.invite': {
+        const other = db.name(String(m.user));
+        if (!other || !db.areFriends(me, other)) return conn.send({ t: 'err', msg: 'You can only invite friends.' });
+        if (!online.has(k(other))) return conn.send({ t: 'err', msg: `${other} is offline.` });
+        const p = partyOfOne(me);
+        if (p.members.length >= MAX_PARTY) return conn.send({ t: 'err', msg: `Parties hold ${MAX_PARTY} players.` });
+        if (p.members.some((u) => k(u) === k(other))) return;
+        let set = invites.get(k(other));
+        if (!set) invites.set(k(other), (set = new Set()));
+        set.add(me);
+        pushSocial(other);
+        return;
+      }
+      case 'party.decline':
+        invites.get(k(me))?.delete(m.from);
+        pushSocial(me);
+        return;
+      case 'party.accept': {
+        const set = invites.get(k(me));
+        const from = [...(set ?? [])].find((u) => k(u) === k(m.from));
+        if (!from) return conn.send({ t: 'err', msg: 'That invite has expired.' });
+        set!.delete(from);
+        if (!online.has(k(from))) {
+          pushSocial(me);
+          return conn.send({ t: 'err', msg: `${from} went offline.` });
+        }
+        const target = partyOfOne(from);
+        if (target.session) return conn.send({ t: 'err', msg: `${from}'s party is already playing.` });
+        if (target.members.length >= MAX_PARTY) return conn.send({ t: 'err', msg: 'That party is full.' });
+        leave(me);
+        target.members.push(me);
+        partyOf.set(k(me), target.id);
+        pushParty(target);
+        pushSocial(me);
+        for (const u of target.members) pushFriendsOf(u);
+        return;
+      }
+      case 'party.leave':
+        leave(me);
+        pushParty(partyOfOne(me));
+        return;
+      case 'party.hero': {
+        heroes.set(k(me), String(m.hero).slice(0, 40));
+        pushParty(partyOfOne(me));
+        return;
+      }
+      case 'party.start': {
+        const p = partyOfOne(me);
+        if (k(p.leader) !== k(me)) return conn.send({ t: 'err', msg: 'Only the party leader can start.' });
+        const mode: Mode = m.mode === 'expedition' ? 'expedition' : 'story';
+        p.session = { mode, host: me };
+        const msg: ServerMsg = { t: 'session.start', mode, host: me, seed: randomInt(1, 2 ** 31), members: members(p) };
+        for (const u of p.members) to(u, msg);
+        pushParty(p);
+        return;
+      }
+      case 'session.end': {
+        const p = partyFor(me);
+        if (!p?.session) return;
+        if (k(p.leader) === k(me)) {
+          p.session = null;
+          for (const u of p.members) to(u, { t: 'session.end' });
+          pushParty(p);
+        } else {
+          // a member heading back to the menu leaves the session (and the party) without ending it for the rest
+          leave(me);
+          pushParty(partyOfOne(me));
+        }
+        return;
+      }
+      case 'score': {
+        // expedition only; the host reports kills (its game runs the enemies), anyone reports game they took
+        const p = partyFor(me);
+        const n = POINTS[String(m.kind)];
+        if (!p?.session || p.session.mode !== 'expedition' || !n) return;
+        if (m.why === 'kill' && k(p.session.host) !== k(me)) return;
+        const now = Date.now();
+        const recent = (lastScores.get(k(me)) ?? []).filter((x) => now - x < 1000);
+        if (recent.length >= 6) return;
+        recent.push(now);
+        lastScores.set(k(me), recent);
+        for (const u of p.members) to(u, { t: 'points', total: db.addPoints(u, n), gained: n, why: String(m.kind) });
+        return;
+      }
+      case 'relay': {
+        const p = partyFor(me);
+        if (!p?.session) return;
+        for (const u of p.members) if (k(u) !== k(me)) to(u, { t: 'relay', from: me, data: m.data });
+        return;
+      }
+    }
+  }
+
+  function close(conn: Conn) {
+    const me = conn.user;
+    if (!me || online.get(k(me)) !== conn) return;
+    online.delete(k(me));
+    conn.user = undefined;
+    invites.delete(k(me));
+    heroes.delete(k(me));
+    for (const set of invites.values()) for (const u of set) if (k(u) === k(me)) set.delete(u);
+    leave(me);
+    pushFriendsOf(me);
+  }
+
+  return {
+    /** Feed one raw message from a connection. Bad input is ignored. */
+    message(conn: Conn, raw: string) {
+      let m: ClientMsg;
+      try {
+        m = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      if (!m || typeof m !== 'object' || typeof (m as { t?: unknown }).t !== 'string') return;
+      handle(conn, m);
+    },
+    close,
+  };
+}
+
+export type Hub = ReturnType<typeof createHub>;

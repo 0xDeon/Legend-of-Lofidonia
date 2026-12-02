@@ -85,6 +85,8 @@ function buildWater(): THREE.Mesh {
     opacity: 0.9,
     ior: 1.33,
     specularIntensity: 1,
+    // seen from underneath too: dive and look up and the surface is still there
+    side: THREE.DoubleSide,
   });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTime = wind.time;
@@ -403,6 +405,7 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
         if (spec.wind && farParts) for (const p of farParts) if (p.mat.side === THREE.DoubleSide) applyWind(p.mat, 1, spec.wind);
         const f = scatterField(parts, places, { far: spec.far, lod: spec.lod?.at ?? spec.autoLod, farParts, shadow: spec.shadow, castShadow: spec.cast });
         fields.push(f);
+        f.group.matrixAutoUpdate = false;
         scene.add(f.group);
         if (spec.collide) for (const p of places) colliders.add(p.x, p.z, spec.collide * p.scale);
         if (spec.height[1] > 5) wild.addTrees(places.map((p) => ({ x: p.x, z: p.z, r: Math.max(0.15, (spec.collide ?? 0.03) * p.scale * 0.55) })));
@@ -474,8 +477,15 @@ export function buildWorld(scene: THREE.Scene) {
   const sunLight = new THREE.Color();
   const windNow = new THREE.Vector2();
   let tick = 0;
+  let underwater = false;
   return {
     colliders,
+    /** Is the camera below the water's surface (set each update)? */
+    get underwater() {
+      return underwater;
+    },
+    /** the wildlife scene group (dev probes) */
+    wildlifeGroup: wildlife.group,
     hunt: wildlife.hunt,
     setSneaking: wildlife.setSneaking,
     env: weather.env,
@@ -492,6 +502,12 @@ export function buildWorld(scene: THREE.Scene) {
         landPrimed = true;
         moonOnWater.dir.value.copy(weather.sunDir);
         moonOnWater.strength.value = THREE.MathUtils.smoothstep(e.night, 0.4, 0.9) * (1 - overcast);
+        // under the surface: thick blue-green haze, dimmer by night
+        underwater = camera.position.y < WATER_LEVEL - 0.05 && heightAt(camera.position.x, camera.position.z) < WATER_LEVEL;
+        if (underwater) {
+          fog.color.setRGB(0.04, 0.2, 0.24).multiplyScalar(1 - e.night * 0.75);
+          fog.density = 0.11;
+        }
       }
       windNow.copy(wind.dir.value).multiplyScalar(0.6 + weather.env.wind * 2.2);
       hub.update(t, dt, windNow, camera as THREE.PerspectiveCamera | undefined, weather.env.night);

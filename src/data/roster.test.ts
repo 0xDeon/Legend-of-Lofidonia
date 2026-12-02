@@ -37,7 +37,7 @@ test('every hero has its own name, ability and an emote from the set', () => {
 });
 
 test('companions are the other species', () => {
-  expect(COMPANIONS.map((c) => c.id)).toEqual(['mossling', 'embertail', 'glimmerhorn', 'cogling']);
+  expect(COMPANIONS.map((c) => c.id)).toEqual(['rhea', 'odo', 'mossling', 'embertail', 'glimmerhorn', 'cogling']);
   expect(MAX_COMPANIONS).toBe(2);
 });
 

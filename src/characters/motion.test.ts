@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { faceForward, gaitWeights, hipsYaw } from './motion';
+import { faceForward, gaitBlend, hipsYaw } from './motion';
 
 const Y = new THREE.Vector3(0, 1, 0);
 const yawQ = (deg: number) => new THREE.Quaternion().setFromAxisAngle(Y, THREE.MathUtils.degToRad(deg));
@@ -45,15 +45,17 @@ test('faceForward leaves spinning clips and already-forward clips alone', () => 
   expect(faceForward(fwd, ident, ident)).toBe(fwd);
 });
 
-test('gait weights blend idle, walk and run smoothly and always sum to 1', () => {
-  let prev = gaitWeights(0, 2, 6);
-  expect(prev).toEqual({ idle: 1, walk: 0, run: 0 });
-  for (let s = 0.05; s <= 8; s += 0.05) {
-    const w = gaitWeights(s, 2, 6);
-    expect(w.idle + w.walk + w.run).toBeCloseTo(1, 6);
-    for (const k of ['idle', 'walk', 'run'] as const) expect(Math.abs(w[k] - prev[k])).toBeLessThan(0.08);
+test('gait blend cross-fades neighbouring gaits smoothly and always sums to 1', () => {
+  const refs = [0, 1.2, 4.5, 9];
+  let prev = gaitBlend(0, refs);
+  expect(prev).toEqual([1, 0, 0, 0]);
+  for (let s = 0.05; s <= 11; s += 0.05) {
+    const w = gaitBlend(s, refs);
+    expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+    for (let i = 0; i < 4; i++) expect(Math.abs(w[i] - prev[i])).toBeLessThan(0.1);
     prev = w;
   }
-  expect(gaitWeights(6, 2, 6).run).toBeCloseTo(1, 6);
-  expect(gaitWeights(2, 2, 6).walk).toBeCloseTo(1, 6);
+  expect(gaitBlend(1.2, refs)[1]).toBeCloseTo(1, 6);
+  expect(gaitBlend(4.5, refs)[2]).toBeCloseTo(1, 6);
+  expect(gaitBlend(12, refs)[3]).toBeCloseTo(1, 6);
 });

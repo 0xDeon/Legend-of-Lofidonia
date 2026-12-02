@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 
 const RES = 512;
-const ROWS_PER_FRAME = 16;
+const ROWS_PER_FRAME = 4;
+/** Frames between texture uploads: the shadows creep slowly, a 1 MB upload every frame is waste. */
+const UPLOAD_EVERY = 4;
 const MAX_DIST = 260;
 
 /**
@@ -54,6 +56,7 @@ export function createTerrainLight(worldHalf: number, heightAt: (x: number, z: n
 
   const dir = new THREE.Vector3(0, 1, 0);
   let row = 0;
+  let frames = 0;
 
   function shadeRow(j: number) {
     const horiz = Math.hypot(dir.x, dir.z);
@@ -87,7 +90,7 @@ export function createTerrainLight(worldHalf: number, heightAt: (x: number, z: n
         shadeRow(row);
         row = (row + 1) % RES;
       }
-      tex.needsUpdate = true;
+      if (++frames % UPLOAD_EVERY === 0) tex.needsUpdate = true;
     },
     /** Shade the whole map at once (first frame, so there's no visible sweep). */
     prime(lightDir: THREE.Vector3) {

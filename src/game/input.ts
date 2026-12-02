@@ -1,4 +1,6 @@
-import type { ActorInput as Input } from './actor';
+import type { ActorInput } from './actor';
+
+type Input = Omit<ActorInput, 'moveX' | 'moveY'>;
 
 const KEYS: Record<string, keyof Input> = {
   KeyW: 'forward',

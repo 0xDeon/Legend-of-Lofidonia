@@ -157,7 +157,9 @@ export function scatterField(
   placements: Placement[],
   o: { cell?: number; far: number; lod?: number; farParts?: Part[]; shadow?: number; castShadow?: boolean },
 ): Field {
-  const size = o.cell ?? (o.far > 200 ? 112 : o.far > 100 ? 72 : 48);
+  // big cells: the renderer walks every batch every frame (twice, with the shadow pass), and the CPU is
+  // the bottleneck, so fewer, larger batches beat finer culling
+  const size = o.cell ?? (o.far > 200 ? 224 : o.far > 100 ? 144 : 96);
   const group = new THREE.Group();
   const buckets = new Map<string, Placement[]>();
   for (const p of placements) {
@@ -176,6 +178,8 @@ export function scatterField(
       const inst = new THREE.InstancedMesh(part.geo, part.mat, n);
       inst.instanceMatrix.array.set(mats);
       inst.computeBoundingSphere();
+      // placed once and never moved: skip the per-frame matrix rebuild
+      inst.matrixAutoUpdate = false;
       inst.castShadow = o.castShadow !== false;
       inst.receiveShadow = true;
       group.add(inst);

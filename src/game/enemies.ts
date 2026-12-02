@@ -4,6 +4,11 @@ import type { Species } from '../data/types';
 import { rng } from '../world/noise';
 import { HUB_RADIUS, WATER_LEVEL, heightAt, slopeAt } from '../world/terrain';
 import { ENEMY_TYPES, applyDamage, newEnemy, stepEnemy, type Enemy, type EnemyKind } from './combat';
+import type { FoeSnap } from '../net/protocol';
+
+export type { FoeSnap };
+/** Another player the enemies can chase and strike (online). */
+export type Target = { user: string; x: number; z: number };
 
 const SPECIES: Record<EnemyKind, Species> = {
   ghoul: {
@@ -17,13 +22,26 @@ const SPECIES: Record<EnemyKind, Species> = {
     stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' },
     skins: [{ id: 'rust', name: 'Rust', tint: '#c98a5a', swatch: ['#c98a5a', '#5a3a2a'] }],
   },
+  // bosses: the cast built from scratch; the demon lord moves like the mutant set, heavy and wide
+  vexra: {
+    id: 'enemy-vexra', name: ENEMY_TYPES.vexra.name, lore: '', theme: '#c86bff', height: 1.95, model: 'chars/vexra',
+    stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' },
+    clips: { idle: 'Fight_Idle', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' },
+    skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#5b4a7a', '#2b2236'] }],
+  },
+  malvoryn: {
+    id: 'enemy-malvoryn', name: ENEMY_TYPES.malvoryn.name, lore: '', theme: '#ff5a2a', height: 2.7, model: 'chars/malvoryn',
+    stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' },
+    clips: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run' },
+    skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#6e1c26', '#1d1a24'] }],
+  },
 };
-const ATTACK: Record<EnemyKind, string> = { ghoul: 'Mutant_Swipe', brute: 'Punch' };
-const HIT: Record<EnemyKind, string> = { ghoul: 'Fight_Hit', brute: 'No' };
-const DEATH: Record<EnemyKind, string> = { ghoul: 'Sword_Death', brute: 'Death' };
+const ATTACK: Record<EnemyKind, string> = { ghoul: 'Mutant_Swipe', brute: 'Punch', vexra: 'Sword_Slash2', malvoryn: 'Mutant_Swipe' };
+const HIT: Record<EnemyKind, string> = { ghoul: 'Fight_Hit', brute: 'No', vexra: 'Fight_Hit', malvoryn: 'Fight_Hit' };
+const DEATH: Record<EnemyKind, string> = { ghoul: 'Sword_Death', brute: 'Death', vexra: 'Sword_Death', malvoryn: 'Death' };
 const RESPAWN = 35;
 
-type Slot = { enemy: Enemy; char: Character | null; bar: HTMLDivElement; diedAt: number; wasState: string };
+type Slot = { enemy: Enemy; char: Character | null; bar: HTMLDivElement; diedAt: number; wasState: string; story?: boolean };
 
 /** Camps of enemies scattered over land, away from the village. */
 function campSpots(n: number): { x: number; z: number }[] {
@@ -44,23 +62,36 @@ function campSpots(n: number): { x: number; z: number }[] {
 
 type EnemySfx = { hit(kind: EnemyKind, at: THREE.Vector3, died: boolean): void; windup(kind: EnemyKind, at: THREE.Vector3): void };
 
-export function createEnemies(scene: THREE.Scene, ui: HTMLElement, sfx?: EnemySfx) {
+/**
+ * Enemy camps. Offline, or as an online session's host, this runs the AI. As another player in a session
+ * (`follower`), the host's snapshots drive the enemies and this player's blows go to `onRemoteHit` for the
+ * host to apply, so everyone fights the same enemies.
+ */
+export function createEnemies(
+  scene: THREE.Scene,
+  ui: HTMLElement,
+  sfx?: EnemySfx,
+  net?: { follower: boolean; onRemoteHit(id: number, damage: number, knock: number, from: { x: number; z: number }): void; onKill(kind: EnemyKind): void },
+) {
   const slots: Slot[] = [];
   let id = 0;
+  /** A new enemy (with its health bar). Story enemies never respawn; a follower takes the host's id. */
+  function add(kind: EnemyKind, x: number, z: number, story = false, forcedId?: number): Slot {
+    const bar = document.createElement('div');
+    bar.className = 'enemy-bar';
+    bar.innerHTML = `<span>${ENEMY_TYPES[kind].name}</span><i><b></b></i>`;
+    bar.hidden = true;
+    ui.appendChild(bar);
+    const eid = forcedId ?? ++id;
+    id = Math.max(id, eid);
+    const slot: Slot = { enemy: newEnemy(kind, x, z, eid), char: null, bar, diedAt: -1, wasState: 'idle', story };
+    slots.push(slot);
+    return slot;
+  }
   const r = rng(7);
   for (const [i, c] of campSpots(7).entries()) {
     const kinds: EnemyKind[] = i % 3 === 2 ? ['brute', 'ghoul'] : ['ghoul', 'ghoul', 'ghoul'];
-    for (const kind of kinds) {
-      const x = c.x + (r() - 0.5) * 10;
-      const z = c.z + (r() - 0.5) * 10;
-      const bar = document.createElement('div');
-      bar.className = 'enemy-bar';
-      bar.innerHTML = `<span>${ENEMY_TYPES[kind].name}</span><i><b></b></i>`;
-      bar.hidden = true;
-      ui.appendChild(bar);
-      const slot: Slot = { enemy: newEnemy(kind, x, z, ++id), char: null, bar, diedAt: -1, wasState: 'idle' };
-      slots.push(slot);
-    }
+    for (const kind of kinds) add(kind, c.x + (r() - 0.5) * 10, c.z + (r() - 0.5) * 10);
   }
   let alive = true;
   // Load lazily: one instance per enemy, created when first within view distance.
@@ -109,12 +140,21 @@ export function createEnemies(scene: THREE.Scene, ui: HTMLElement, sfx?: EnemySf
       return best;
     },
     /** Player swing lands: damage every live enemy the hit test accepts. Returns how many were hit. */
-    hit(test: (e: Enemy) => boolean, damage: number, knock: number, from: { x: number; z: number }, camera: THREE.Camera) {
+    hit(test: (e: Enemy) => boolean, damage: number, knock: number, from: { x: number; z: number }, camera: THREE.Camera, exact = false) {
       let n = 0;
       for (const s of slots) {
         if (s.enemy.dead || !test(s.enemy)) continue;
-        const crit = Math.random() < 0.15;
-        const dmg = Math.round(damage * (crit ? 1.8 : 1) * (0.9 + Math.random() * 0.2));
+        // `exact`: another player already rolled this blow (and saw its number)
+        const crit = !exact && Math.random() < 0.15;
+        const dmg = exact ? Math.round(damage) : Math.round(damage * (crit ? 1.8 : 1) * (0.9 + Math.random() * 0.2));
+        if (net?.follower) {
+          // the host applies it; show the blow here at once
+          net.onRemoteHit(s.enemy.id, dmg, knock, from);
+          n++;
+          s.char?.flash();
+          popNumber(tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + SPECIES[s.enemy.kind].height, s.enemy.z), camera, `${dmg}`, crit ? 'crit' : '');
+          continue;
+        }
         const res = applyDamage(s.enemy, dmg);
         const dx = s.enemy.x - from.x;
         const dz = s.enemy.z - from.z;
@@ -122,6 +162,7 @@ export function createEnemies(scene: THREE.Scene, ui: HTMLElement, sfx?: EnemySf
         s.enemy = { ...res, x: s.enemy.x + (dx / d) * knock * 0.4, z: s.enemy.z + (dz / d) * knock * 0.4, stagger: 0.45, state: 'chase' };
         n++;
         sfx?.hit(s.enemy.kind, new THREE.Vector3(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + 1, s.enemy.z), res.died);
+        if (res.died) net?.onKill(s.enemy.kind);
         if (s.char) {
           s.char.flash();
           if (res.died) {
@@ -133,19 +174,77 @@ export function createEnemies(scene: THREE.Scene, ui: HTMLElement, sfx?: EnemySf
       }
       return n;
     },
-    /** Advance AI. `onStrike(damage, from)` fires when an enemy's blow lands on the player. */
-    update(dt: number, now: number, player: THREE.Vector3, camera: THREE.Camera, onStrike: (dmg: number, from: Enemy) => void) {
-      for (const s of slots) {
-        const near = Math.hypot(s.enemy.x - player.x, s.enemy.z - player.z);
-        if (near < 70) void ensure(s);
-        if (s.enemy.dead && s.diedAt > 0 && performance.now() / 1000 - s.diedAt > RESPAWN) {
-          s.enemy = newEnemy(s.enemy.kind, s.enemy.homeX, s.enemy.homeZ, s.enemy.id);
+    /** Every enemy's state, for the session host to send. */
+    snapshot(): FoeSnap[] {
+      const r = (v: number) => Math.round(v * 100) / 100;
+      return slots.map((s) => [s.enemy.id, r(s.enemy.x), r(s.enemy.z), r(s.enemy.yaw), Math.round(s.enemy.hp), s.enemy.state, r(s.enemy.speed), s.enemy.kind]);
+    },
+    /**
+     * Story enemies: spawn a group in a ring around a spot. They do not respawn. Returns their ids.
+     */
+    spawn(kinds: EnemyKind[], x: number, z: number): number[] {
+      return kinds.map((kind, i) => {
+        const a = (i / kinds.length) * Math.PI * 2;
+        const r = i === 0 ? 0 : 4 + (i % 2) * 2;
+        return add(kind, x + Math.cos(a) * r, z + Math.sin(a) * r, true).enemy.id;
+      });
+    },
+    /** Are all these enemies dead? */
+    allDead(ids: number[]) {
+      return ids.every((id) => slots.find((s) => s.enemy.id === id)?.enemy.dead ?? false);
+    },
+    /** Follower: take the host's snapshot. Health drops play the hit or death here too. */
+    apply(snap: FoeSnap[]) {
+      for (const [id, x, z, yaw, hp, state, speed, kind] of snap) {
+        // story enemies the host spawned appear here too
+        const s = slots.find((q) => q.enemy.id === id) ?? (kind in ENEMY_TYPES ? add(kind as EnemyKind, x, z, true, id) : null);
+        if (!s) continue;
+        const was = s.enemy;
+        const dead = hp <= 0;
+        if (!dead && was.dead) {
+          // respawned at its camp
           s.diedAt = -1;
           s.char?.setStance(null);
         }
-        const r = stepEnemy(s.enemy, player, dt, now);
-        s.enemy = r.enemy;
-        if (r.strike) onStrike(ENEMY_TYPES[s.enemy.kind].damage, s.enemy);
+        if (s.char && hp < was.hp && !was.dead) {
+          if (dead) {
+            s.diedAt = performance.now() / 1000;
+            s.char.oneShot(DEATH[was.kind], 1);
+          } else s.char.oneShot(HIT[was.kind], 1.4);
+        }
+        s.enemy = { ...was, x, z, yaw, hp, state, speed, dead };
+      }
+    },
+    /**
+     * Advance AI (offline or as host), or just draw the host's enemies (follower). Each enemy goes for the
+     * nearest player: you, or one of `others`. `onStrike(damage, from, user)` fires when a blow lands, with
+     * the user it landed on (null: you).
+     */
+    update(dt: number, now: number, player: THREE.Vector3, camera: THREE.Camera, onStrike: (dmg: number, from: Enemy, user: string | null) => void, others: Target[] = []) {
+      for (const s of slots) {
+        const near = Math.hypot(s.enemy.x - player.x, s.enemy.z - player.z);
+        if (near < 70) void ensure(s);
+        if (!net?.follower) {
+          if (s.enemy.dead && !s.story && s.diedAt > 0 && performance.now() / 1000 - s.diedAt > RESPAWN) {
+            s.enemy = newEnemy(s.enemy.kind, s.enemy.homeX, s.enemy.homeZ, s.enemy.id);
+            s.diedAt = -1;
+            s.char?.setStance(null);
+          }
+          let target: { x: number; z: number } = player;
+          let user: string | null = null;
+          let best = near;
+          for (const o of others) {
+            const d = Math.hypot(s.enemy.x - o.x, s.enemy.z - o.z);
+            if (d < best) {
+              best = d;
+              target = o;
+              user = o.user;
+            }
+          }
+          const r = stepEnemy(s.enemy, target, dt, now);
+          s.enemy = r.enemy;
+          if (r.strike) onStrike(ENEMY_TYPES[s.enemy.kind].damage, s.enemy, user);
+        }
         const c = s.char;
         if (c) {
           const y = heightAt(s.enemy.x, s.enemy.z);

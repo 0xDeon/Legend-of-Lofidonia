@@ -122,10 +122,36 @@ function route(g: Grid, a: Pt, b: Pt, reuse: Uint8Array): Pt[] {
   return out.reverse();
 }
 
-/** Chaikin corner cutting, then a gentle meander so trails don't look ruled. */
+/** Points every `gap` metres along a polyline (by arc length), keeping both ends. */
+function resample(p: Pt[], gap: number): Pt[] {
+  const out: Pt[] = [p[0]];
+  let carry = 0;
+  for (let i = 0; i < p.length - 1; i++) {
+    const [a, b] = [p[i], p[i + 1]];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let d = gap - carry;
+    while (d <= len) {
+      const f = d / len;
+      out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+      d += gap;
+    }
+    carry = len - (d - gap);
+  }
+  const last = p[p.length - 1];
+  const end = out[out.length - 1];
+  if (Math.hypot(last[0] - end[0], last[1] - end[1]) < gap * 0.5) out[out.length - 1] = last;
+  else out.push(last);
+  return out;
+}
+
+/**
+ * The grid search walks in eighth-turns, which leaves ruler-straight runs joined by hard corners.
+ * Keep only a point every ~24 m of that route (still following the ground it chose), round them into
+ * one flowing curve, add a gentle meander, and lay the result out densely again for carving.
+ */
 function soften(p: Pt[], seed: number): Pt[] {
-  let q = p;
-  for (let it = 0; it < 3; it++) {
+  let q = resample(p, 24);
+  for (let it = 0; it < 5; it++) {
     const r: Pt[] = [q[0]];
     for (let i = 0; i < q.length - 1; i++) {
       const [a, b] = [q[i], q[i + 1]];
@@ -134,9 +160,10 @@ function soften(p: Pt[], seed: number): Pt[] {
     r.push(q[q.length - 1]);
     q = r;
   }
+  q = resample(q, 1.5);
   return q.map(([x, z], i) => {
     const w = Math.min(1, i / 20, (q.length - 1 - i) / 20);
-    return [x + noise2(x * 0.05 + seed, z * 0.05) * 2.2 * w, z + noise2(x * 0.05, z * 0.05 + seed) * 2.2 * w] as Pt;
+    return [x + noise2(x * 0.03 + seed, z * 0.03) * 3 * w, z + noise2(x * 0.03, z * 0.03 + seed) * 3 * w] as Pt;
   });
 }
 

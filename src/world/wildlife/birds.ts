@@ -57,6 +57,8 @@ type Bird = {
 
 type Ground = Bird & { vel: THREE.Vector3; mode: 'ground' | 'fly' | 'gone'; timer: number; group: number; pitchT: number };
 
+/** Birds closer than this (m) are the animated models; further ones are the instanced flock. */
+const RIG_NEAR = 40;
 const FLOCKS = 3;
 const PER_FLOCK = 9;
 const RAPTORS = 2;
@@ -306,31 +308,34 @@ if (wing > 0.0) {
       }
       for (const b of ground) if (b.mode === 'gone') b.visible = 0;
 
-      if (rigsReady) {
-        // real animated birds: doves in the air, pigeons pecking on the ground
-        mesh.visible = false;
-        birds.forEach((b, i) => {
+      // close birds are the real animated models; further out (where a dove is a few pixels) the light
+      // instanced flock with shader wings stands in, saving thousands of bone updates a frame
+      mesh.visible = true;
+      birds.forEach((b, i) => {
+        const dist = Math.hypot(b.pos.x - f.focus.x, b.pos.y - f.focus.y, b.pos.z - f.focus.z);
+        let rigged = false;
+        if (rigsReady) {
           const r = rigs[i];
           const onGround = i >= firstGround && (b as Ground).mode === 'ground';
+          rigged = dist < RIG_NEAR || (onGround && !!r.walk);
           const air = r.fly.object;
           const feet = r.walk?.object;
-          air.visible = b.visible > 0.01 && !onGround;
-          if (feet) feet.visible = b.visible > 0.01 && onGround;
+          air.visible = rigged && b.visible > 0.01 && !onGround;
+          if (feet) feet.visible = rigged && b.visible > 0.01 && onGround;
           const o = onGround && feet ? feet : air;
-          o.position.copy(b.pos);
-          o.rotation.set(onGround ? 0 : b.pitch, b.yaw, b.roll, 'YXZ');
-          if (!onGround) o.scale.setScalar(r.base * b.scale);
-          // flapping drives the clip; gliding nearly freezes the wings
-          const flapping = Math.abs(b.wing - 0.08) > 0.02;
-          r.fly.play('walk', flapping ? 1.1 : 0.08);
-          if (o.visible) (onGround && r.walk ? r.walk : r.fly).update(f.dt);
-        });
-        return;
-      }
-      birds.forEach((b, i) => {
+          if (rigged) {
+            o.position.copy(b.pos);
+            o.rotation.set(onGround ? 0 : b.pitch, b.yaw, b.roll, 'YXZ');
+            if (!onGround) o.scale.setScalar(r.base * b.scale);
+            // flapping drives the clip; gliding nearly freezes the wings
+            const flapping = Math.abs(b.wing - 0.08) > 0.02;
+            r.fly.play('walk', flapping ? 1.1 : 0.08);
+            if (o.visible) (onGround && r.walk ? r.walk : r.fly).update(f.dt, dist, false);
+          }
+        }
         e.set(b.pitch, b.yaw, b.roll);
         q.setFromEuler(e);
-        mesh.setMatrixAt(i, m.compose(b.pos, q, sc.setScalar(b.scale * b.visible + 1e-5)));
+        mesh.setMatrixAt(i, m.compose(b.pos, q, sc.setScalar(rigged ? 1e-5 : b.scale * b.visible + 1e-5)));
         wingAttr.setXY(i, b.wing, b.spread);
       });
       mesh.instanceMatrix.needsUpdate = true;

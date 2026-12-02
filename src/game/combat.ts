@@ -34,8 +34,11 @@ export function weaponHit(w: Weapon) {
 }
 
 export const ENEMY_TYPES = {
-  ghoul: { name: 'Hexed Goblin', hp: 45, damage: 9, speed: 4.2, reach: 1.9, windup: 0.55, cooldown: 1.4, aggro: 20 },
-  brute: { name: 'Rust Golem', hp: 110, damage: 18, speed: 2.8, reach: 2.4, windup: 0.85, cooldown: 2.2, aggro: 16 },
+  ghoul: { name: 'Hexed Goblin', hp: 45, damage: 9, speed: 3.3, reach: 1.9, windup: 0.55, cooldown: 1.4, aggro: 20 },
+  brute: { name: 'Rust Golem', hp: 110, damage: 18, speed: 2.2, reach: 2.4, windup: 0.85, cooldown: 2.2, aggro: 16 },
+  // story bosses
+  vexra: { name: 'Vexra', hp: 320, damage: 15, speed: 3.6, reach: 2.2, windup: 0.6, cooldown: 1.3, aggro: 30 },
+  malvoryn: { name: 'Malvoryn, Demon Lord', hp: 650, damage: 24, speed: 3, reach: 2.9, windup: 0.8, cooldown: 1.6, aggro: 40 },
 } as const;
 export type EnemyKind = keyof typeof ENEMY_TYPES;
 

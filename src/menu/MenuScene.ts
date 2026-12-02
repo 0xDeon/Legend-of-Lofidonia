@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { createCharacter, type Character } from '../characters/character';
 import { COMPANIONS, HEROES as ROSTER, MAX_COMPANIONS } from '../data/roster';
 import type { Selection } from '../data/types';
+import type { SessionStart } from '../net/client';
+import { net } from '../net/client';
+import { mountOnline } from './onlinePanel';
 import type { GameView } from '../engine/sceneManager';
 import { loadSelection, toggleCompanion } from '../game/selection';
 import { WEAPON_INFO, type Weapon } from '../game/weapons';
@@ -10,7 +13,7 @@ import { current, initialState, nextSkin, nextSpecies, toSelection, type PickerS
 import { createMenuUI, type Tab } from './menuUI';
 import { buildStage } from './stage';
 
-export function createMenuView(onStart: (sel: Selection) => void): GameView {
+export function createMenuView(onStart: (sel: Selection, session?: SessionStart) => void): GameView {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
 
@@ -94,16 +97,22 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     continueGame: () => start({ ...toSelection(state, ROSTER, party), weapon }),
   });
 
+  const online = mountOnline(ui.online, () => current(state, ROSTER).species.id, (n) => ui.setBadge(n));
+  // the party leader started: everyone in the party goes in with the hero they picked
+  const offNet = net.on((m) => {
+    if (m.t === 'session.start') start({ ...toSelection(state, ROSTER, party), weapon }, net.state.session ?? undefined);
+  });
+
   function setTab(t: Tab) {
     ui.setTab(t);
     panelTarget = t === 'home' || t === 'character' ? 0 : 1;
   }
 
-  function start(sel: Selection) {
+  function start(sel: Selection, session?: SessionStart) {
     if (leaving) return;
     leaving = true;
     character?.play('attack');
-    setTimeout(() => onStart(sel), character ? 650 : 0);
+    setTimeout(() => onStart(sel, session), character ? 650 : 0);
   }
 
   async function set(next: PickerState, force = false) {
@@ -111,6 +120,7 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     state = next;
     const { species, skin } = current(state, ROSTER);
     ui.render(species, skin, state.speciesIndex, state.skinIndex);
+    online?.heroChanged();
     const my = ++token;
     const c = await createCharacter(species, skin).catch(() => null);
     if (my !== token) {
@@ -207,6 +217,8 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     },
     dispose() {
       token++;
+      offNet();
+      online.dispose();
       ui.dispose();
       character?.dispose();
       partyToken++;

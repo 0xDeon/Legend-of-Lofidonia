@@ -65,3 +65,26 @@ test('a wounded animal runs off, away from the player', () => {
   expect(Math.hypot(prey.x - start.x, prey.z - start.z)).toBeGreaterThan(1);
   expect(prey.x).toBeLessThan(start.x);
 });
+
+test('an animal that notices you freezes and stares first, then bolts: a quick strike lands in that window', () => {
+  const { critters, frame, run } = setup();
+  run(60);
+  const prey = critters.nearest(0, 0, 100)! as unknown as { x: number; z: number; kind: string };
+  // walk up openly to 2.5 m: inside every small animal's notice distance
+  const start = { x: prey.x, z: prey.z };
+  frame.focus.set(prey.x + 2.5, 0, prey.z);
+  run(0.2);
+  expect(Math.hypot(prey.x - start.x, prey.z - start.z)).toBeLessThan(0.3);
+  const hit = critters.hit((a) => a === (prey as unknown), 999, frame.t, { x: prey.x + 2.5, z: prey.z });
+  expect(hit.struck).toBe(1);
+});
+
+test('left alone, the startled animal runs once the stare is over', () => {
+  const { critters, frame, run } = setup();
+  run(60);
+  const prey = critters.nearest(0, 0, 100)!;
+  const start = { x: prey.x, z: prey.z };
+  frame.focus.set(prey.x + 2.5, 0, prey.z);
+  run(2);
+  expect(Math.hypot(prey.x - start.x, prey.z - start.z)).toBeGreaterThan(2);
+});

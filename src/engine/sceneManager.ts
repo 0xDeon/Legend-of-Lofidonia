@@ -28,6 +28,8 @@ export function createApp(container: HTMLElement): App {
   renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // reading back each shader's compile log makes the browser wait for that compile; keep it for development
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   container.appendChild(renderer.domElement);
@@ -36,6 +38,23 @@ export function createApp(container: HTMLElement): App {
 
   let view: GameView | null = null;
   const clock = new THREE.Clock();
+
+  /**
+   * three.js refreshes the world matrix of every object in the scene each frame, hidden ones included:
+   * thousands of bones in parked wildlife, far prop cells, pooled effects. Walk only what will be drawn;
+   * a hidden object catches up the frame it is shown (and getWorldPosition updates on demand meanwhile).
+   */
+  function updateVisible(o: THREE.Object3D, parentMoved: boolean) {
+    if (o.matrixAutoUpdate) o.updateMatrix();
+    if (o.matrixWorldNeedsUpdate || parentMoved) {
+      if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix);
+      else o.matrixWorld.copy(o.matrix);
+      o.matrixWorldNeedsUpdate = false;
+      parentMoved = true;
+    }
+    const kids = o.children;
+    for (let i = 0; i < kids.length; i++) if (kids[i].visible) updateVisible(kids[i], parentMoved);
+  }
 
   function resize() {
     const w = container.clientWidth || window.innerWidth;
@@ -67,11 +86,11 @@ export function createApp(container: HTMLElement): App {
     refresh = Math.min(refresh, samples[0] * 0.98 + refresh * 0.02);
     samples = [];
     let next = ratio;
-    if (ms > Math.max(20, refresh * 1.25) || slow > 34) {
+    if (ms > Math.max(20, refresh * 1.25) || slow > 34 || (slow > refresh * 1.6 && ratio > minRatio)) {
       if (now - raisedAt < 2.5) ceiling = Math.max(minRatio, ratio - 0.1);
       next = Math.max(minRatio, ratio - (ms > 33 ? 0.2 : 0.1));
       calm = 0;
-    } else if (ms < refresh * 1.12 && ++calm >= 3 && ratio < ceiling - 0.01) {
+    } else if (ms < refresh * 1.12 && slow < refresh * 1.3 && ++calm >= 3 && ratio < ceiling - 0.01) {
       next = Math.min(ceiling, ratio + 0.1);
       raisedAt = now;
       calm = 0;
@@ -88,6 +107,9 @@ export function createApp(container: HTMLElement): App {
     if (!view) return;
     if (!document.hidden && raw < 0.5) adapt(raw, clock.elapsedTime);
     view.update(dt, clock.elapsedTime);
+    view.scene.matrixWorldAutoUpdate = false;
+    view.scene.matrixAutoUpdate = false;
+    updateVisible(view.scene, false);
     renderer.render(view.scene, view.camera);
   });
 
@@ -104,11 +126,20 @@ export function createApp(container: HTMLElement): App {
     async prepare() {
       if (!view) return;
       const v = view;
+      const hidden: THREE.Object3D[] = [];
+      v.scene.traverse((o) => {
+        if (!o.visible && !(o as THREE.Light).isLight) {
+          hidden.push(o);
+          o.visible = true;
+        }
+      });
       try {
         await renderer.compileAsync(v.scene, v.camera);
       } catch {
         renderer.compile(v.scene, v.camera);
       }
+      renderer.render(v.scene, v.camera);
+      for (const o of hidden) o.visible = false;
       for (let i = 0; i < 3; i++) {
         v.update(1 / 60, clock.elapsedTime);
         renderer.render(v.scene, v.camera);
