@@ -3,7 +3,7 @@ import { createCharacter, type Character } from '../characters/character';
 import { HEROES } from '../data/roster';
 import { CROUCH_SPEED, SWIM_SPEED } from '../game/actor';
 import { RUN_SPEED, WALK_SPEED, lerpAngle } from '../game/movement';
-import { SEAT_HEIGHT, horseGait, makeHorse } from '../game/stables';
+import { horseGait, makeHorse, seatRider, unseatRider, type HorseBody } from '../game/stables';
 import type { AnimalRig } from '../world/wildlife/models';
 import type { SessionStart } from './client';
 import type { PlayerState, Relay } from './protocol';
@@ -18,7 +18,7 @@ type Remote = {
   tag: HTMLElement;
   gone: boolean;
   /** their horse while they ride (loading: 'loading') */
-  horse: AnimalRig | 'loading' | null;
+  horse: { rig: AnimalRig; body: HorseBody } | 'loading' | null;
 };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -47,7 +47,7 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
   }
 
   function dropHorse(r: Remote) {
-    if (r.horse && r.horse !== 'loading') r.horse.object.removeFromParent();
+    if (r.horse && r.horse !== 'loading') r.horse.rig.object.removeFromParent();
     r.horse = null;
   }
   function drop(r: Remote) {
@@ -110,23 +110,21 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
             void makeHorse().then((h) => {
               if (!alive || r.gone || r.horse !== 'loading') return;
               r.horse = h;
-              scene.add(h.object);
+              scene.add(h.rig.object);
             });
           }
           if (r.horse && r.horse !== 'loading') {
-            r.horse.object.position.copy(r.pos);
-            r.horse.object.rotation.y = r.yaw;
-            horseGait(r.horse, s.speed);
-            r.horse.update(dt);
+            r.horse.rig.object.position.copy(r.pos);
+            r.horse.rig.object.rotation.y = r.yaw;
+            horseGait(r.horse.rig, s.speed);
+            r.horse.rig.update(dt);
+            r.horse.body.update();
+            seatRider(c, r.horse.body, r.yaw);
           }
-          c.root.position.y += SEAT_HEIGHT - 0.62;
-          c.setGrounding(false);
-          c.setOverride('Sitting_Idle_Loop');
-          c.play('idle');
         } else {
           if (r.horse) {
             dropHorse(r);
-            c.setOverride(null);
+            unseatRider(c);
           }
         c.setGrounding(s.mode !== 'swim' && s.mode !== 'climb' && s.grounded);
         if (s.mode === 'swim') c.play(s.speed > 0.5 ? 'swim' : 'swimIdle', clamp(s.speed / SWIM_SPEED, 0.7, 1.4));

@@ -1,49 +1,226 @@
 import * as THREE from 'three';
+import type { Character } from '../characters/character';
 import { makeAnimal, type AnimalRig } from '../world/wildlife/models';
 
 /** Where the stables stand: Frostfall Meadows, just outside the village, gate facing it. */
 export const STABLES = { x: 4, z: 46 };
-/** Height of the saddle above the ground. */
-export const SEAT_HEIGHT = 1.32;
 
-export type Horse = { rig: AnimalRig; x: number; z: number; yaw: number; home: { x: number; z: number }; ridden: boolean; next: number };
+export type Horse = { rig: AnimalRig; body: HorseBody; x: number; z: number; yaw: number; home: { x: number; z: number }; ridden: boolean; next: number };
 
 const wood = new THREE.MeshStandardMaterial({ color: '#7a5634', roughness: 0.9 });
 const darkWood = new THREE.MeshStandardMaterial({ color: '#4f3720', roughness: 0.9 });
 const roofMat = new THREE.MeshStandardMaterial({ color: '#6e2f22', roughness: 0.8 });
-const leather = new THREE.MeshStandardMaterial({ color: '#5a3518', roughness: 0.7 });
-const cloth = new THREE.MeshStandardMaterial({ color: '#9c2a24', roughness: 0.85 });
+const leather = new THREE.MeshStandardMaterial({ color: '#6b3d1c', roughness: 0.55, side: THREE.DoubleSide });
+const darkLeather = new THREE.MeshStandardMaterial({ color: '#3b2210', roughness: 0.6, side: THREE.DoubleSide });
+const wool = new THREE.MeshStandardMaterial({ color: '#8e2a22', roughness: 0.95, side: THREE.DoubleSide });
+const iron = new THREE.MeshStandardMaterial({ color: '#9aa0a6', roughness: 0.35, metalness: 0.8 });
 
-/** A riding horse: the elk's body and gaits with the antlers off, a saddle and blanket on its back. */
-export async function makeHorse(): Promise<AnimalRig> {
-  const rig = await makeAnimal('horse');
-  // only the antler meshes: a parent node of the whole model shares their name
-  rig.object.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh && /chifre/i.test(o.name)) o.visible = false;
-  });
-  const saddle = new THREE.Group();
-  const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.03, 0.72), cloth);
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.5), leather);
-  seat.position.y = 0.07;
-  const cantle = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.06), leather);
-  cantle.position.set(0, 0.15, -0.24);
-  const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.14, 8), leather);
-  horn.position.set(0, 0.18, 0.24);
-  saddle.add(blanket, seat, cantle, horn);
-  saddle.traverse((o) => ((o as THREE.Mesh).castShadow = true));
-  // in world units on the horse's root: undo the model's scale
-  saddle.scale.setScalar(1 / rig.object.scale.x);
-  saddle.position.set(0, (SEAT_HEIGHT - 0.1) / rig.object.scale.x, 0.02 / rig.object.scale.x);
-  rig.object.add(saddle);
-  return rig;
+/** How high the horse's back stands at the saddle: sized for our (tall) heroes. */
+const BACK_HEIGHT = 1.7;
+/** How far below the seat the stirrups hang. */
+const STIRRUP_DROP = 0.66;
+
+/**
+ * A sheet draped over the horse's back like a saddle or blanket: `length` along the spine, wrapping `span`
+ * radians round a barrel of radius `r`, with `lift(u, side)` raising parts of it (pommel, cantle).
+ * Built along +z (front) with the top of the back at y = 0.
+ */
+function drape(length: number, span: number, r: number, lift: (u: number, side: number) => number, U = 24, V = 18) {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= U; i++)
+    for (let j = 0; j <= V; j++) {
+      const u = i / U;
+      const v = j / V;
+      const side = v * 2 - 1;
+      const th = side * (span / 2);
+      // rounded corners: the sides are a little shorter than the middle
+      const z = (u - 0.5) * length * Math.sqrt(1 - 0.35 * side * side);
+      const rr = r + lift(u, side);
+      pos.push(rr * Math.sin(th), rr * Math.cos(th) - r, z);
+    }
+  for (let i = 0; i < U; i++)
+    for (let j = 0; j < V; j++) {
+      const a = i * (V + 1) + j;
+      const b = a + V + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
 }
 
-/** Walk, trot or gallop for a ground speed, played at a rate that matches it. */
+/** A saddle for a back of half-width `r`: seat with pommel and cantle, skirts, blanket, girth, stirrups. */
+function buildSaddle(r: number) {
+  const g = new THREE.Group();
+  const top = (side: number) => Math.max(0, 1 - Math.abs(side) * 2.2);
+  // wool blanket, longer and wider, under everything
+  g.add(new THREE.Mesh(drape(0.95, 2.3, r + 0.01, () => 0), wool));
+  // skirts: the broad leather panels down the sides
+  g.add(new THREE.Mesh(drape(0.72, 2.0, r + 0.03, () => 0), darkLeather));
+  // the seat: dips in the middle, the cantle rises behind and the pommel in front
+  const seat = drape(0.62, 1.05, r + 0.05, (u, side) => {
+    const cantle = Math.pow(Math.max(0, (0.28 - u) / 0.28), 2) * 0.14;
+    const pommel = Math.pow(Math.max(0, (u - 0.8) / 0.2), 2) * 0.12;
+    return (cantle + pommel) * top(side) - 0.015 * Math.sin(Math.PI * u) * top(side);
+  });
+  g.add(new THREE.Mesh(seat, leather));
+  // girth strap round the belly
+  const girth = new THREE.Mesh(new THREE.TorusGeometry(r + 0.04, 0.012, 6, 40, Math.PI * 1.9), darkLeather);
+  girth.rotation.set(0, Math.PI / 2, -Math.PI / 2 + Math.PI * 0.05);
+  girth.position.set(0, -r - 0.02, 0.08);
+  g.add(girth);
+  // stirrup leathers and irons, hanging from under the skirts on each side
+  const stirrups: THREE.Object3D[] = [];
+  for (const side of [-1, 1]) {
+    const hangX = side * (r + 0.04);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.035, STIRRUP_DROP - 0.06, 0.008), darkLeather);
+    strap.position.set(hangX, -(STIRRUP_DROP - 0.06) / 2 - 0.04, 0.05);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.011, 8, 20), iron);
+    ring.position.set(hangX, -STIRRUP_DROP, 0.05);
+    const tread = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.014, 0.05), iron);
+    tread.position.set(hangX, -STIRRUP_DROP - 0.058, 0.05);
+    ring.rotation.y = Math.PI / 2;
+    const foot = new THREE.Object3D();
+    foot.position.set(hangX + side * 0.02, -STIRRUP_DROP - 0.02, 0.08);
+    g.add(strap, ring, tread, foot);
+    stirrups.push(foot);
+  }
+  g.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) m.castShadow = m.receiveShadow = true;
+  });
+  return { group: g, left: stirrups[1], right: stirrups[0] };
+}
+
+/** The bits of a horse a rider needs, each frame, in world space. */
+export type HorseBody = {
+  /** where the rider's hips go (top of the seat), forward along the spine, and the two stirrups */
+  frame(): { seat: THREE.Vector3; forward: THREE.Vector3; l: THREE.Vector3; r: THREE.Vector3 };
+  /** keep the saddle on the back as the body moves in its gait */
+  update(): void;
+};
+
+/**
+ * A riding horse: the model scaled so its back suits our heroes, a saddle fitted to the measured shape of
+ * its back and riding the spine as it moves. (Uses the elk's body and gaits until a horse model is added.)
+ */
+export async function makeHorse(): Promise<{ rig: AnimalRig; body: HorseBody }> {
+  const rig = await makeAnimal('horse');
+  const o = rig.object;
+  // only the antler meshes: a parent node of the whole model shares their name
+  o.traverse((m) => {
+    if ((m as THREE.Mesh).isMesh && /chifre/i.test(m.name)) m.visible = false;
+  });
+  // measure the back from the bind-pose skin: height and half-width around the middle of the spine
+  o.updateMatrixWorld(true);
+  const pts: THREE.Vector3[] = [];
+  o.traverse((m) => {
+    const sm = m as THREE.SkinnedMesh;
+    if (!sm.isSkinnedMesh || !sm.visible) return;
+    sm.skeleton.update();
+    const n = sm.geometry.attributes.position.count;
+    for (let i = 0; i < n; i += 3) pts.push(sm.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(sm.matrixWorld));
+  });
+  const box = new THREE.Box3().setFromPoints(pts);
+  const midZ = (box.min.z + box.max.z) / 2 + (box.max.z - box.min.z) * 0.02;
+  const slice = pts.filter((p) => Math.abs(p.z - midZ) < (box.max.z - box.min.z) * 0.06);
+  let backTop = Math.max(...slice.map((p) => p.y));
+  const barrel = slice.filter((p) => p.y > backTop - (backTop - box.min.y) * 0.35);
+  let half = Math.max(...barrel.map((p) => Math.abs(p.x - (box.min.x + box.max.x) / 2)));
+  // grow the animal so the back sits at riding height for our heroes
+  const grow = BACK_HEIGHT / backTop;
+  o.scale.multiplyScalar(grow);
+  backTop *= grow;
+  half *= grow;
+  const midZWorld = midZ * grow;
+  o.updateMatrixWorld(true);
+
+  // the spine bone nearest the saddle carries it through the gait
+  let spine: THREE.Object3D | null = null;
+  let best = Infinity;
+  const wp = new THREE.Vector3();
+  o.traverse((b) => {
+    if (!(b as THREE.Bone).isBone || !/spine|back/i.test(b.name)) return;
+    const d = Math.abs(b.getWorldPosition(wp).z - midZWorld);
+    if (d < best) {
+      best = d;
+      spine = b;
+    }
+  });
+  const restSpineY = spine ? (spine as THREE.Object3D).getWorldPosition(wp).y : backTop;
+  const saddle = buildSaddle(half * 1.02);
+  // the saddle lives in world units on the horse's (scaled) root
+  const holder = new THREE.Group();
+  holder.add(saddle.group);
+  holder.scale.setScalar(1 / o.scale.x);
+  o.add(holder);
+
+  const spinePos = new THREE.Vector3();
+  const local = new THREE.Vector3();
+  const seat = new THREE.Vector3();
+  const fwd = new THREE.Vector3();
+  const l = new THREE.Vector3();
+  const r = new THREE.Vector3();
+  const body: HorseBody = {
+    update() {
+      // follow the spine's rise and fall (and any sway) in the gait
+      const dy = spine ? (spine as THREE.Object3D).getWorldPosition(spinePos).y - o.position.y - restSpineY : 0;
+      local.set(0, (backTop + dy) / o.scale.x, midZWorld / o.scale.x);
+      holder.position.copy(local);
+    },
+    frame() {
+      o.updateMatrixWorld(true);
+      holder.updateMatrixWorld(true);
+      saddle.group.localToWorld(seat.set(0, 0.05, -0.02));
+      fwd.set(Math.sin(o.rotation.y), 0, Math.cos(o.rotation.y));
+      saddle.left.getWorldPosition(l);
+      saddle.right.getWorldPosition(r);
+      return { seat, forward: fwd, l, r };
+    },
+  };
+  return { rig, body };
+}
+
+const hip = new THREE.Vector3();
+const rootAt = new THREE.Vector3();
+/**
+ * Sit `rider` in the saddle of `body`: seated clip, hips placed on the seat (measured from where the pelvis
+ * sits in the pose), legs astride with the feet in the stirrups, facing `yaw`.
+ */
+export function seatRider(rider: Character, body: HorseBody, yaw: number) {
+  const f = body.frame();
+  rider.root.rotation.set(0, yaw, 0);
+  rider.setGrounding(false);
+  rider.setOverride('Sitting_Idle_Loop');
+  rider.play('idle');
+  rider.root.position.copy(f.seat);
+  const pelvis = rider.root.getObjectByName('pelvis');
+  if (pelvis) {
+    rider.root.updateMatrixWorld(true);
+    pelvis.getWorldPosition(hip);
+    rider.root.getWorldPosition(rootAt);
+    // root = seat - (pelvis - root): the hips land on the seat, a little above the leather
+    rider.root.position.sub(hip.sub(rootAt)).add(hip.set(0, 0.07, 0));
+  }
+  rider.setStirrups({ l: f.l, r: f.r, forward: f.forward });
+}
+
+/** Off the horse: back on the rider's own feet. */
+export function unseatRider(rider: Character) {
+  rider.setStirrups(null);
+  rider.setOverride(null);
+}
+
+/** Walk, trot or gallop for a ground speed, played so the hooves keep pace with the ground. */
 export function horseGait(rig: AnimalRig, speed: number) {
+  const at = (g: 'walk' | 'trot' | 'run', fallback: number) => Math.min(1.8, Math.max(0.5, speed / (rig.speedOf(g) ?? fallback)));
   if (speed < 0.3) rig.play('idle');
-  else if (speed < 3.2) rig.play('walk', Math.max(0.6, speed / 1.7));
-  else if (speed < 8) rig.play('trot', speed / 5.5);
-  else rig.play('run', speed / 11);
+  else if (speed < 3.2) rig.play('walk', at('walk', 1.7));
+  else if (speed < 8) rig.play('trot', at('trot', 5.5));
+  else rig.play('run', at('run', 11));
 }
 
 /** The stables: a paddock with a stall shed and three saddled horses to ride. */
@@ -108,10 +285,10 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
     { x: cx, z: sz - 0.4, yaw: Math.PI },
     { x: cx + 3.4, z: cz - 1, yaw: 0.6 },
   ].forEach((p) =>
-    void makeHorse().then((rig) => {
+    void makeHorse().then(({ rig, body }) => {
       if (!alive) return;
       scene.add(rig.object);
-      horses.push({ rig, x: p.x, z: p.z, yaw: p.yaw, home: { x: p.x, z: p.z }, ridden: false, next: 0 });
+      horses.push({ rig, body, x: p.x, z: p.z, yaw: p.yaw, home: { x: p.x, z: p.z }, ridden: false, next: 0 });
     }),
   );
 
@@ -130,10 +307,6 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
       }
       return best;
     },
-    /** Where the rider sits on `h`: the saddle in the world, and the horse's heading. */
-    seat(h: Horse) {
-      return { x: h.x, y: ground(h.x, h.z) + SEAT_HEIGHT, z: h.z, yaw: h.yaw };
-    },
     /** `rider`: the horse being ridden, moved to where the player is. */
     update(dt: number, t: number, rider: { horse: Horse; x: number; z: number; yaw: number; speed: number } | null) {
       for (const h of horses) {
@@ -150,6 +323,7 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
         h.rig.object.position.set(h.x, ground(h.x, h.z), h.z);
         h.rig.object.rotation.y = h.yaw;
         h.rig.update(dt);
+        h.body.update();
       }
     },
     dispose() {

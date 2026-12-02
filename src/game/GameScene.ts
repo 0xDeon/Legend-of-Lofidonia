@@ -19,7 +19,7 @@ import { createEnemies } from './enemies';
 import { createMinimap } from './minimap';
 import { createWaypoints, type Mark } from './waypoint';
 import { createStory } from '../story/story';
-import { createStables, STABLES, type Horse } from './stables';
+import { createStables, seatRider, STABLES, unseatRider, type Horse } from './stables';
 import { createGameAudio } from './gameAudio';
 import { DAY_SECONDS } from '../world/biome';
 import { audio } from '../engine/audio';
@@ -62,8 +62,6 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const stables = createStables(scene, heightAt, world.colliders);
   /** The horse being ridden, if any. */
   let riding: Horse | null = null;
-  /** Rider's hips sit this far under the saddle top (the sitting clip's root is at the feet). */
-  const RIDER_HIP = 0.62;
   const canvas = document.querySelector('#app canvas') as HTMLCanvasElement;
   const cam = createThirdPersonCamera(camera, canvas, heightAt);
   const input = createInput();
@@ -155,8 +153,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       const side = player.yaw + Math.PI / 2;
       riding.ridden = false;
       riding = null;
-      player = { ...player, x: player.x + Math.sin(side) * 1.4, z: player.z + Math.cos(side) * 1.4, vx: 0, vz: 0, speed: 0 };
-      hero.setOverride(null);
+      player = { ...player, x: player.x + Math.sin(side) * 1.6, z: player.z + Math.cos(side) * 1.6, vx: 0, vz: 0, speed: 0 };
+      unseatRider(hero);
       return;
     }
     if (player.mode !== 'ground' || !player.grounded) return;
@@ -708,15 +706,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         else if (player.mode === 'roll') void 0;
         else if (!player.grounded && player.airTime > 0.12) hero.play('fall', 1);
         else if (!(hero.emoting && player.speed < 0.5)) animFor(hero, player.speed);
-        if (riding) {
-          // in the saddle: seated, moving with the horse
-          const seat = stables.seat(riding);
-          hero.root.position.set(seat.x, seat.y - RIDER_HIP, seat.z);
-          hero.root.rotation.set(0, player.yaw, 0);
-          hero.setGrounding(false);
-          hero.setOverride('Sitting_Idle_Loop');
-          hero.play('idle');
-        }
+        // in the saddle: hips on the seat, feet in the stirrups, moving with the horse
+        if (riding) seatRider(hero, riding.body, player.yaw);
         // landing: a short settle on top of whatever the legs are doing
         const air = !player.grounded && player.mode !== 'swim';
         if (air && !wasAir && player.vy > 2) hero.jump(player.speed > RUN_SPEED * 0.75 ? 'Move_RunJump2' : undefined);

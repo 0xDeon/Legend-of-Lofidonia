@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createClimbRig, type ClimbFrame } from './climb';
+import { createClimbRig, reach, type ClimbFrame } from './climb';
 import { createAimRig, type AimFrame } from './archer';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -225,6 +225,8 @@ export type Character = {
   setGrounding(on: boolean): void;
   /** Climbing: hands and feet grip the slope described by `frame` (null to stop). */
   setClimb(frame: ClimbFrame | null): void;
+  /** Riding: feet into these stirrups (world space), knees forward along `forward`; null to stop. */
+  setStirrups(s: { l: THREE.Vector3; r: THREE.Vector3; forward: THREE.Vector3 } | null): void;
   /** Drawing a bow: arms posed along `frame.dir` (null to stop). */
   setAim(frame: AimFrame | null): void;
   /** Close a hand into a fist around a held weapon (the animation clips leave fingers open). */
@@ -411,6 +413,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
 
   let climbMove: THREE.AnimationAction | null = null;
+  let stirrups: { l: THREE.Vector3; r: THREE.Vector3; forward: THREE.Vector3 } | null = null;
+  const kneePole = new THREE.Vector3();
+  const kneeSide = new THREE.Vector3();
+  const kneeTmp = new THREE.Vector3();
   const climbUpAction = action('Climb_Up');
   const climbHangAction = action('Climb_Hang') ?? climbUpAction;
 
@@ -820,6 +826,17 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       if (climbFrame && climbRig) climbRig.apply(climbFrame, climbMove ? 0.6 : 1);
       else if (aimFrame && aimRig) aimRig.apply(aimFrame);
       if (grounding && !climbFrame) plantFeet();
+      if (stirrups) {
+        // astride: each leg reaches its stirrup, the knee out and forward round the horse's side
+        root.updateMatrixWorld(true);
+        for (const side of ['l', 'r'] as const) {
+          const [thigh, calf, foot] = (['thigh_', 'calf_', 'foot_'] as const).map((n) => model.getObjectByName(n + side));
+          if (!thigh || !calf || !foot) continue;
+          const target = side === 'l' ? stirrups.l : stirrups.r;
+          kneePole.copy(thigh.getWorldPosition(kneePole)).addScaledVector(stirrups.forward, 1).add(kneeSide.copy(target).sub(thigh.getWorldPosition(kneeTmp)).setY(0).normalize().multiplyScalar(0.6));
+          reach(thigh, calf, foot, target, kneePole);
+        }
+      }
 
       if (flashT > 0) {
         flashT = Math.max(0, flashT - dt);
@@ -842,6 +859,9 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     setGrip() {},
     setGrounding(on: boolean) {
       grounding = on;
+    },
+    setStirrups(st) {
+      stirrups = st;
     },
     setClimb(frame) {
       climbFrame = frame;

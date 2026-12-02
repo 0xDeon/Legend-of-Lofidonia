@@ -559,7 +559,12 @@ export function createCritters(
     const g = groundAt(c.x, c.z);
     if (c.rig) {
       // the model's own animation does the moving: pick the clip for what the animal is doing
-      if (moving) c.rig.play(c.mode === 'flee' ? 'run' : 'walk', c.mode === 'climb' || c.mode === 'descend' ? 1.6 : 1);
+      if (moving) {
+        // played at the pace the animal really covers ground, so its feet do not skate
+        const gait = c.mode === 'flee' ? 'run' : 'walk';
+        const natural = c.rig.speedOf(gait);
+        c.rig.play(gait, natural ? Math.min(2, Math.max(0.5, c.speed / natural)) : c.mode === 'climb' || c.mode === 'descend' ? 1.6 : 1);
+      }
       else c.rig.play(c.mode === 'idle' && (c.act === 'graze' || c.act === 'eat') ? 'eat' : 'idle');
       c.rig.update(dt, Math.hypot(c.x - f.focus.x, c.z - f.focus.z));
     }
