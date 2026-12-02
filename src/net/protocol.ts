@@ -31,7 +31,12 @@ export type Relay =
   | { k: 'act'; name: string; rate?: number }
   | { k: 'weapon'; weapon: string }
   /** host: how far the party is through the story */
-  | { k: 'story'; step: number };
+  | { k: 'story'; step: number }
+  /** host: every animal (pool index, x, z, yaw, mode, act, speed, hp), ~10 times a second */
+  | { k: 'wild'; list: [number, number, number, number, number, number, number, number][] }
+  /** a player's blow on animal `i`, and a player taking its carcass, for the host to apply */
+  | { k: 'whit'; i: number; dmg: number; fx: number; fz: number }
+  | { k: 'wgather'; i: number };
 
 export type Member = { user: string; hero: string; online: boolean };
 export type Friend = { user: string; online: boolean; inParty: boolean };

@@ -163,7 +163,11 @@ function rat(fur: string): Model {
 
 // ------------------------------------------------------------------ behaviour
 
-type Mode = 'hidden' | 'idle' | 'move' | 'flee' | 'watch' | 'climb' | 'perch' | 'descend' | 'dead';
+const MODES = ['hidden', 'idle', 'move', 'flee', 'watch', 'climb', 'perch', 'descend', 'dead'] as const;
+type Mode = (typeof MODES)[number];
+const ACTS = ['graze', 'sniff', 'groom', 'eat', 'look'] as const;
+/** One animal as the session host sends it: pool index, x, z, yaw, mode, act, speed, hp. */
+export type CritterSnap = [number, number, number, number, number, number, number, number];
 /** What an animal does while standing still: the pauses are what make them readable. */
 type Act = 'graze' | 'sniff' | 'groom' | 'eat' | 'look';
 
@@ -545,7 +549,13 @@ export function createCritters(
         break;
     }
 
-    // ---- pose
+    pose(c, f, moving);
+  }
+
+  /** Place and animate an animal for what it is doing (also used for animals another player's game runs). */
+  function pose(c: Critter, f: WildFrame, moving: boolean) {
+    const { dt } = f;
+    const spec = SPEC[c.kind];
     const g = groundAt(c.x, c.z);
     if (c.rig) {
       // the model's own animation does the moving: pick the clip for what the animal is doing
@@ -634,6 +644,24 @@ export function createCritters(
   }
 
   const lastFocus = new THREE.Vector3();
+  // online: the host also runs animals around the other players; a follower mirrors the host's animals
+  let others: { x: number; z: number }[] = [];
+  let follower: { hit(i: number, dmg: number, from: { x: number; z: number }): void; gather(i: number): void } | null = null;
+  const targets = critters.map(() => ({ x: 0, z: 0, yaw: 0 }));
+  const otherFocus = new THREE.Vector3();
+  /** The frame as seen from the player nearest this animal (the host or one of `others`). */
+  function frameFor(c: Critter, f: WildFrame): WildFrame {
+    let best = Math.hypot(c.x - f.focus.x, c.z - f.focus.z);
+    let o: { x: number; z: number } | null = null;
+    for (const p of others) {
+      const d = Math.hypot(c.x - p.x, c.z - p.z);
+      if (d < best) {
+        best = d;
+        o = p;
+      }
+    }
+    return o ? { ...f, focus: otherFocus.set(o.x, 0, o.z), sneaking: false, threat: 2 } : f;
+  }
 
   /** Fall over and lie still: the elk plays its death, the small animals topple onto their side. */
   function poseDead(c: Critter, f: WildFrame) {
@@ -645,15 +673,79 @@ export function createCritters(
 
   return {
     group,
+    /** Host: the other players, so animals live around them too. */
+    setPlayers(list: { x: number; z: number }[]) {
+      others = list;
+    },
+    /** Follower: mirror the host's animals and send this player's blows and catches to it. */
+    setFollower(f: { hit(i: number, dmg: number, from: { x: number; z: number }): void; gather(i: number): void } | null) {
+      follower = f;
+    },
+    /** Host: every animal, for the other players. */
+    snapshot(): CritterSnap[] {
+      const r = (v: number) => Math.round(v * 100) / 100;
+      return critters.map((c, i) => [i, r(c.x), r(c.z), r(c.yaw), c.active ? MODES.indexOf(c.mode) : 0, ACTS.indexOf(c.act), r(c.speed), Math.max(0, Math.round(c.hp))]);
+    },
+    /** Follower: take the host's animals. */
+    apply(list: CritterSnap[], t: number) {
+      for (const [i, x, z, yaw, mode, act, speed, hp] of list) {
+        const c = critters[i];
+        if (!c) continue;
+        const m = MODES[mode] ?? 'hidden';
+        const wasDead = c.mode === 'dead';
+        if (m === 'hidden') {
+          c.active = false;
+          c.mode = 'hidden';
+          continue;
+        }
+        if (!c.active) {
+          // appears where it is rather than sliding in
+          c.x = x;
+          c.z = z;
+          c.yaw = yaw;
+        }
+        c.active = true;
+        c.mode = m;
+        c.act = ACTS[act] ?? 'graze';
+        c.speed = speed;
+        c.hp = hp;
+        if (m === 'dead' && !wasDead) {
+          c.diedAt = t;
+          if (c.rig) c.rig.play('die');
+        }
+        targets[i].x = x;
+        targets[i].z = z;
+        targets[i].yaw = yaw;
+      }
+    },
+    /** Host: another player's blow on animal `i`. Returns what died. */
+    hitAt(i: number, damage: number, t: number, from: { x: number; z: number }) {
+      const c = critters[i];
+      return c ? this.hit((a) => a === c, damage, t, from) : { struck: 0, killed: [] as Kind[] };
+    },
+    /** Host: another player took the carcass of animal `i`. */
+    gatheredAt(i: number, t: number) {
+      const c = critters[i];
+      if (!c || c.mode !== 'dead') return;
+      c.active = false;
+      c.root.visible = false;
+      c.mode = 'hidden';
+      c.respawnAt = t + rand(60, 120);
+    },
     /** Strike every animal `test` accepts. Returns how many were struck and which kinds died. */
     hit(test: (a: { x: number; z: number; kind: Kind }) => boolean, damage: number, t: number, from: { x: number; z: number }) {
       const killed: Kind[] = [];
       let struck = 0;
-      for (const c of critters) {
+      for (const [i, c] of critters.entries()) {
         if (!c.active || c.mode === 'dead' || c.mode === 'hidden' || !c.root.visible) continue;
         if (c.mode === 'climb' || c.mode === 'perch' || c.mode === 'descend') continue;
         if (!test(c)) continue;
         struck++;
+        if (follower) {
+          // the host's game decides; it sends the result back with its next update
+          follower.hit(i, damage, from);
+          continue;
+        }
         c.hp -= damage;
         onRustle(c.x, world.heightAt(c.x, c.z), c.z, 0.3);
         if (c.hp > 0) {
@@ -684,9 +776,10 @@ export function createCritters(
     /** Gather any carcass within reach of the player. Returns what was gathered. */
     gather(x: number, z: number, t: number) {
       const got: string[] = [];
-      for (const c of critters) {
+      for (const [i, c] of critters.entries()) {
         if (c.mode !== 'dead' || t - c.diedAt < 0.6 || Math.hypot(c.x - x, c.z - z) > 1.8) continue;
         got.push(GAME_NAMES[c.kind]);
+        follower?.gather(i);
         c.active = false;
         c.root.visible = false;
         c.mode = 'hidden';
@@ -697,17 +790,35 @@ export function createCritters(
     update(f: WildFrame) {
       const ready = bushes.count > 0 || trees.count > 0;
       lastFocus.copy(f.focus);
-      for (const c of critters) {
-        const far = Math.hypot(c.x - f.focus.x, c.z - f.focus.z) > 90;
-        if (!c.active || far) {
-          c.active = false;
-          c.root.visible = false;
-          // new animals arrive slowly, out of sight, and never straight after one was taken
-          if (ready && f.t > c.respawnAt && Math.random() < f.dt * 0.25) spawn(c, f);
-          if (!c.active) continue;
+      if (follower) {
+        const k = Math.min(1, f.dt * 10);
+        critters.forEach((c, i) => {
+          if (!c.active) return void (c.root.visible = false);
+          const tg = targets[i];
+          c.x += (tg.x - c.x) * k;
+          c.z += (tg.z - c.z) * k;
+          c.yaw += Math.atan2(Math.sin(tg.yaw - c.yaw), Math.cos(tg.yaw - c.yaw)) * k;
+          c.phase += f.dt;
+          if (c.mode === 'dead') poseDead(c, f);
+          else pose(c, f, c.speed > 0.05 && (c.mode === 'move' || c.mode === 'flee' || c.mode === 'climb' || c.mode === 'descend'));
+        });
+      } else
+        for (const c of critters) {
+          const fc = others.length ? frameFor(c, f) : f;
+          const far = Math.hypot(c.x - fc.focus.x, c.z - fc.focus.z) > 90;
+          if (!c.active || far) {
+            c.active = false;
+            c.root.visible = false;
+            // new animals arrive slowly, out of sight, and never straight after one was taken
+            if (ready && f.t > c.respawnAt && Math.random() < f.dt * 0.25) {
+              // online: around any of the players
+              const pick = others.length ? Math.floor(Math.random() * (others.length + 1)) : 0;
+              spawn(c, pick === 0 ? f : { ...f, focus: otherFocus.set(others[pick - 1].x, 0, others[pick - 1].z) });
+            }
+            if (!c.active) continue;
+          }
+          step(c, fc);
         }
-        step(c, f);
-      }
       // each animal on the ground flattens a little patch of grass so it stays in view
       critters.forEach((c, i) => {
         const slot = clearings[i];

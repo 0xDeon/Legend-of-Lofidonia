@@ -431,6 +431,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       __strikeFoe: (id: number, dmg: number) => enemies.hit((e) => e.id === id, dmg, 1, player, camera, true),
       __teleport: (x: number, z: number) => (player = initActor(x, heightAt(x, z), z)),
       __story: () => story?.progress,
+      __talk: () => story?.talk(player),
     });
   let huntHinted = (() => {
     try {
@@ -447,6 +448,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           else if (d.k === 'hit' && isHost) enemies.hit((e) => e.id === d.id, d.dmg, d.knock, { x: d.fx, z: d.fz }, camera, true);
           else if (d.k === 'hurt' && d.user === net.state.user) hurtQueue.push({ dmg: d.dmg, x: d.fx, z: d.fz });
           else if (d.k === 'story') story?.follow(d.step);
+          else if (d.k === 'wild' && !isHost) world.hunt.apply(d.list, now);
+          else if (d.k === 'whit' && isHost) scoreGame(world.hunt.hitAt(d.i, d.dmg, now, { x: d.fx, z: d.fz }).killed);
+          else if (d.k === 'wgather' && isHost) world.hunt.gatheredAt(d.i, now);
           else remotes?.receive(m.from, d);
         } else if (m.t === 'points' && m.gained > 0) {
           pointsEl.textContent = `${m.total}`;
@@ -508,6 +512,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         })
       : null;
   let storySync = 0;
+  // online: the host's game runs the animals; everyone else mirrors them and sends their blows and catches
+  if (session && !isHost)
+    world.hunt.setFollower({
+      hit: (i, dmg, from) => net.send({ t: 'relay', data: { k: 'whit', i, dmg, fx: from.x, fz: from.z } }),
+      gather: (i) => net.send({ t: 'relay', data: { k: 'wgather', i } }),
+    });
   let lagHp = MAX_HP;
   let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
@@ -750,11 +760,13 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         if (user) net.send({ t: 'relay', data: { k: 'hurt', user, dmg, fx: from.x, fz: from.z } });
         else takeHit(dmg, from);
       }, remotes?.targets() ?? []);
+      if (session && isHost) world.hunt.setPlayers(remotes?.targets() ?? []);
       if (session && isHost) {
         foeT -= dt;
         if (foeT <= 0) {
           foeT = 0.1;
           net.send({ t: 'relay', data: { k: 'foes', list: enemies.snapshot() } });
+          net.send({ t: 'relay', data: { k: 'wild', list: world.hunt.snapshot() } });
         }
       }
       function takeHit(dmg: number, from: { x: number; z: number; id?: number }) {
