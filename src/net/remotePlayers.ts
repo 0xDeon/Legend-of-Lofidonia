@@ -4,7 +4,7 @@ import { HEROES } from '../data/roster';
 import { CROUCH_SPEED, SWIM_SPEED } from '../game/actor';
 import { RUN_SPEED, WALK_SPEED, lerpAngle } from '../game/movement';
 import { horseGait, makeHorse, seatRider, unseatRider, type HorseBody } from '../game/stables';
-import type { AnimalRig } from '../world/wildlife/models';
+import type { HorseRig } from '../game/horseRig';
 import type { SessionStart } from './client';
 import type { PlayerState, Relay } from './protocol';
 
@@ -18,7 +18,7 @@ type Remote = {
   tag: HTMLElement;
   gone: boolean;
   /** their horse while they ride (loading: 'loading') */
-  horse: { rig: AnimalRig; body: HorseBody } | 'loading' | null;
+  horse: { rig: HorseRig; body: HorseBody } | 'loading' | null;
 };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));

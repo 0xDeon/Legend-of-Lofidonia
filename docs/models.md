@@ -84,5 +84,6 @@ Packed by `tools/fetch_terrain_tex.py` into `public/world/tex/terrain_*.jpg`: Po
 - rats: "Black Rat ( Free download )" by Nestaeric — https://sketchfab.com/3d-models/black-rat-free-download-3db3acb4140d4de8bd62a171212bad9c (CC Attribution)
 - squirrels: "Animated Chipmunk" by igor-lir — https://sketchfab.com/3d-models/animated-chipmunk-209cfae5e4c647df8fca2691647229ff (CC Attribution)
 - deer: "Realistic Animated Elk 3D Model" by WildMesh 3D — https://sketchfab.com/3d-models/realistic-animated-elk-3d-model-787834f9caa2474d9f1814b807c072d7 (CC Attribution)
+- horse (riding mount): "Horse" by LostBoyz2078 — https://sketchfab.com/3d-models/horse-771b557e626e46eeb15ddd5f168498e7 (CC Attribution-NonCommercial 4.0: credit required, no commercial use; replace before any commercial release). Gaits are animated in code (src/game/horseRig.ts).
 - ground birds: "Pigeon" by kenchoo — https://sketchfab.com/3d-models/pigeon-ddd5ef4a94eb4159937a9de25c45697c (CC Attribution)
 - flying birds: "Dove Bird Rigged" by FourthGreen — https://sketchfab.com/3d-models/dove-bird-rigged-6b91be2a28fb4404a2d57d5ca98bd4dc (CC Attribution)
