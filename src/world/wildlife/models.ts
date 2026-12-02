@@ -37,7 +37,11 @@ export type AnimalRig = {
   object: THREE.Object3D;
   /** Cross-fade to an activity; walk/run take a playback rate. */
   play(what: 'idle' | 'walk' | 'run' | 'eat' | 'die', rate?: number): void;
-  update(dt: number): void;
+  /**
+   * Advance the animation. With `dist` (metres from the player) far animals animate at a lower rate,
+   * and past a distance set by their size they are neither posed nor drawn (unless `cull` is false).
+   */
+  update(dt: number, dist?: number, cull?: boolean): void;
 };
 
 /** Load (once) and clone an animal, scaled to metres, standing on y=0 and facing +z. */
@@ -74,6 +78,8 @@ export async function makeAnimal(name: AnimalName): Promise<AnimalRig> {
   };
   let current: THREE.AnimationAction | null = null;
   let currentKey = '';
+  let pending = 0;
+  let tick = Math.floor(Math.random() * 4);
   mixer.timeScale = 0.9 + Math.random() * 0.2;
   return {
     object,
@@ -101,8 +107,15 @@ export async function makeAnimal(name: AnimalName): Promise<AnimalRig> {
       if (current && current !== next) current.crossFadeTo(next, 0.25, false);
       current = next;
     },
-    update(dt) {
-      mixer.update(dt);
+    update(dt, dist = 0, cull = true) {
+      pending = Math.min(1, pending + dt);
+      const shown = !cull || dist < Math.max(45, spec.size * 70);
+      turn.visible = shown;
+      if (!shown) return;
+      const every = dist < 25 ? 1 : dist < 60 ? 2 : 4;
+      if (++tick % every) return;
+      mixer.update(pending);
+      pending = 0;
     },
   };
 }

@@ -49,9 +49,31 @@ export function regionWeights(x: number, z: number): number[] {
 
 // ------------------------------------------------------------------ landforms
 
+/**
+ * Ridged noise for mountain crests. Plain value noise creases along its grid, which carved straight
+ * north-south and east-west trenches into the land; so rotate the input off the grid, warp it, and
+ * layer a few octaves, each turned a different way.
+ */
 const ridged = (x: number, z: number) => {
-  const r = 1 - Math.abs(noise2(x, z));
-  return r * r;
+  const wx = x + fbm(x * 0.6 + 11, z * 0.6 - 4, 2) * 0.9;
+  const wz = z + fbm(x * 0.6 - 7, z * 0.6 + 9, 2) * 0.9;
+  let sum = 0;
+  let amp = 1;
+  let norm = 0;
+  let px = wx;
+  let pz = wz;
+  for (let o = 0; o < 3; o++) {
+    const a = 0.62 + o * 1.13;
+    const rx = px * Math.cos(a) - pz * Math.sin(a);
+    const rz = px * Math.sin(a) + pz * Math.cos(a);
+    const r = 1 - Math.abs(noise2(rx + o * 17.3, rz - o * 9.1));
+    sum += r * r * amp;
+    norm += amp;
+    amp *= 0.45;
+    px *= 2.1;
+    pz *= 2.1;
+  }
+  return sum / norm;
 };
 
 function meadowH(x: number, z: number) {

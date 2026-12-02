@@ -7,13 +7,17 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "bake:world": "vite-node tools/bake_world.ts"
+    "bake:world": "vite-node tools/bake_world.ts",
+    "server": "node server/index.ts"
   },
   "dependencies": {
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@types/node": "^22.10.2",
     "@types/three": "^0.170.0",
+    "@types/ws": "^8.5.13",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
     "vitest": "^2.1.8"

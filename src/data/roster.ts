@@ -72,6 +72,31 @@ export const HEROES: Species[] = [
 ];
 
 export const COMPANIONS: Species[] = [
+  // story companions, built from scratch on the game skeleton (tools/blender/build_char.py)
+  {
+    id: 'rhea',
+    name: 'Rhea Thornwood',
+    model: 'chars/rhea',
+    lore: 'Ranger of the Greenwood. She tracked the princess’s killer to the edge of the old forge and saw the face slip.',
+    theme: '#3f6b3a',
+    height: 1.75,
+    clips: STYLE.knight,
+    stats: { hp: 6, atk: 8, def: 5, spd: 9 },
+    ability: { name: 'Thornshot', description: 'A volley of arrows that roots the first enemy it strikes.' },
+    skins: [{ id: 'original', name: 'Greenwood', tint: '#ffffff', swatch: ['#3f6b3a', '#5a4330'] }],
+  },
+  {
+    id: 'odo',
+    name: 'Brother Odo',
+    model: 'chars/odo',
+    lore: 'Wandering monk of the ember shrines. Keeps the old song that tells where the sword was broken.',
+    theme: '#c97a24',
+    height: 1.8,
+    clips: STYLE.lofi,
+    stats: { hp: 8, atk: 5, def: 7, spd: 6 },
+    ability: { name: 'Ember Chant', description: 'A slow chant that heals the party and burns demons standing close.' },
+    skins: [{ id: 'original', name: 'Saffron', tint: '#ffffff', swatch: ['#c97a24', '#a8322a'] }],
+  },
   {
     id: 'mossling',
     name: 'Mossling',

@@ -15,6 +15,81 @@ sys.path.append(str(Path(__file__).parent))
 from char_specs import CHARS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+JOINTS = {}
+
+
+def fix_feet(arm, meshes, feet, good, pitch=0.0):
+    """Undo an action-pose foot. The foot on the `good` side is kept as the reference: the other ankle and
+    toes are turned until their part of the mesh is the mirror image of it (frames from the mesh centroids
+    of the toe and ankle regions). Then both feet are turned about Z to point straight ahead (-Y), splayed
+    out by `splay` degrees."""
+    from mathutils import Matrix, Quaternion
+    inv = arm.matrix_world.inverted().to_3x3()
+    w = arm.matrix_world
+    groups = {n for pair in feet for n in pair}
+    regions = {}
+    for m in meshes:
+        names = {g.index: g.name for g in m.vertex_groups}
+        for v in m.data.vertices:
+            best = max(v.groups, key=lambda g: g.weight, default=None)
+            if best and names.get(best.group) in groups:
+                regions.setdefault(names[best.group], []).append((m, v.index))
+
+    def centroid(bone):
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        cache, acc = {}, Vector()
+        for m, i in regions[bone]:
+            if m not in cache:
+                ev = m.evaluated_get(dg)
+                cache[m] = (ev.to_mesh(), m.matrix_world)
+            me, mw = cache[m]
+            acc += mw @ me.vertices[i].co
+        for m in cache:
+            m.evaluated_get(dg).to_mesh_clear()
+        return acc / len(regions[bone])
+
+    def head(bone):
+        return w @ arm.pose.bones[bone].head
+
+    def frame(a_, b_):
+        x = a_.normalized()
+        z = a_.cross(b_).normalized()
+        return Matrix((x, z.cross(x), z)).transposed()
+
+    def rotate(bone, q):
+        pb = arm.pose.bones[bone]
+        h = pb.head.copy()
+        qa = (inv @ q.to_matrix() @ inv.inverted()).to_quaternion()
+        pb.matrix = Matrix.Translation(h) @ qa.to_matrix().to_4x4() @ Matrix.Translation(-h) @ pb.matrix
+        bpy.context.view_layer.update()
+
+    def mirror(v):
+        return Vector((-v.x, v.y, v.z))
+
+    def vecs(ankle, ball, toe_bone):
+        if toe_bone:
+            h = head(ball)
+            return centroid(ball) - h, head(ankle) - h
+        h = head(ankle)
+        return centroid(ball) - h, centroid(ankle) - h
+
+    good_pair = next(p for p in feet if f"_{good}" in p[0])
+    bad_pair = next(p for p in feet if p is not good_pair)
+    for toe_bone in (False, True):
+        ta, tb = (mirror(v) for v in vecs(*good_pair, toe_bone))
+        ca, cb = vecs(*bad_pair, toe_bone)
+        rotate(bad_pair[1] if toe_bone else bad_pair[0], (frame(ta, tb) @ frame(ca, cb).transposed()).to_quaternion())
+    splay = math.radians(6)
+    for ankle, ball in feet:
+        sgn = 1 if ("_L" in ankle or ankle.endswith("_l")) else -1
+        d = centroid(ball) - head(ankle)
+        yaw = math.atan2(d.x, -d.y)
+        rotate(ankle, Quaternion((0, 0, 1), sgn * splay - yaw))
+        if pitch:
+            # toes down (positive) about the ankle so the sole meets the floor heel to toe
+            rotate(ankle, Quaternion((1, 0, 0), math.radians(pitch)))
+        print("FOOT", ankle, "yawed", round(math.degrees(sgn * splay - yaw), 1))
 
 
 def main():
@@ -124,6 +199,8 @@ def main():
             side = 1 if "_L" in chain[0] else -1
             for n in chain:
                 aim(n, Vector((side * 0.13, 0, -1)))
+        if st.get("feet"):
+            fix_feet(arm, meshes, st["feet"], st.get("good_foot", "R"), st.get("foot_pitch", 0.0))
         bpy.ops.object.mode_set(mode="OBJECT")
         print("STRAIGHTENED yaw", round(_m.degrees(yaw), 1))
     tpose = spec.get("tpose")
@@ -156,6 +233,11 @@ def main():
                         mat.node_tree.links.remove(l)
                     b.inputs["Alpha"].default_value = 1.0
         print("OPAQUE materials", [m.name for m in bpy.data.materials])
+    if st:
+        bpy.context.view_layer.update()
+        arm = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
+        for n in st.get("report", []):
+            JOINTS[n] = arm.matrix_world @ arm.pose.bones[n].head
     # bake current pose/transforms into each mesh, then drop rigs
     dg = bpy.context.evaluated_depsgraph_get()
     baked = []
@@ -186,6 +268,12 @@ def main():
     body.scale = (s, s, s)
     body.location = (-(mn.x + mx.x) / 2 * s, -(mn.y + mx.y) / 2 * s, -mn.z * s)
     bpy.ops.object.transform_apply(location=True, scale=True)
+    from mathutils import Matrix as _M
+    rz = _M.Rotation(math.radians(spec["turn"]), 4, "Z")
+    for n, p in JOINTS.items():
+        q = rz @ p
+        q = Vector((q.x * s, q.y * s, q.z * s)) + Vector(body.location) + Vector((-(mn.x + mx.x) / 2 * s, -(mn.y + mx.y) / 2 * s, -mn.z * s))
+        print("JOINT", n, tuple(round(c, 3) for c in q))
     faces = len(body.data.polygons)
     if faces > spec["faces"]:
         dec = body.modifiers.new("dec", "DECIMATE")

@@ -7,6 +7,7 @@ import { loadWorld } from './world/terrain';
 import { saveSelection } from './game/selection';
 import { createMenuView } from './menu/MenuScene';
 import type { Selection } from './data/types';
+import type { SessionStart } from './net/client';
 
 const app = createApp(document.getElementById('app')!);
 
@@ -51,13 +52,13 @@ function showMenu() {
   });
 }
 
-function startGame(sel: Selection) {
+function startGame(sel: Selection, session?: SessionStart) {
   saveSelection(sel);
-  void enter('Entering Frostfall Village', async () => {
+  void enter(session ? `Entering Frostfall Village with ${session.members.length > 1 ? 'your party' : 'the online world'}` : 'Entering Frostfall Village', async () => {
     await loadWorld();
     document.body.dataset.view = 'game';
     music.playlist(['music_sudo', 'music_boy'], 3.2);
-    app.setView(createGameView(sel, showMenu));
+    app.setView(createGameView(sel, showMenu, session));
   });
 }
 

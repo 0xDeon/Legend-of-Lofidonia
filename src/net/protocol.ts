@@ -1,0 +1,74 @@
+/** Messages between the game and the online server (JSON over one WebSocket at /net). */
+
+export type Mode = 'story' | 'expedition';
+
+/** Where a player is and what their body is doing, sent ~15 times a second while in a session. */
+export type PlayerState = {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  /** ground | crouch | slide | roll | swim | climb */
+  mode: string;
+  grounded: boolean;
+  hp: number;
+};
+
+/** One enemy as the session host sends it: id, x, z, yaw, hp, state, speed, kind (story enemies are spawned on the fly). */
+export type FoeSnap = [number, number, number, number, number, 'idle' | 'chase' | 'windup' | 'recover', number, string];
+
+/** Everything a game client can send to another player in its session. */
+export type Relay =
+  | { k: 'state'; s: PlayerState }
+  /** host: every enemy, ~10 times a second */
+  | { k: 'foes'; list: FoeSnap[] }
+  /** a player's blow on an enemy, for the host to apply */
+  | { k: 'hit'; id: number; dmg: number; knock: number; fx: number; fz: number }
+  /** host: an enemy's blow landed on `user` */
+  | { k: 'hurt'; user: string; dmg: number; fx: number; fz: number }
+  /** a one-shot animation (attack, roll, hit, emote) so others see it too */
+  | { k: 'act'; name: string; rate?: number }
+  | { k: 'weapon'; weapon: string }
+  /** host: how far the party is through the story */
+  | { k: 'story'; step: number };
+
+export type Member = { user: string; hero: string; online: boolean };
+export type Friend = { user: string; online: boolean; inParty: boolean };
+
+export type ClientMsg =
+  | { t: 'register'; user: string; pass: string }
+  | { t: 'login'; user: string; pass: string }
+  | { t: 'resume'; token: string }
+  | { t: 'logout' }
+  | { t: 'friend.add'; user: string }
+  | { t: 'friend.accept'; user: string }
+  | { t: 'friend.remove'; user: string }
+  | { t: 'party.invite'; user: string }
+  | { t: 'party.accept'; from: string }
+  | { t: 'party.decline'; from: string }
+  | { t: 'party.leave' }
+  | { t: 'party.hero'; hero: string }
+  | { t: 'party.start'; mode: Mode }
+  | { t: 'session.end' }
+  | { t: 'relay'; data: Relay }
+  /** expedition: the host reports kills, anyone reports game they gathered */
+  | { t: 'score'; why: 'kill' | 'game'; kind: string };
+
+export type ServerMsg =
+  | { t: 'auth.ok'; user: string; token: string }
+  | { t: 'auth.err'; msg: string }
+  | { t: 'err'; msg: string }
+  | { t: 'social'; friends: Friend[]; requests: string[]; invites: string[] }
+  | { t: 'party'; leader: string; members: Member[]; inSession: boolean }
+  | { t: 'session.start'; mode: Mode; host: string; seed: number; members: Member[] }
+  | { t: 'session.end' }
+  | { t: 'peer.left'; user: string }
+  | { t: 'relay'; from: string; data: Relay }
+  /** your expedition points: the running total and what was just added */
+  | { t: 'points'; total: number; gained: number; why: string };
+
+export const MAX_PARTY = 4;
+/** Expedition points for each kind of kill or catch. Everyone in the party gets them. */
+export const POINTS: Record<string, number> = { ghoul: 10, brute: 30, vexra: 150, malvoryn: 400, rabbit: 4, squirrel: 3, rat: 2, deer: 12 };
+export const NAME_RULE = /^[A-Za-z0-9_]{3,16}$/;

@@ -113,6 +113,108 @@ renderer.setAnimationLoop(() => {
   }
   return out;
 };
+// Dev probe: foot contact. Per side, the lowest skinned vertex of the boot (heel half and toe half) above
+// the floor, in metres, after stepping the animation `secs`.
+(window as unknown as { contact: (secs?: number) => unknown }).contact = (secs = 0) => {
+  if (secs) for (let i = 0; i < Math.ceil(secs / 0.05); i++) c.update(0.05);
+  c.root.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  const pts: Record<'l' | 'r', THREE.Vector3[]> = { l: [], r: [] };
+  c.root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    const bones = m.skeleton.bones.map((b) => b.name);
+    const si = m.geometry.getAttribute('skinIndex');
+    const sw = m.geometry.getAttribute('skinWeight');
+    for (let i = 0; i < si.count; i++) {
+      let best = 0;
+      let bi = -1;
+      for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > best) (best = sw.getComponent(i, k)), (bi = si.getComponent(i, k));
+      const n = bones[bi] ?? '';
+      if (!/^(foot|ball)_[lr]$/.test(n)) continue;
+      m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
+      pts[n.slice(-1) as 'l' | 'r'].push(c.root.worldToLocal(v.clone()));
+    }
+  });
+  const out: Record<string, string> = {};
+  for (const s of ['l', 'r'] as const) {
+    const p = pts[s];
+    if (!p.length) continue;
+    const zs = p.map((q) => q.z);
+    const mid = (Math.min(...zs) + Math.max(...zs)) / 2;
+    const low = (a: THREE.Vector3[]) => Math.min(...a.map((q) => q.y)).toFixed(3);
+    out[s] = `min ${low(p)} heel ${low(p.filter((q) => q.z < mid))} toe ${low(p.filter((q) => q.z >= mid))}`;
+  }
+  return out;
+};
+// Dev probe: drive the gait at a game speed (m/s, game walk 4.5 / run 9) and compare how fast the planted
+// foot sweeps back under the body with that speed. ratio 1 = no foot sliding.
+(window as unknown as { slip: (speed: number) => unknown }).slip = (speed: number) => {
+  const foot = ['foot_l', 'foot_r'].map((n) => c.root.getObjectByName(n)!);
+  const p = (o: THREE.Object3D) => c.root.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+  for (let i = 0; i < 60; i++) {
+    c.locomote(speed, 4.5, 9);
+    c.update(1 / 60);
+  }
+  let travel = 0;
+  let time = 0;
+  let prev = foot.map(p);
+  for (let i = 0; i < 180; i++) {
+    c.locomote(speed, 4.5, 9);
+    c.update(1 / 60);
+    c.root.updateMatrixWorld(true);
+    const cur = foot.map(p);
+    const low = cur[0].y < cur[1].y ? 0 : 1;
+    if (Math.abs(cur[0].y - cur[1].y) > 0.03) {
+      travel += prev[low].z - cur[low].z;
+      time += 1 / 60;
+    }
+    prev = cur;
+  }
+  const footSpeed = travel / Math.max(time, 1e-3);
+  return { speed, footSpeed: footSpeed.toFixed(2), ratio: (footSpeed / speed).toFixed(2) };
+};
+// Dev probe: play a one-shot clip and report, over its length, the highest hands reach relative to the head
+// (m, positive = above the head) and how much the pelvis rises/drops inside the clip.
+(window as unknown as { reach: (clip: string) => unknown }).reach = (clip: string) => {
+  const p = (n: string) => c.root.worldToLocal(c.root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3()));
+  const len = c.oneShot(clip, 1, true);
+  let hand = -Infinity;
+  let lo = Infinity;
+  let hi = -Infinity;
+  const steps = Math.ceil(len / 0.05);
+  for (let i = 0; i < steps; i++) {
+    c.update(0.05);
+    c.root.updateMatrixWorld(true);
+    const h = p('Head').y;
+    hand = Math.max(hand, p('hand_l').y - h, p('hand_r').y - h);
+    const y = p('pelvis').y;
+    lo = Math.min(lo, y);
+    hi = Math.max(hi, y);
+  }
+  return { clip, len: len.toFixed(2), handsOverHead: hand.toFixed(2), pelvisTravel: (hi - lo).toFixed(2) };
+};
+// Dev probe: posture through the playing clip. lean = forward tilt of pelvis->head (deg), hunch = extra
+// forward bend of the upper spine over the lower (deg), swing = fore-aft hand travel (m).
+(window as unknown as { posture: () => unknown }).posture = () => {
+  const p = (n: string) => c.root.worldToLocal(c.root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3()));
+  const tilt = (a: THREE.Vector3, b: THREE.Vector3) => (Math.atan2(b.z - a.z, b.y - a.y) * 180) / Math.PI;
+  let lean = 0;
+  let hunch = 0;
+  const hz: number[] = [];
+  const n = 30;
+  for (let i = 0; i < n; i++) {
+    c.update(0.05);
+    c.root.updateMatrixWorld(true);
+    const pel = p('pelvis');
+    const sp2 = p('spine_02');
+    const head = p('Head');
+    lean += tilt(pel, head) / n;
+    hunch += (tilt(sp2, head) - tilt(pel, sp2)) / n;
+    hz.push(p('hand_l').z);
+  }
+  return { lean: Math.round(lean), hunch: Math.round(hunch), swing: (Math.max(...hz) - Math.min(...hz)).toFixed(2) };
+};
 // Dev probe: which way the hips face (degrees, 0 = facing +Z like the rest pose) through a clip.
 (window as unknown as { facing: () => unknown }).facing = () => {
   const a = new THREE.Vector3();

@@ -1,9 +1,10 @@
 import { WEAPONS, WEAPON_INFO } from '../game/weapons';
 import { EMOTES } from '../data/roster';
+import { gamepad } from '../game/gamepad';
 import type { Skin, Species, Stats } from '../data/types';
 import { CHAPTERS } from '../data/chapters';
 
-export type Tab = 'home' | 'chapters' | 'character' | 'party' | 'store' | 'options';
+export type Tab = 'home' | 'chapters' | 'character' | 'party' | 'store' | 'online' | 'options';
 
 export type MenuHandlers = {
   tab(t: Tab): void;
@@ -61,6 +62,7 @@ export function createMenuUI(
         <button class="tab" data-tab="character" type="button">Hero</button>
         <button class="tab" data-tab="party" type="button">Party</button>
         <button class="tab" data-tab="store" type="button">Store</button>
+        <button class="tab" data-tab="online" type="button">Multiplayer<span class="tab-badge" hidden></span></button>
       </div>
     </nav>
     <button class="options-btn" data-tab="options" type="button" aria-label="Options">${GEAR}</button>
@@ -70,7 +72,10 @@ export function createMenuUI(
       <p class="home-species"></p>
       <h1 class="home-name"></h1>
       <p class="home-party"></p>
-      <button class="begin" type="button">Begin journey</button>
+      <div class="home-modes">
+        <button class="begin" type="button">Story mode<small>Play alone with your companions</small></button>
+        <button class="home-online" type="button" data-tab="online">Multiplayer<small>Sign in, add friends, play together</small></button>
+      </div>
     </section>
 
     <aside class="notice">
@@ -132,6 +137,11 @@ export function createMenuUI(
         .join('')}</ol>
     </aside>
 
+    <aside class="panel" data-panel="online" aria-label="Online">
+      <h2 class="panel-title">Multiplayer</h2>
+      <div class="online"></div>
+    </aside>
+
     <aside class="panel" data-panel="chapters" aria-label="Chapters">
       <h2 class="panel-title">Chapters</h2>
       <ol class="chapters">${CHAPTERS.map(
@@ -150,9 +160,10 @@ export function createMenuUI(
     <aside class="panel" data-panel="options" aria-label="Options">
       <h2 class="panel-title">Options</h2>
       <dl class="controls">
-        <div><dt>Browse characters</dt><dd>Arrow keys or WASD</dd></div>
-        <div><dt>Switch tab</dt><dd>Q and E</dd></div>
-        <div><dt>Begin</dt><dd>Enter</dd></div>
+        <div><dt>Browse characters</dt><dd>Arrow keys or WASD, d-pad</dd></div>
+        <div><dt>Switch tab</dt><dd>Q and E, LB / RB (L1 / R1)</dd></div>
+        <div><dt>Begin</dt><dd>Enter, A / Cross or Start</dd></div>
+        <div><dt>Back</dt><dd>Esc, B / Circle</dd></div>
         <div><dt>Rotate character</dt><dd>Drag</dd></div>
       </dl>
     </aside>
@@ -215,6 +226,15 @@ export function createMenuUI(
   }
   window.addEventListener('keydown', onKey);
 
+  const offPad = gamepad.onPress((b) => {
+    const i = order.indexOf(tab);
+    if (b === 'lb' || b === 'rb') h.tab(order[(i + (b === 'rb' ? 1 : -1) + order.length) % order.length]);
+    else if (b === 'up' || b === 'down') h.species(b === 'up' ? -1 : 1);
+    else if (b === 'left' || b === 'right') h.skin(b === 'left' ? -1 : 1);
+    else if (b === 'south' || b === 'start') h.begin();
+    else if (b === 'east') h.tab('home');
+  });
+
   function setTab(t: Tab) {
     tab = t;
     el.dataset.tab = t;
@@ -264,13 +284,22 @@ export function createMenuUI(
     el.querySelectorAll<HTMLButtonElement>('.weapon-grid button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.weapon === w)));
   }
 
+  const badgeEl = q<HTMLElement>('.tab-badge');
   return {
     render,
     renderWeapon,
     renderParty,
     setTab,
+    /** Where the Online tab draws itself. */
+    online: q<HTMLElement>('.online'),
+    /** Invites and friend requests waiting, shown on the Online tab. */
+    setBadge(n: number) {
+      badgeEl.hidden = n <= 0;
+      badgeEl.textContent = String(n);
+    },
     dispose() {
       window.removeEventListener('keydown', onKey);
+      offPad();
       el.remove();
     },
   };

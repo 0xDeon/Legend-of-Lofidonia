@@ -5,7 +5,8 @@ import { COMPANIONS, HEROES } from '../data/roster';
 test('modelUrl uses the model override, else the id', () => {
   expect(modelUrl({ ...HEROES[1], model: 'lofi' })).toBe('/models/lofi.glb');
   expect(modelUrl(HEROES[0])).toBe('/models/chars/lofi_yeti.glb');
-  expect(modelUrl({ ...COMPANIONS[0], model: undefined })).toBe('/models/mossling.glb');
+  expect(modelUrl({ ...COMPANIONS[2], model: undefined })).toBe('/models/mossling.glb');
+  expect(modelUrl(COMPANIONS[0])).toBe('/models/chars/rhea.glb');
 });
 
 test('findClip matches common clip names case-insensitively', () => {

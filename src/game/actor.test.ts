@@ -1,4 +1,4 @@
-import { CLIMB_SPEED, CROUCH_SPEED, SWIM_SPEED, initActor, startRoll, stepActor, type ActorInput } from './actor';
+import { CLIMB_SPEED, CROUCH_SPEED, HANG_DRAIN, SWIM_SPEED, initActor, startRoll, stepActor, type ActorInput } from './actor';
 
 const none: ActorInput = { forward: false, back: false, left: false, right: false, sprint: false, jump: false, crouch: false, dive: false };
 const flat = (h: number) => () => h;
@@ -88,4 +88,31 @@ test('jump kicks off the rock and C lets go', () => {
   expect(leap.vx).toBeLessThan(0);
   const drop = stepActor(s, { ...none, crouch: true }, 0, 1 / 60, cliff, 100, 0);
   expect(drop.mode).toBe('ground');
+});
+
+test('climbing spends stamina, a spent climber drops off the face, and the ground refills it', () => {
+  let s = run(initActor(0, 2, 0), { ...none, right: true }, 90, cliff);
+  expect(s.mode).toBe('climb');
+  const before = s.stamina;
+  s = run(s, none, 60 * 2, cliff);
+  expect(s.mode).toBe('climb');
+  expect(s.stamina).toBeCloseTo(before - 2 * HANG_DRAIN, 2);
+  s = run({ ...s, stamina: 0.0001 }, none, 2, cliff);
+  expect(s.mode).toBe('ground');
+  expect(s.grounded).toBe(false);
+  s = run(s, none, 60 * 2, cliff);
+  expect(s.grounded).toBe(true);
+  expect(s.stamina).toBeGreaterThan(0.4);
+});
+
+test('a climber with no stamina left cannot grab the rock', () => {
+  const s = run({ ...initActor(0, 2, 0), stamina: 0.1 }, { ...none, right: true }, 20, cliff);
+  expect(s.mode).toBe('ground');
+});
+
+test('a tired climber moves slower than a fresh one', () => {
+  const s = run(initActor(0, 2, 0), { ...none, right: true }, 90, cliff);
+  const fresh = run(s, { ...none, right: true }, 10, cliff);
+  const tired = run({ ...s, stamina: 0.05 }, { ...none, right: true }, 10, cliff);
+  expect(tired.speed).toBeLessThan(fresh.speed * 0.8);
 });

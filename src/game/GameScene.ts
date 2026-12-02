@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createCharacter, type Character } from '../characters/character';
-import { COMPANIONS, EMOTES, HEROES } from '../data/roster';
+import { COMPANIONS, EMOTES, HEROES, MAX_COMPANIONS } from '../data/roster';
+import { saveSelection } from './selection';
 import type { Selection } from '../data/types';
 import type { GameView } from '../engine/sceneManager';
 import { current, initialState } from '../picker/pickerState';
@@ -8,6 +9,7 @@ import { buildWorld, regionName } from '../world/buildWorld';
 import { HUB_HEIGHT, WATER_LEVEL, WORLD_HALF, heightAt } from '../world/terrain';
 import { followTargets, stepFollower, type Follower } from './follow';
 import { createInput } from './input';
+import { gamepad, padLabel, type PadKind } from './gamepad';
 import { CLIMB_SPEED, CROUCH_SPEED, SWIM_SPEED, initActor, slopeHere, startRoll, stepActor, type ActorState } from './actor';
 import { RUN_SPEED, WALK_SPEED } from './movement';
 import { WEAPONS, WEAPON_INFO, nextWeapon, type Weapon } from './weapons';
@@ -15,6 +17,8 @@ import { ATTACK_SPEED, MOVESETS, blocks, chooseAttack, comboStep, type Move } fr
 import { inArc, weaponHit } from './combat';
 import { createEnemies } from './enemies';
 import { createMinimap } from './minimap';
+import { createWaypoints, type Mark } from './waypoint';
+import { createStory } from '../story/story';
 import { createGameAudio } from './gameAudio';
 import { DAY_SECONDS } from '../world/biome';
 import { audio } from '../engine/audio';
@@ -22,6 +26,8 @@ import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
 import { ARROW_DAMAGE, ARROW_SPEED, createBow, segmentNear } from './bow';
 import { ANIMAL_SIZE } from '../world/wildlife/critters';
+import { net, type SessionStart } from '../net/client';
+import { createRemotePlayers } from '../net/remotePlayers';
 
 const BOUND = WORLD_HALF - 6;
 const PLAYER_RADIUS = 0.5;
@@ -36,8 +42,18 @@ function animFor(c: Character, speed: number) {
 }
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** How a points toast names what was taken. */
+const POINT_NAMES: Record<string, string> = { ghoul: 'Hexed Goblin', brute: 'Rust Golem', rabbit: 'hare', squirrel: 'squirrel', rat: 'rat', deer: 'elk' };
 
-export function createGameView(sel: Selection, onExit: () => void): GameView {
+export function createGameView(sel: Selection, leaveGame: () => void, session?: SessionStart): GameView {
+  // online: heading back to the menu leaves the session (the leader's leaving ends it for everyone)
+  const onExit = () => {
+    if (session) net.send({ t: 'session.end' });
+    leaveGame();
+  };
+  // online: the host's game runs the enemies; expedition sessions score points
+  const isHost = !session || session.host === net.state.user;
+  const expedition = session?.mode === 'expedition';
   const { species, skin } = current(initialState(HEROES, sel), HEROES);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
@@ -62,6 +78,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     if (b) playEmote(b.dataset.emote!);
   });
   const onEmoteKey = (e: KeyboardEvent) => {
+    if (map.open) return;
     if (e.code === 'KeyB') {
       wheel.hidden = !wheel.hidden;
       if (!wheel.hidden && document.pointerLockElement) document.exitPointerLock();
@@ -86,11 +103,12 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   const timeShift = devHour ? (Number(devHour) - 0.33) * DAY_SECONDS : 0;
   const devWx = devQ?.get('wx') as 'rain' | 'snow' | 'storm' | null | undefined;
   if (devWx) world.forceWeather(devWx);
-  if (import.meta.env.DEV) (window as unknown as { __env: object }).__env = world.env;
+  if (import.meta.env.DEV) Object.assign(window, { __env: world.env, __scene: scene, __ground: heightAt, __wildlife: world.wildlifeGroup });
   let weapon: Weapon = sel.weapon ?? 'fists';
   let combo = { step: -1, endsAt: -10 };
   let queued: { heavy: boolean; at: number } | null = null;
-  let blockHeld = { mouse: false, key: false };
+  let blockHeld = { mouse: false, key: false, pad: false };
+  let padSprint = false;
   let blocking = false;
   let busyUntil = 0;
   let attackEnd = 0;
@@ -211,7 +229,12 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   }
 
   const onAction = (e: KeyboardEvent) => {
-    if (!wheel.hidden) return;
+    if (!wheel.hidden || map.open) return;
+    // story: T talks; while a conversation is open, T or Space moves it on
+    if ((e.code === 'KeyT' || (e.code === 'Space' && story?.talking)) && story?.talk(player)) {
+      e.preventDefault();
+      return;
+    }
     const slot = /^Digit([1-5])$/.exec(e.code);
     if (e.code === 'KeyF') attack();
     else if (e.code === 'KeyE') attack(true);
@@ -225,12 +248,57 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   };
   const onMouse = (e: MouseEvent) => {
     if (document.pointerLockElement !== canvas) return;
-    if (e.button === 0) attack();
+    if (e.button === 0 && story?.talking) story.talk(player);
+    else if (e.button === 0) attack();
     if (e.button === 2) blockHeld.mouse = true;
   };
   const onMouseUp = (e: MouseEvent) => {
     if (e.button === 2) blockHeld.mouse = false;
   };
+  // Controller: the emote wheel takes the d-pad while it is open, otherwise buttons map to actions.
+  let wheelPick = 0;
+  const wheelButtons = () => [...wheel.querySelectorAll<HTMLButtonElement>('button[data-emote]')];
+  const markWheel = () => wheelButtons().forEach((b, i) => b.classList.toggle('is-pad', i === wheelPick));
+  const shiftWeapon = (step: number) => void equip(WEAPONS[(WEAPONS.indexOf(weapon) + step + WEAPONS.length) % WEAPONS.length]);
+  const toggleMap = () => {
+    if (!map.open) wheel.hidden = true;
+    map.toggle(gamepad.kind ? `${padLabel(gamepad.kind, 'east')} or ${padLabel(gamepad.kind, 'select')}` : 'M or Esc');
+    if (map.open && document.pointerLockElement) document.exitPointerLock();
+  };
+  const onMapKey = (e: KeyboardEvent) => {
+    if (e.code === 'KeyM') toggleMap();
+    else if (e.code === 'Escape' && map.open) map.close();
+  };
+  window.addEventListener('keydown', onMapKey);
+  const offPad = gamepad.onPress((b) => {
+    if (map.open) {
+      if (b === 'east' || b === 'select') map.close();
+      return;
+    }
+    if (b === 'select') return toggleMap();
+    if (!wheel.hidden) {
+      const step = ({ left: -1, right: 1, up: -4, down: 4 } as Record<string, number>)[b];
+      if (step) {
+        wheelPick = clamp(wheelPick + step, 0, order.length - 1);
+        markWheel();
+      } else if (b === 'south') playEmote(order[wheelPick]);
+      else if (b === 'east') wheel.hidden = true;
+      return;
+    }
+    if (b === 'west' || b === 'rt') attack();
+    else if (b === 'north') attack(true);
+    else if (b === 'east') roll();
+    else if (b === 'rb' || b === 'right') shiftWeapon(1);
+    else if (b === 'left') shiftWeapon(-1);
+    else if (b === 'l3') padSprint = !padSprint;
+    else if (b === 'r3') cam.cycleZoom();
+    else if (b === 'up') {
+      wheel.hidden = false;
+      wheelPick = 0;
+      markWheel();
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (b === 'start') onExit();
+  });
   window.addEventListener('keydown', onAction);
   window.addEventListener('keyup', onKeyUp);
   canvas.addEventListener('mousedown', onMouse);
@@ -257,10 +325,38 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     state: { x: startSlots[i].x, z: startSlots[i].z, yaw: player.yaw, speed: 0 },
     char: null,
   }));
+  /** A story companion joins: they appear beside you and stay in your saved party (the oldest makes room). */
+  function joinCompanion(id: string) {
+    const sp = COMPANIONS.find((c) => c.id === id);
+    if (!sp || party.some((p) => p.id === id)) return;
+    if (party.length >= MAX_COMPANIONS) {
+      party.shift();
+      const old = followers.shift();
+      old?.char?.dispose();
+      old?.char?.root.removeFromParent();
+    }
+    party.push(sp);
+    const f: { state: Follower; char: Character | null } = { state: { x: player.x - 1.5, z: player.z - 1.5, yaw: player.yaw, speed: 0 }, char: null };
+    followers.push(f);
+    void createCharacter(sp, sp.skins[0]).then((c) => {
+      if (!alive) return c.dispose();
+      f.char = c;
+      scene.add(c.root);
+    });
+    saveSelection({ ...sel, companions: party.map((p) => p.id) });
+  }
 
   createCharacter(species, skin).then((c) => {
     if (!alive) return c.dispose();
     hero = c;
+    if (session) {
+      // other players see our attacks, rolls, hits and emotes
+      const shot = c.oneShot.bind(c);
+      c.oneShot = (name, rate, lock) => {
+        net.send({ t: 'relay', data: { k: 'act', name, rate } });
+        return shot(name, rate, lock);
+      };
+    }
     if (import.meta.env.DEV) {
       const log: string[] = ((window as unknown as { __moves: string[] }).__moves = []);
       const one = c.oneShot.bind(c);
@@ -287,16 +383,18 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     }</span></div>
     <button class="hud-menu" type="button">Menu</button>
     <div class="hud-loadout">
-      <div class="hud-hp"><span class="hud-hp-label">${species.name}</span><div class="hud-hp-bar"><i></i><b></b></div><strong class="hud-hp-num">${MAX_HP}</strong></div>
+      <div class="hud-hp"><span class="hud-hp-label">${species.name}</span><div class="hud-hp-bar"><i></i><b></b></div><strong class="hud-hp-num">${MAX_HP}</strong><div class="hud-stamina is-full"><b></b></div></div>
       <div class="hud-slots">${WEAPONS.map(
         (w, i) => `<div class="hud-slot" data-weapon="${w}"><kbd>${i + 1}</kbd><img src="/icons/${w}.svg" alt="" /><span>${WEAPON_INFO[w].label}</span></div>`,
       ).join('')}<div class="hud-slot hud-slot-key"><kbd>Q</kbd><span>Swap</span></div></div>
     </div>
     <div class="hud-vignette"></div>
+    <div class="hud-underwater" aria-hidden="true"></div>
+    <div class="hud-points"${expedition ? '' : ' hidden'}><span>Expedition</span><strong>${net.state.points}</strong><em>pts</em></div>
     <div class="hud-game" hidden><span class="hud-game-label">Game</span><strong class="hud-game-count">0</strong></div>
     <div class="hud-toast" aria-live="polite"></div>
     <div class="hud-dead" hidden><strong>Defeated</strong><span>Returning to Frostfall Village</span></div>
-    <p class="hud-hint">Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), B emotes. Esc frees the mouse.</p>
+    <p class="hud-hint"></p>
     <div class="hud-cursor" aria-hidden="true"></div>
   `;
   document.getElementById('ui')!.appendChild(hud);
@@ -307,13 +405,62 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
   const hpBar = hud.querySelector('.hud-hp-bar b') as HTMLElement;
   const hpLag = hud.querySelector('.hud-hp-bar i') as HTMLElement;
   const hpNum = hud.querySelector('.hud-hp-num') as HTMLElement;
+  const staminaEl = hud.querySelector('.hud-stamina') as HTMLElement;
+  const staminaBar = staminaEl.querySelector('b') as HTMLElement;
   const vignette = hud.querySelector('.hud-vignette') as HTMLElement;
   const deadEl = hud.querySelector('.hud-dead') as HTMLElement;
   const gameEl = hud.querySelector('.hud-game') as HTMLElement;
   const gameCount = hud.querySelector('.hud-game-count') as HTMLElement;
   const toastEl = hud.querySelector('.hud-toast') as HTMLElement;
+  const pointsEl = hud.querySelector('.hud-points strong') as HTMLElement;
+  const underwaterEl = hud.querySelector('.hud-underwater') as HTMLElement;
+  let swimHinted = false;
   const bag = new Map<string, number>();
   let toastTimer = 0;
+  const remotes = session && net.state.user ? createRemotePlayers(scene, document.getElementById('ui')!, session, net.state.user) : null;
+  let sendT = 0;
+  let foeT = 0;
+  /** expedition: animals you bring down score for the party */
+  const scoreGame = (kinds: string[]) => {
+    if (expedition) for (const kind of kinds) net.send({ t: 'score', why: 'game', kind });
+  };
+  const hurtQueue: { dmg: number; x: number; z: number }[] = [];
+  if (import.meta.env.DEV)
+    Object.assign(window, {
+      __foes: () => enemies.snapshot(),
+      __strikeFoe: (id: number, dmg: number) => enemies.hit((e) => e.id === id, dmg, 1, player, camera, true),
+      __teleport: (x: number, z: number) => (player = initActor(x, heightAt(x, z), z)),
+      __story: () => story?.progress,
+    });
+  let huntHinted = (() => {
+    try {
+      return localStorage.getItem('lophidonia.huntHint') === '1';
+    } catch {
+      return false;
+    }
+  })();
+  const offNet = session
+    ? net.on((m) => {
+        if (m.t === 'relay') {
+          const d = m.data;
+          if (d.k === 'foes' && !isHost) enemies.apply(d.list);
+          else if (d.k === 'hit' && isHost) enemies.hit((e) => e.id === d.id, d.dmg, d.knock, { x: d.fx, z: d.fz }, camera, true);
+          else if (d.k === 'hurt' && d.user === net.state.user) hurtQueue.push({ dmg: d.dmg, x: d.fx, z: d.fz });
+          else if (d.k === 'story') story?.follow(d.step);
+          else remotes?.receive(m.from, d);
+        } else if (m.t === 'points' && m.gained > 0) {
+          pointsEl.textContent = `${m.total}`;
+          toast(`+${m.gained} ${POINT_NAMES[m.why] ?? m.why}`);
+        }
+        else if (m.t === 'peer.left') {
+          remotes?.leave(m.user);
+          toast(`${m.user} left the party`);
+        } else if (m.t === 'session.end') {
+          toast('The party leader ended the session');
+          setTimeout(leaveGame, 1200);
+        }
+      })
+    : () => {};
   const toast = (text: string) => {
     toastEl.textContent = text;
     toastEl.classList.remove('is-on');
@@ -323,13 +470,67 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     toastTimer = window.setTimeout(() => toastEl.classList.remove('is-on'), 2200);
   };
   const sounds = createGameAudio(species.voice ?? 'm');
-  const enemies = createEnemies(scene, hud, { hit: sounds.hit, windup: sounds.enemyWindup });
+  const enemies = createEnemies(
+    scene,
+    hud,
+    { hit: sounds.hit, windup: sounds.enemyWindup },
+    session
+      ? {
+          follower: !isHost,
+          onRemoteHit: (id, dmg, knock, from) => net.send({ t: 'relay', data: { k: 'hit', id, dmg, knock, fx: from.x, fz: from.z } }),
+          onKill: (kind) => expedition && net.send({ t: 'score', why: 'kill', kind }),
+        }
+      : undefined,
+  );
   const map = createMinimap(hud);
+  const waypoints = createWaypoints(scene, hud, heightAt);
+  map.onPick((x, z) => {
+    waypoints.toggleCustom(x, z);
+    toast(waypoints.custom ? 'Waypoint set: follow the light' : 'Waypoint cleared');
+  });
+  waypoints.onArrive((m) => {
+    if (m.kind === 'custom') toast('You have reached your waypoint');
+  });
+  // the story runs offline and in online story sessions (the leader's game drives it)
+  const story =
+    !session || session.mode === 'story'
+      ? createStory({
+          scene,
+          ui: hud,
+          heightAt,
+          resolve: (x, z, r) => world.colliders.resolve(x, z, r),
+          enemies,
+          waypoints,
+          toast,
+          join: (id) => joinCompanion(id),
+          role: !session ? 'solo' : isHost ? 'host' : 'guest',
+          broadcast: (step) => net.send({ t: 'relay', data: { k: 'story', step } }),
+        })
+      : null;
+  let storySync = 0;
   let lagHp = MAX_HP;
   let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
+  const KEYS_HINT =
+    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), B emotes, M map. Esc frees the mouse.';
+  const padHint = (k: PadKind) => {
+    const l = (b: Parameters<typeof padLabel>[1]) => padLabel(k, b);
+    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon, d-pad up emotes, ${l('select')} map, ${l('start')} menu.`;
+  };
+  let hideHint = 0;
+  const showHint = (k: PadKind | null) => {
+    hint.textContent = k ? padHint(k) : KEYS_HINT;
+    hint.classList.remove('is-hidden');
+    clearTimeout(hideHint);
+    hideHint = window.setTimeout(() => hint.classList.add('is-hidden'), 12000);
+  };
+  showHint(gamepad.kind);
+  const offKind = gamepad.onKind((k) => {
+    showHint(k);
+    toast(k ? `${k === 'playstation' ? 'PlayStation' : k === 'xbox' ? 'Xbox' : 'Controller'} controller connected` : 'Controller disconnected');
+    if (!k) padSprint = false;
+  });
   hud.querySelector('.hud-menu')!.addEventListener('click', () => onExit());
-  const hideHint = setTimeout(() => hint.classList.add('is-hidden'), 12000);
   let region = '';
 
   const focus = new THREE.Vector3();
@@ -343,10 +544,34 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     camera,
     update(dt, t) {
       now = t;
-      const busy = t < busyUntil || deadUntil > 0;
-      const move = busy ? { ...input.state, forward: false, back: false, left: false, right: false, jump: false } : input.state;
-      aiming = weapon === 'bow' && !!hero && !deadUntil && canAim() && (blockHeld.mouse || blockHeld.key || quickShotAt > 0);
-      blocking = weapon !== 'bow' && !!hero && (blockHeld.mouse || blockHeld.key) && !deadUntil && player.grounded && (player.mode === 'ground' || player.mode === 'crouch') && t >= busyUntil;
+      if (remotes) {
+        // tell the party where we are ~15 times a second
+        sendT -= dt;
+        if (sendT <= 0) {
+          sendT = 1 / 15;
+          const r = (v: number) => Math.round(v * 100) / 100;
+          net.send({ t: 'relay', data: { k: 'state', s: { x: r(player.x), y: r(player.y), z: r(player.z), yaw: r(player.yaw), speed: r(player.speed), mode: player.mode, grounded: player.grounded, hp: Math.round(hp) } } });
+        }
+        remotes.update(dt, camera);
+      }
+      const busy = t < busyUntil || deadUntil > 0 || map.open;
+      const stick = gamepad.move;
+      if (!stick.x && !stick.y) padSprint = false;
+      const padCrouch = gamepad.held('lb');
+      const ctl = {
+        ...input.state,
+        sprint: input.state.sprint || padSprint,
+        jump: input.state.jump || gamepad.held('south'),
+        crouch: input.state.crouch || padCrouch,
+        dive: input.state.dive || padCrouch,
+        moveX: stick.x,
+        moveY: -stick.y,
+      };
+      blockHeld.pad = gamepad.held('lt');
+      if (!map.open) cam.stick(gamepad.look.x, gamepad.look.y, dt);
+      const move = busy ? { ...ctl, forward: false, back: false, left: false, right: false, jump: false, moveX: 0, moveY: 0 } : ctl;
+      aiming = weapon === 'bow' && !!hero && !deadUntil && canAim() && (blockHeld.mouse || blockHeld.key || blockHeld.pad || quickShotAt > 0);
+      blocking = weapon !== 'bow' && !!hero && (blockHeld.mouse || blockHeld.key || blockHeld.pad) && !deadUntil && player.grounded && (player.mode === 'ground' || player.mode === 'crouch') && t >= busyUntil;
       player = stepActor(player, blocking || aiming ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL);
       cam.setAim(aiming);
       document.body.classList.toggle('is-aiming', aiming);
@@ -367,7 +592,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         player = { ...player, vx: player.vx * k, vz: player.vz * k, speed: Math.min(player.speed, 1.6), yaw: Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw)) };
         lastFight = t;
       }
-      if (hero && t >= busyUntil && t < attackEnd && (move.forward || move.back || move.left || move.right) && !queued) {
+      if (hero && t >= busyUntil && t < attackEnd && (move.forward || move.back || move.left || move.right || move.moveX || move.moveY) && !queued) {
         hero.release();
         attackEnd = 0;
       }
@@ -413,7 +638,8 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
           hero.root.rotation.x *= Math.max(0, 1 - dt * 10);
           hero.setClimb(null);
         }
-        const fighting = weapon !== 'fists' || t - lastFight < 5;
+        // combat stance (guarded idle/run) only around a fight; otherwise normal locomotion with free arm swing
+        const fighting = weapon !== 'bow' && t - lastFight < 5;
         hero.setStance(fighting && player.mode !== 'swim' ? WEAPON_INFO[weapon].stance : null);
         hero.setOverride(blocking ? MOVESETS[weapon].block.idle : null);
         const drawn = t - lastFight < 6;
@@ -434,7 +660,7 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         if (air && !wasAir && player.vy > 2) hero.jump(player.speed > RUN_SPEED * 0.75 ? 'Move_RunJump2' : undefined);
         if (air) airPeak = Math.max(airPeak, player.airTime);
         if (wasAir && !air && airPeak > 0.3 && !hero.locked) {
-          if (airPeak > 1.0 && input.state.sprint && player.speed > 2) {
+          if (airPeak > 1.0 && ctl.sprint && player.speed > 2) {
             // land running: tuck into a roll and keep the momentum
             const r = startRoll(player);
             if (r.mode === 'roll') {
@@ -485,7 +711,9 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         if (enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera))
           cam.shake(0.5 + dmg / 40);
         // hunting: the same blow lands on any animal in the arc
-        if (world.hunt.hit((a) => inArc(from, a, w.range + h.move.reach + 0.4, h.move.arc), dmg, t, from).struck) {
+        const prey = world.hunt.hit((a) => inArc(from, a, w.range + h.move.reach + 0.4, h.move.arc), dmg, t, from);
+        scoreGame(prey.killed);
+        if (prey.struck) {
           audio.play('punch', { volume: 0.6 });
           cam.shake(0.3);
         }
@@ -500,12 +728,14 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         hero?.setStance(null);
       }
       bow.update(t, dt, heightAt, (a, b, dmg) => {
-        const struck = world.hunt.hit((an) => {
+        const shot = world.hunt.hit((an) => {
           const s = segmentNear(a, b, an);
           const g = heightAt(an.x, an.z);
           const size = ANIMAL_SIZE[an.kind];
           return s.dist < size.r && s.y > g - 0.1 && s.y < g + size.h;
-        }, dmg, t, a).struck;
+        }, dmg, t, a);
+        scoreGame(shot.killed);
+        const struck = shot.struck;
         if (struck) {
           audio.play('punch', { volume: 0.5 });
           return true;
@@ -516,14 +746,25 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
           return s.dist < 0.6 && s.y > g - 0.1 && s.y < g + 2.3;
         }, dmg, 2, { x: a.x, z: a.z }, camera);
       });
-      enemies.update(dt, t, focus, camera, (dmg, from) => {
+      enemies.update(dt, t, focus, camera, (dmg, from, user) => {
+        if (user) net.send({ t: 'relay', data: { k: 'hurt', user, dmg, fx: from.x, fz: from.z } });
+        else takeHit(dmg, from);
+      }, remotes?.targets() ?? []);
+      if (session && isHost) {
+        foeT -= dt;
+        if (foeT <= 0) {
+          foeT = 0.1;
+          net.send({ t: 'relay', data: { k: 'foes', list: enemies.snapshot() } });
+        }
+      }
+      function takeHit(dmg: number, from: { x: number; z: number; id?: number }) {
         if (deadUntil || player.mode === 'roll') return;
         if (blocking && blocks(player, from)) {
           // blocked: no damage, the attacker reels back
           hero?.oneShot(MOVESETS[weapon].block.hit, 1.4, false);
           audio.play(weapon === 'fists' ? 'punch' : 'clang', { volume: 0.9 });
           cam.shake(0.35);
-          enemies.stagger(from, 0.9);
+          if (from.id !== undefined) enemies.stagger({ id: from.id }, 0.9);
           const dx = player.x - from.x;
           const dz = player.z - from.z;
           const d = Math.hypot(dx, dz) || 1;
@@ -544,13 +785,17 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
           sounds.hurt(false);
           if (hero && !hero.locked) hero.oneShot('Fight_Hit', 1.4);
         }
-      });
+      }
+      hurtQueue.splice(0).forEach((h) => takeHit(h.dmg, h));
       if (!deadUntil && t - hurtAt > 6 && hp < MAX_HP) hp = Math.min(MAX_HP, hp + dt * 5);
       lagHp = t - hurtAt > 0.6 ? Math.max(hp, lagHp - dt * 40) : lagHp;
       hpBar.style.width = `${hp}%`;
       hpLag.style.width = `${lagHp}%`;
       hpNum.textContent = `${Math.ceil(hp)}`;
       hpBar.classList.toggle('is-low', hp < 30);
+      staminaBar.style.width = `${player.stamina * 100}%`;
+      staminaEl.classList.toggle('is-full', player.stamina >= 1 && player.mode !== 'climb');
+      staminaEl.classList.toggle('is-low', player.stamina < 0.25);
       vignette.style.opacity = `${Math.max(0, 1 - (t - hurtAt) * 2) * 0.9 + (hp < 30 ? 0.25 + Math.sin(t * 5) * 0.1 : 0)}`;
 
       const slots = followTargets(player, player.yaw, followers.length);
@@ -571,7 +816,20 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
       sounds.update(player, world.env, dt, t);
       // sneaking (crouched, slow) lets you get close to game
       world.setSneaking(player.mode === 'crouch' && player.speed < 2.6);
+      // the first time game is close, say how to hunt it
+      if (!huntHinted && world.hunt.nearest(player.x, player.z, 14)) {
+        huntHinted = true;
+        try {
+          localStorage.setItem('lophidonia.huntHint', '1');
+        } catch {}
+        toast('Game nearby: crouch (C) to sneak close, or use the bow (5). Animals freeze for a moment before they run.');
+      }
       world.update(t + timeShift, focus, dt, camera);
+      underwaterEl.classList.toggle('is-on', world.underwater);
+      if (player.mode === 'swim' && !swimHinted) {
+        swimHinted = true;
+        toast('Swimming: hold C to dive under, let go to float back up. Shift swims faster.');
+      }
       for (const name of world.hunt.gather(player.x, player.z, t)) {
         bag.set(name, (bag.get(name) ?? 0) + 1);
         const total = [...bag.values()].reduce((a, b) => a + b, 0);
@@ -592,9 +850,18 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
         [
           ...enemies.slots.filter((e) => !e.enemy.dead).map((e) => ({ x: e.enemy.x, z: e.enemy.z, kind: 'enemy' as const })),
           ...followers.map((f) => ({ x: f.state.x, z: f.state.z, kind: 'ally' as const })),
+          ...(remotes?.targets() ?? []).map((o) => ({ x: o.x, z: o.z, kind: 'ally' as const })),
         ],
         name,
+        [waypoints.quest, waypoints.custom].filter((m): m is Mark => m !== null),
       );
+      waypoints.update(t, player, camera);
+      story?.update(t, dt, player);
+      if (story && session && isHost && (storySync -= dt) <= 0) {
+        // keep the party on the same objective, including anyone who loaded in late
+        storySync = 3;
+        net.send({ t: 'relay', data: { k: 'story', step: story.progress } });
+      }
       if (name !== region) {
         region = name;
         regionEl.textContent = name;
@@ -605,12 +872,19 @@ export function createGameView(sel: Selection, onExit: () => void): GameView {
     },
     dispose() {
       alive = false;
+      story?.dispose();
+      waypoints.dispose();
+      offNet();
+      remotes?.dispose();
       clearTimeout(hideHint);
+      offPad();
+      offKind();
       hero?.dispose();
       followers.forEach((f) => f.char?.dispose());
       cam.dispose();
       input.dispose();
       window.removeEventListener('keydown', onEmoteKey);
+      window.removeEventListener('keydown', onMapKey);
       window.removeEventListener('keydown', onAction);
       window.removeEventListener('keyup', onKeyUp);
       canvas.removeEventListener('mousedown', onMouse);

@@ -5,6 +5,8 @@ const SENS_DRAG = 0.005;
 const PITCH_MIN = -0.35;
 const PITCH_MAX = 1.2;
 const BASE_FOV = 55;
+const STICK_YAW = 3.2;
+const STICK_PITCH = 2.0;
 
 /**
  * Third-person orbit camera.
@@ -81,6 +83,15 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
   return {
     get yaw() {
       return yaw;
+    },
+    /** Right stick, -1..1 per axis: turn at up to STICK_YAW / STICK_PITCH rad/s. */
+    stick(x: number, y: number, dt: number) {
+      yaw -= x * STICK_YAW * dt;
+      pitch = Math.min(PITCH_MAX, Math.max(PITCH_MIN, pitch + y * STICK_PITCH * dt));
+    },
+    /** Step the boom between near, middle and far. */
+    cycleZoom() {
+      targetDist = targetDist < 5 ? 7 : targetDist < 10 ? 11 : 4;
     },
     /** Aiming a bow: close in over the right shoulder. */
     setAim(on: boolean) {

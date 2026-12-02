@@ -197,6 +197,8 @@ type Critter = {
   hp: number;
   /** Seconds left of being spooked: keeps moving away from the player, won't settle near them. */
   wary: number;
+  /** Seconds left frozen and staring at the player before it bolts (0 = not alarmed). */
+  alarm: number;
   /** Time of death (carcass lies until gathered), and earliest time a new one may take its place. */
   diedAt: number;
   respawnAt: number;
@@ -261,7 +263,7 @@ export function createCritters(
     root.visible = false;
     root.scale.setScalar(rand(...SPEC[kind].scale));
     group.add(root);
-    const c: Critter = { kind, root, body, head, tail, x: 0, z: 0, yaw: 0, mode: 'hidden', act: 'graze', timer: 0, tx: 0, tz: 0, speed: 0, gait: 0, phase: rand(0, 10), look: 0, spot: null, climb: 0, climbTo: 0, active: false, snowy: false, hops: 0, rig: null, hp: HP[kind], wary: 0, diedAt: 0, respawnAt: 0 };
+    const c: Critter = { kind, root, body, head, tail, x: 0, z: 0, yaw: 0, mode: 'hidden', act: 'graze', timer: 0, tx: 0, tz: 0, speed: 0, gait: 0, phase: rand(0, 10), look: 0, spot: null, climb: 0, climbTo: 0, active: false, snowy: false, hops: 0, rig: null, hp: HP[kind], wary: 0, alarm: 0, diedAt: 0, respawnAt: 0 };
     // swap the stand-in for the real animated model as soon as it has streamed in
     void makeAnimal(RIG[kind].model)
       .then((rig) => {
@@ -388,6 +390,7 @@ export function createCritters(
 
   /** Startled: dash a few metres away, then stop and watch. */
   function startle(c: Critter, focus: THREE.Vector3) {
+    c.alarm = 0;
     const away = Math.atan2(c.x - focus.x, c.z - focus.z) + rand(-0.5, 0.5);
     const r = c.kind === 'deer' ? rand(18, 30) : rand(5, 9);
     // it won't wander back to the bush it came from, toward the player
@@ -425,8 +428,20 @@ export function createCritters(
     if (c.mode === 'dead') return poseDead(c, f);
     c.wary = Math.max(0, c.wary - dt);
     const scare = f.sneaking ? spec.scare * 0.4 : spec.scare * (c.wary > 0 ? 1.6 : 1) + (f.threat > 4.5 ? 3 : 0);
-    if ((c.mode === 'idle' || c.mode === 'move') && d < scare) startle(c, f.focus);
-    else if (c.mode === 'watch' && d < scare * 0.8) bolt(c, f.focus);
+    // a calm animal that notices you freezes and stares for a moment before it bolts: the hunter's window
+    if ((c.mode === 'idle' || c.mode === 'move') && d < scare) {
+      c.alarm = c.kind === 'deer' ? rand(0.55, 0.85) : rand(0.45, 0.75);
+      c.mode = 'watch';
+      c.timer = 99;
+    }
+    if (c.alarm > 0) {
+      c.alarm -= dt;
+      c.yaw += wrapAngle(Math.atan2(f.focus.x - c.x, f.focus.z - c.z) - c.yaw) * Math.min(1, dt * 8);
+      if (c.alarm <= 0) {
+        c.alarm = 0;
+        startle(c, f.focus);
+      }
+    } else if (c.mode === 'watch' && d < scare * 0.8) bolt(c, f.focus);
     c.timer -= dt;
     c.phase += dt;
 
@@ -536,7 +551,7 @@ export function createCritters(
       // the model's own animation does the moving: pick the clip for what the animal is doing
       if (moving) c.rig.play(c.mode === 'flee' ? 'run' : 'walk', c.mode === 'climb' || c.mode === 'descend' ? 1.6 : 1);
       else c.rig.play(c.mode === 'idle' && (c.act === 'graze' || c.act === 'eat') ? 'eat' : 'idle');
-      c.rig.update(dt);
+      c.rig.update(dt, Math.hypot(c.x - f.focus.x, c.z - f.focus.z));
     }
     c.gait = moving ? c.gait + dt * spec.hz * (c.mode === 'flee' ? 1.4 : 1) : 0;
     const cycle = Math.sin(c.gait * Math.PI * 2);
@@ -623,7 +638,7 @@ export function createCritters(
   /** Fall over and lie still: the elk plays its death, the small animals topple onto their side. */
   function poseDead(c: Critter, f: WildFrame) {
     const k = Math.min(1, (f.t - c.diedAt) / 0.45);
-    if (c.rig) c.rig.update(k < 1 ? f.dt : 0);
+    if (c.rig) c.rig.update(k < 1 ? f.dt : 0, Math.hypot(c.x - f.focus.x, c.z - f.focus.z));
     if (c.kind !== 'deer' || !c.rig) c.root.rotation.set(0, c.yaw, (Math.PI / 2) * k * k);
     c.root.position.set(c.x, world.heightAt(c.x, c.z) + (c.kind === 'deer' ? 0 : 0.04 * k), c.z);
   }
