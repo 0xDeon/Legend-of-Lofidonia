@@ -1,4 +1,7 @@
-import { RUN_SPEED, WALK_SPEED, lerpAngle, moveAmount, moveDirection, stepPlayer, type Input, type PlayerState } from './movement';
+import { RUN_SPEED, WALK_SPEED, lerpAngle, moveAmount, moveDirection, stepPlayer, type Gait, type Input, type PlayerState } from './movement';
+
+/** On horseback: a trot by default, a gallop when sprinting, and a wide turn. */
+export const HORSE_GAIT: Gait = { walk: 5.5, run: 11, turn: 3.2 };
 
 export type ActorInput = Input & { crouch: boolean; dive: boolean };
 export type Mode = 'ground' | 'crouch' | 'slide' | 'roll' | 'swim' | 'climb';
@@ -53,7 +56,13 @@ export function stepActor(
   heightAt: (x: number, z: number) => number,
   bound: number,
   water: number,
+  /** Riding: the horse's gait, and no climbing, rolling, sliding or swimming. */
+  ride?: Gait,
 ): ActorState {
+  if (ride) {
+    const next = stepPlayer(s, input, cameraYaw, dt, heightAt, bound, ride);
+    return { ...next, mode: 'ground', modeTime: 0, sink: 0, stamina: Math.min(1, s.stamina + dt / 3.5) };
+  }
   const n = moveActor(s, input, cameraYaw, dt, heightAt, bound, water);
   if (n.mode === 'climb' || !n.grounded || n.stamina >= 1) return n;
   return { ...n, stamina: Math.min(1, n.stamina + RECOVER * dt) };

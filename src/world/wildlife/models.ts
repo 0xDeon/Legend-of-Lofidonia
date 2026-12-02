@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /** Which clip plays for each thing an animal does. Names are matched after any "Armature|" prefix. */
-export type ClipSet = { idle: string[]; walk: string; run: string; eat?: string; die?: string };
+export type ClipSet = { idle: string[]; walk: string; run: string; trot?: string; eat?: string; die?: string };
 
 type Spec = {
   url: string;
@@ -21,6 +21,8 @@ export const ANIMALS = {
   rat: { url: '/models/animals/rat/scene.gltf', size: 0.5, axis: 'z', yaw: 0, clips: { idle: ['idle_A1', 'idle_A2', 'idle_A3'], walk: 'walk_A1', run: 'run_A1' } },
   chipmunk: { url: '/models/animals/chipmunk/scene.gltf', size: 0.36, axis: 'x', yaw: -Math.PI / 2, clips: { idle: ['GltfAnimation 0'], walk: 'GltfAnimation 0', run: 'GltfAnimation 0' } },
   elk: { url: '/models/animals/elk/scene.gltf', size: 2.1, axis: 'y', yaw: 0, clips: { idle: ['Stand_Breathing_01'], walk: 'Walk', run: 'Run', eat: 'Stand_Eating_01', die: 'Death_Stand_R01' } },
+  // the riding mount: the elk's body and gaits (antlers taken off by the stables)
+  horse: { url: '/models/animals/elk/scene.gltf', size: 2.1, axis: 'y', yaw: 0, clips: { idle: ['Stand_Breathing_01'], walk: 'Walk', trot: 'Trot', run: 'Sprint', eat: 'Stand_Eating_01', die: 'Death_Stand_R01' } },
   pigeon: { url: '/models/animals/pigeon/scene.gltf', size: 0.32, axis: 'y', yaw: 0, clips: { idle: ['Animation'], walk: 'Animation', run: 'Animation' } },
   dove: { url: '/models/animals/dove/scene.gltf', size: 0.55, axis: 'x', yaw: 0, clips: { idle: ['Take 001'], walk: 'Take 001', run: 'Take 001' } },
 } satisfies Record<string, Spec>;
@@ -36,7 +38,7 @@ const clipName = (c: THREE.AnimationClip) => c.name.replace(/^.*\|/, '').trim().
 export type AnimalRig = {
   object: THREE.Object3D;
   /** Cross-fade to an activity; walk/run take a playback rate. */
-  play(what: 'idle' | 'walk' | 'run' | 'eat' | 'die', rate?: number): void;
+  play(what: 'idle' | 'walk' | 'trot' | 'run' | 'eat' | 'die', rate?: number): void;
   /**
    * Advance the animation. With `dist` (metres from the player) far animals animate at a lower rate,
    * and past a distance set by their size they are neither posed nor drawn (unless `cull` is false).
@@ -98,7 +100,7 @@ export async function makeAnimal(name: AnimalName): Promise<AnimalRig> {
         currentKey = 'die';
         return;
       }
-      const key = what === 'idle' ? c.idle[Math.floor(Math.random() * c.idle.length)] : what === 'eat' ? (c.eat ?? c.idle[0]) : c[what];
+      const key = what === 'idle' ? c.idle[Math.floor(Math.random() * c.idle.length)] : what === 'eat' ? (c.eat ?? c.idle[0]) : what === 'trot' ? (c.trot ?? c.walk) : c[what];
       const next = action(key);
       next.timeScale = rate;
       if (key === currentKey) return;

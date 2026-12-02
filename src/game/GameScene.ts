@@ -10,7 +10,7 @@ import { HUB_HEIGHT, WATER_LEVEL, WORLD_HALF, heightAt } from '../world/terrain'
 import { followTargets, stepFollower, type Follower } from './follow';
 import { createInput } from './input';
 import { gamepad, padLabel, type PadKind } from './gamepad';
-import { CLIMB_SPEED, CROUCH_SPEED, SWIM_SPEED, initActor, slopeHere, startRoll, stepActor, type ActorState } from './actor';
+import { CLIMB_SPEED, CROUCH_SPEED, HORSE_GAIT, SWIM_SPEED, initActor, slopeHere, startRoll, stepActor, type ActorState } from './actor';
 import { RUN_SPEED, WALK_SPEED } from './movement';
 import { WEAPONS, WEAPON_INFO, nextWeapon, type Weapon } from './weapons';
 import { ATTACK_SPEED, MOVESETS, blocks, chooseAttack, comboStep, type Move } from './moveset';
@@ -19,6 +19,7 @@ import { createEnemies } from './enemies';
 import { createMinimap } from './minimap';
 import { createWaypoints, type Mark } from './waypoint';
 import { createStory } from '../story/story';
+import { createStables, STABLES, type Horse } from './stables';
 import { createGameAudio } from './gameAudio';
 import { DAY_SECONDS } from '../world/biome';
 import { audio } from '../engine/audio';
@@ -58,6 +59,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
   const world = buildWorld(scene);
+  const stables = createStables(scene, heightAt, world.colliders);
+  /** The horse being ridden, if any. */
+  let riding: Horse | null = null;
+  /** Rider's hips sit this far under the saddle top (the sitting clip's root is at the feet). */
+  const RIDER_HIP = 0.62;
   const canvas = document.querySelector('#app canvas') as HTMLCanvasElement;
   const cam = createThirdPersonCamera(camera, canvas, heightAt);
   const input = createInput();
@@ -142,7 +148,28 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   }
 
   /** Attack for the situation: combo on the ground, running attack when sprinting, air and slide attacks, heavy on E. */
+  /** H: climb onto the nearest free horse, or get off the one you are on. */
+  function toggleRide() {
+    if (!hero || deadUntil) return;
+    if (riding) {
+      const side = player.yaw + Math.PI / 2;
+      riding.ridden = false;
+      riding = null;
+      player = { ...player, x: player.x + Math.sin(side) * 1.4, z: player.z + Math.cos(side) * 1.4, vx: 0, vz: 0, speed: 0 };
+      hero.setOverride(null);
+      return;
+    }
+    if (player.mode !== 'ground' || !player.grounded) return;
+    const h = stables.nearestFree(player.x, player.z, 3.2);
+    if (!h) return;
+    h.ridden = true;
+    riding = h;
+    player = { ...player, x: h.x, z: h.z, yaw: h.yaw, vx: 0, vz: 0, speed: 0 };
+    toast('Riding: W to trot, Shift to gallop, H to get off');
+  }
+
   function attack(heavy = false) {
+    if (riding) return;
     if (weapon === 'bow' && !heavy) return shoot();
     if (!hero || deadUntil || player.mode === 'swim' || player.mode === 'roll' || player.mode === 'climb') return;
     if (now < busyUntil) {
@@ -233,6 +260,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     // story: T talks; while a conversation is open, T or Space moves it on
     if ((e.code === 'KeyT' || (e.code === 'Space' && story?.talking)) && story?.talk(player)) {
       e.preventDefault();
+      return;
+    }
+    if (e.code === 'KeyH') {
+      toggleRide();
       return;
     }
     const slot = /^Digit([1-5])$/.exec(e.code);
@@ -432,6 +463,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       __teleport: (x: number, z: number) => (player = initActor(x, heightAt(x, z), z)),
       __story: () => story?.progress,
       __talk: () => story?.talk(player),
+      __ride: () => (toggleRide(), riding !== null),
+      __pos: () => [player.x, player.z, player.speed],
+      __stables: stables,
     });
   let huntHinted = (() => {
     try {
@@ -486,7 +520,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         }
       : undefined,
   );
-  const map = createMinimap(hud);
+  const map = createMinimap(hud, [{ name: 'Stables', x: STABLES.x, z: STABLES.z }]);
+  const ridePrompt = document.createElement('div');
+  ridePrompt.className = 'story-prompt';
+  ridePrompt.hidden = true;
+  ridePrompt.innerHTML = '<kbd>H</kbd> Ride horse';
+  hud.appendChild(ridePrompt);
   const waypoints = createWaypoints(scene, hud, heightAt);
   map.onPick((x, z) => {
     waypoints.toggleCustom(x, z);
@@ -560,7 +599,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         if (sendT <= 0) {
           sendT = 1 / 15;
           const r = (v: number) => Math.round(v * 100) / 100;
-          net.send({ t: 'relay', data: { k: 'state', s: { x: r(player.x), y: r(player.y), z: r(player.z), yaw: r(player.yaw), speed: r(player.speed), mode: player.mode, grounded: player.grounded, hp: Math.round(hp) } } });
+          net.send({ t: 'relay', data: { k: 'state', s: { x: r(player.x), y: r(player.y), z: r(player.z), yaw: r(player.yaw), speed: r(player.speed), mode: player.mode, grounded: player.grounded, hp: Math.round(hp), ride: riding ? 1 : 0 } } });
         }
         remotes.update(dt, camera);
       }
@@ -582,7 +621,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       const move = busy ? { ...ctl, forward: false, back: false, left: false, right: false, jump: false, moveX: 0, moveY: 0 } : ctl;
       aiming = weapon === 'bow' && !!hero && !deadUntil && canAim() && (blockHeld.mouse || blockHeld.key || blockHeld.pad || quickShotAt > 0);
       blocking = weapon !== 'bow' && !!hero && (blockHeld.mouse || blockHeld.key || blockHeld.pad) && !deadUntil && player.grounded && (player.mode === 'ground' || player.mode === 'crouch') && t >= busyUntil;
-      player = stepActor(player, blocking || aiming ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL);
+      player = stepActor(player, blocking || aiming ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL, riding ? HORSE_GAIT : undefined);
+      if (riding && WATER_LEVEL - heightAt(player.x, player.z) > 1.1) {
+        toggleRide();
+        toast('Too deep to ride: you slide off into the water');
+      }
       cam.setAim(aiming);
       document.body.classList.toggle('is-aiming', aiming);
       if (aiming) {
@@ -611,7 +654,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         queued = null;
         if (t - q.at < 1) attack(q.heavy);
       }
-      const pushed = world.colliders.resolve(player.x, player.z, PLAYER_RADIUS);
+      const pushed = world.colliders.resolve(player.x, player.z, riding ? 0.9 : PLAYER_RADIUS);
       if (pushed.x !== player.x || pushed.z !== player.z) {
         // slide along obstacles: drop the velocity component pointing into them
         const nx = pushed.x - player.x;
@@ -665,6 +708,15 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         else if (player.mode === 'roll') void 0;
         else if (!player.grounded && player.airTime > 0.12) hero.play('fall', 1);
         else if (!(hero.emoting && player.speed < 0.5)) animFor(hero, player.speed);
+        if (riding) {
+          // in the saddle: seated, moving with the horse
+          const seat = stables.seat(riding);
+          hero.root.position.set(seat.x, seat.y - RIDER_HIP, seat.z);
+          hero.root.rotation.set(0, player.yaw, 0);
+          hero.setGrounding(false);
+          hero.setOverride('Sitting_Idle_Loop');
+          hero.play('idle');
+        }
         // landing: a short settle on top of whatever the legs are doing
         const air = !player.grounded && player.mode !== 'swim';
         if (air && !wasAir && player.vy > 2) hero.jump(player.speed > RUN_SPEED * 0.75 ? 'Move_RunJump2' : undefined);
@@ -823,6 +875,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         f.char.update(dt);
       });
 
+      if (riding) focus.y += 1.1; // sit higher: look over the horse's head
       cam.update(focus, dt, player.speed / RUN_SPEED);
       audio.listen(camera, focus);
       sounds.update(player, world.env, dt, t);
@@ -868,6 +921,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         [waypoints.quest, waypoints.custom].filter((m): m is Mark => m !== null),
       );
       waypoints.update(t, player, camera);
+      stables.update(dt, t, riding ? { horse: riding, x: player.x, z: player.z, yaw: player.yaw, speed: player.speed } : null);
+      ridePrompt.hidden = !!riding || !hero || !stables.nearestFree(player.x, player.z, 3.2);
       story?.update(t, dt, player);
       if (story && session && isHost && (storySync -= dt) <= 0) {
         // keep the party on the same objective, including anyone who loaded in late
@@ -885,6 +940,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     dispose() {
       alive = false;
       story?.dispose();
+      stables.dispose();
+      ridePrompt.remove();
       waypoints.dispose();
       offNet();
       remotes?.dispose();
