@@ -21,8 +21,6 @@ export const ANIMALS = {
   rat: { url: '/models/animals/rat/scene.gltf', size: 0.5, axis: 'z', yaw: 0, clips: { idle: ['idle_A1', 'idle_A2', 'idle_A3'], walk: 'walk_A1', run: 'run_A1' } },
   chipmunk: { url: '/models/animals/chipmunk/scene.gltf', size: 0.36, axis: 'x', yaw: -Math.PI / 2, clips: { idle: ['GltfAnimation 0'], walk: 'GltfAnimation 0', run: 'GltfAnimation 0' } },
   elk: { url: '/models/animals/elk/scene.gltf', size: 2.1, axis: 'y', yaw: 0, clips: { idle: ['Stand_Breathing_01'], walk: 'Walk', run: 'Run', eat: 'Stand_Eating_01', die: 'Death_Stand_R01' } },
-  // the riding mount: the elk's body and gaits (antlers taken off by the stables)
-  horse: { url: '/models/animals/elk/scene.gltf', size: 2.1, axis: 'y', yaw: 0, clips: { idle: ['Stand_Breathing_01'], walk: 'Walk', trot: 'Trot', run: 'Sprint', eat: 'Stand_Eating_01', die: 'Death_Stand_R01' } },
   pigeon: { url: '/models/animals/pigeon/scene.gltf', size: 0.32, axis: 'y', yaw: 0, clips: { idle: ['Animation'], walk: 'Animation', run: 'Animation' } },
   dove: { url: '/models/animals/dove/scene.gltf', size: 0.55, axis: 'x', yaw: 0, clips: { idle: ['Take 001'], walk: 'Take 001', run: 'Take 001' } },
 } satisfies Record<string, Spec>;

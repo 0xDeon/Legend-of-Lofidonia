@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { Character } from '../characters/character';
-import { makeAnimal, type AnimalRig } from '../world/wildlife/models';
+import { createHorseRig, type HorseRig } from './horseRig';
 
 /** Where the stables stand: Frostfall Meadows, just outside the village, gate facing it. */
 export const STABLES = { x: 4, z: 46 };
 
-export type Horse = { rig: AnimalRig; body: HorseBody; x: number; z: number; yaw: number; home: { x: number; z: number }; ridden: boolean; next: number };
+export type Horse = { rig: HorseRig; body: HorseBody; x: number; z: number; yaw: number; home: { x: number; z: number }; ridden: boolean; next: number };
 
 const wood = new THREE.MeshStandardMaterial({ color: '#7a5634', roughness: 0.9 });
 const darkWood = new THREE.MeshStandardMaterial({ color: '#4f3720', roughness: 0.9 });
@@ -105,15 +105,11 @@ export type HorseBody = {
 
 /**
  * A riding horse: the model scaled so its back suits our heroes, a saddle fitted to the measured shape of
- * its back and riding the spine as it moves. (Uses the elk's body and gaits until a horse model is added.)
+ * its back and riding the spine as it moves.
  */
-export async function makeHorse(): Promise<{ rig: AnimalRig; body: HorseBody }> {
-  const rig = await makeAnimal('horse');
+export async function makeHorse(): Promise<{ rig: HorseRig; body: HorseBody }> {
+  const rig = await createHorseRig();
   const o = rig.object;
-  // only the antler meshes: a parent node of the whole model shares their name
-  o.traverse((m) => {
-    if ((m as THREE.Mesh).isMesh && /chifre/i.test(m.name)) m.visible = false;
-  });
   // measure the back from the bind-pose skin: height and half-width around the middle of the spine
   o.updateMatrixWorld(true);
   const pts: THREE.Vector3[] = [];
@@ -151,12 +147,18 @@ export async function makeHorse(): Promise<{ rig: AnimalRig; body: HorseBody }> 
     }
   });
   const restSpineY = spine ? (spine as THREE.Object3D).getWorldPosition(wp).y : backTop;
-  const saddle = buildSaddle(half * 1.02);
+  // a model that comes saddled has a rider's point; it keeps its own saddle and the rider sits there
+  let passenger: THREE.Object3D | null = null;
+  o.traverse((b) => {
+    if (!passenger && /^passenger/i.test(b.name)) passenger = b;
+  });
+  const saddle = passenger ? null : buildSaddle(half * 1.02);
   // the saddle lives in world units on the horse's (scaled) root
   const holder = new THREE.Group();
-  holder.add(saddle.group);
+  if (saddle) holder.add(saddle.group);
   holder.scale.setScalar(1 / o.scale.x);
   o.add(holder);
+  const right = new THREE.Vector3();
 
   const spinePos = new THREE.Vector3();
   const local = new THREE.Vector3();
@@ -174,10 +176,21 @@ export async function makeHorse(): Promise<{ rig: AnimalRig; body: HorseBody }> 
     frame() {
       o.updateMatrixWorld(true);
       holder.updateMatrixWorld(true);
-      saddle.group.localToWorld(seat.set(0, 0.05, -0.02));
       fwd.set(Math.sin(o.rotation.y), 0, Math.cos(o.rotation.y));
-      saddle.left.getWorldPosition(l);
-      saddle.right.getWorldPosition(r);
+      if (saddle) {
+        saddle.group.localToWorld(seat.set(0, 0.05, -0.02));
+        saddle.left.getWorldPosition(l);
+        saddle.right.getWorldPosition(r);
+      } else {
+        // the model's own saddle: sit on its rider's point; stirrups hang either side of the barrel
+        (passenger as unknown as THREE.Object3D).getWorldPosition(seat);
+        seat.y += 0.04;
+        right.set(fwd.z, 0, -fwd.x);
+        l.copy(seat).addScaledVector(right, -(half + 0.06)).addScaledVector(fwd, 0.06);
+        l.y -= STIRRUP_DROP;
+        r.copy(seat).addScaledVector(right, half + 0.06).addScaledVector(fwd, 0.06);
+        r.y -= STIRRUP_DROP;
+      }
       return { seat, forward: fwd, l, r };
     },
   };
@@ -214,13 +227,9 @@ export function unseatRider(rider: Character) {
   rider.setOverride(null);
 }
 
-/** Walk, trot or gallop for a ground speed, played so the hooves keep pace with the ground. */
-export function horseGait(rig: AnimalRig, speed: number) {
-  const at = (g: 'walk' | 'trot' | 'run', fallback: number) => Math.min(1.8, Math.max(0.5, speed / (rig.speedOf(g) ?? fallback)));
-  if (speed < 0.3) rig.play('idle');
-  else if (speed < 3.2) rig.play('walk', at('walk', 1.7));
-  else if (speed < 8) rig.play('trot', at('trot', 5.5));
-  else rig.play('run', at('run', 11));
+/** The horse's gait follows its ground speed: walk, trot and gallop blend as it speeds up. */
+export function horseGait(rig: HorseRig, speed: number) {
+  rig.drive(speed);
 }
 
 /** The stables: a paddock with a stall shed and three saddled horses to ride. */
