@@ -16,9 +16,12 @@ const wool = new THREE.MeshStandardMaterial({ color: '#8e2a22', roughness: 0.95,
 const iron = new THREE.MeshStandardMaterial({ color: '#9aa0a6', roughness: 0.35, metalness: 0.8 });
 
 /** How high the horse's back stands at the saddle: sized for our (tall) heroes. */
-const BACK_HEIGHT = 1.7;
+const BACK_HEIGHT = 1.62;
+/** A standing horse's body for collisions: half its length along the spine and its girth. */
+const HALF_LENGTH = 0.95;
+const BODY_RADIUS = 0.42;
 /** How far below the seat the stirrups hang. */
-const STIRRUP_DROP = 0.66;
+const STIRRUP_DROP = 0.56;
 
 /**
  * A sheet draped over the horse's back like a saddle or blanket: `length` along the spine, wrapping `span`
@@ -186,9 +189,9 @@ export async function makeHorse(): Promise<{ rig: HorseRig; body: HorseBody }> {
         (passenger as unknown as THREE.Object3D).getWorldPosition(seat);
         seat.y += 0.04;
         right.set(fwd.z, 0, -fwd.x);
-        l.copy(seat).addScaledVector(right, -(half + 0.06)).addScaledVector(fwd, 0.06);
+        l.copy(seat).addScaledVector(right, -(half + 0.12)).addScaledVector(fwd, 0.06);
         l.y -= STIRRUP_DROP;
-        r.copy(seat).addScaledVector(right, half + 0.06).addScaledVector(fwd, 0.06);
+        r.copy(seat).addScaledVector(right, half + 0.12).addScaledVector(fwd, 0.06);
         r.y -= STIRRUP_DROP;
       }
       return { seat, forward: fwd, l, r };
@@ -303,6 +306,31 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
 
   return {
     horses,
+    /**
+     * Keep something of radius `r` at (x, z) out of the standing horses: each body is a capsule along its
+     * spine, nose to tail. Returns the corrected position.
+     */
+    pushOut(x: number, z: number, r: number) {
+      for (const h of horses) {
+        if (h.ridden) continue;
+        const fx = Math.sin(h.yaw);
+        const fz = Math.cos(h.yaw);
+        // the closest point on the spine segment, then out to the body's surface
+        const along = Math.max(-HALF_LENGTH, Math.min(HALF_LENGTH, (x - h.x) * fx + (z - h.z) * fz));
+        const cx = h.x + fx * along;
+        const cz = h.z + fz * along;
+        const dx = x - cx;
+        const dz = z - cz;
+        const d = Math.hypot(dx, dz);
+        const min = BODY_RADIUS + r;
+        if (d < min) {
+          const k = d > 1e-4 ? min / d : 0;
+          x = d > 1e-4 ? cx + dx * k : cx + fz * min;
+          z = d > 1e-4 ? cz + dz * k : cz - fx * min;
+        }
+      }
+      return { x, z };
+    },
     /** The closest horse nobody is riding, within `r` metres. */
     nearestFree(x: number, z: number, r: number): Horse | null {
       let best: Horse | null = null;

@@ -73,5 +73,6 @@ test('colors are #rrggbb and heights sane', () => {
 
 test('companions are shorter than every hero', () => {
   const shortestHero = Math.min(...HEROES.map((h) => h.height));
-  for (const c of COMPANIONS) expect(c.height).toBeLessThan(shortestHero);
+  // the creature companions are small; the story companions (Rhea, Odo) are full-grown people
+  for (const c of COMPANIONS.filter((x) => !x.model)) expect(c.height).toBeLessThan(shortestHero);
 });

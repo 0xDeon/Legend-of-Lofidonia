@@ -833,7 +833,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
           const [thigh, calf, foot] = (['thigh_', 'calf_', 'foot_'] as const).map((n) => model.getObjectByName(n + side));
           if (!thigh || !calf || !foot) continue;
           const target = side === 'l' ? stirrups.l : stirrups.r;
-          kneePole.copy(thigh.getWorldPosition(kneePole)).addScaledVector(stirrups.forward, 1).add(kneeSide.copy(target).sub(thigh.getWorldPosition(kneeTmp)).setY(0).normalize().multiplyScalar(0.6));
+          // the knee goes well out to the side (and a little forward) so the leg wraps the barrel
+          kneePole.copy(thigh.getWorldPosition(kneePole)).addScaledVector(stirrups.forward, 0.8).add(kneeSide.copy(target).sub(thigh.getWorldPosition(kneeTmp)).setY(0).normalize().multiplyScalar(1.0));
           reach(thigh, calf, foot, target, kneePole);
         }
       }

@@ -54,6 +54,7 @@ type Deps = {
 export function createStory(d: Deps) {
   let progress = d.role === 'guest' ? 0 : loadProgress();
   let spawned: number[] | null = null;
+  let talkKey = 'T';
   let talking: { lines: Step & { kind: 'talk' }; at: number } | null = null;
   const npcs = new Map<NpcId, Character>();
   const npcLoading = new Set<NpcId>();
@@ -176,6 +177,10 @@ export function createStory(d: Deps) {
     get talking() {
       return talking !== null;
     },
+    /** The button the talk prompt names (T, or the controller's). */
+    setTalkKey(k: string) {
+      talkKey = k;
+    },
     /** Online guest: the host moved the story on. */
     follow(n: number) {
       if (d.role !== 'guest' || n === progress) return;
@@ -216,7 +221,7 @@ export function createStory(d: Deps) {
       if (s.kind === 'talk') {
         if (dist < 3.5 && d.role !== 'guest') {
           promptEl.hidden = false;
-          promptEl.innerHTML = `<kbd>T</kbd> Talk to ${NPCS[s.npc].name}`;
+          promptEl.innerHTML = `<kbd>${talkKey}</kbd> Talk to ${NPCS[s.npc].name}`;
         }
         return;
       }

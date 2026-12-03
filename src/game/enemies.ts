@@ -12,7 +12,7 @@ export type Target = { user: string; x: number; z: number };
 
 const SPECIES: Record<EnemyKind, Species> = {
   ghoul: {
-    id: 'enemy-ghoul', name: ENEMY_TYPES.ghoul.name, lore: '', theme: '#7d5aa0', height: 2.0, model: 'chars/goblin',
+    id: 'enemy-ghoul', name: ENEMY_TYPES.ghoul.name, lore: '', theme: '#7d5aa0', height: 1.45, model: 'chars/goblin',
     stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' },
     clips: { idle: 'Fight_Idle', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' },
     skins: [{ id: 'hexed', name: 'Hexed', tint: '#9b78c8', swatch: ['#9b78c8', '#3a2850'] }],
@@ -24,7 +24,7 @@ const SPECIES: Record<EnemyKind, Species> = {
   },
   // bosses: the cast built from scratch; the demon lord moves like the mutant set, heavy and wide
   vexra: {
-    id: 'enemy-vexra', name: ENEMY_TYPES.vexra.name, lore: '', theme: '#c86bff', height: 1.95, model: 'chars/vexra',
+    id: 'enemy-vexra', name: ENEMY_TYPES.vexra.name, lore: '', theme: '#c86bff', height: 1.85, model: 'chars/vexra',
     stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' },
     clips: { idle: 'Fight_Idle', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' },
     skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#5b4a7a', '#2b2236'] }],

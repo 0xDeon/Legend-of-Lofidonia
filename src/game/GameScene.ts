@@ -125,10 +125,15 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let held: THREE.Object3D[] = [];
   let backed: THREE.Object3D[] = [];
 
+  let bowHinted = false;
   async function equip(w: Weapon) {
     if (w !== weapon && w !== 'fists') sounds.draw();
     weapon = w;
     slotEls.forEach((b) => b.classList.toggle('is-on', b.dataset.weapon === w));
+    if (w === 'bow' && !bowHinted) {
+      bowHinted = true;
+      toast(gamepad.kind ? 'Bow: hold LT to draw, RT to shoot' : 'Bow: hold right mouse or V to draw, click or F to shoot (click the game first to capture the mouse)');
+    }
     if (!hero) return;
     hero.unmountAll();
     held = [];
@@ -233,6 +238,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     const fall = 0.5 * 9.8 * (dist / speed) ** 2;
     const dir = target.clone().setY(target.y + fall).sub(nock).normalize();
     bow.fire(nock.addScaledVector(dir, 0.35), dir, speed, ARROW_DAMAGE * (0.4 + 0.6 * power));
+    if (import.meta.env.DEV) (window as unknown as { __shots: number }).__shots = ((window as unknown as { __shots?: number }).__shots ?? 0) + 1;
     audio.play('swing', { rate: 1.7, volume: 0.7 });
     draw = 0;
     lastShot = now;
@@ -302,6 +308,15 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const offPad = gamepad.onPress((b) => {
     if (map.open) {
       if (b === 'east' || b === 'select') map.close();
+      return;
+    }
+    // a conversation takes A and d-pad down; otherwise d-pad down is the context button: talk, or get on / off a horse
+    if (story?.talking && (b === 'south' || b === 'down')) {
+      story.talk(player);
+      return;
+    }
+    if (b === 'down') {
+      if (!story?.talk(player)) toggleRide();
       return;
     }
     if (b === 'select') return toggleMap();
@@ -559,10 +574,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   const KEYS_HINT =
-    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), B emotes, M map. Esc frees the mouse.';
+    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse. Esc frees the mouse.';
   const padHint = (k: PadKind) => {
     const l = (b: Parameters<typeof padLabel>[1]) => padLabel(k, b);
-    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon, d-pad up emotes, ${l('select')} map, ${l('start')} menu.`;
+    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon, d-pad up emotes, d-pad down talk / get on or off a horse, ${l('select')} map, ${l('start')} menu.`;
   };
   let hideHint = 0;
   const showHint = (k: PadKind | null) => {
@@ -652,7 +667,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         queued = null;
         if (t - q.at < 1) attack(q.heavy);
       }
-      const pushed = world.colliders.resolve(player.x, player.z, riding ? 0.9 : PLAYER_RADIUS);
+      const solid = world.colliders.resolve(player.x, player.z, riding ? 0.9 : PLAYER_RADIUS);
+      // standing horses are solid too
+      const pushed = riding ? solid : stables.pushOut(solid.x, solid.z, PLAYER_RADIUS);
       if (pushed.x !== player.x || pushed.z !== player.z) {
         // slide along obstacles: drop the velocity component pointing into them
         const nx = pushed.x - player.x;
@@ -739,6 +756,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         prevYaw = player.yaw;
         prevSpeed = player.speed;
         if (aiming) {
+          // archer's stance: side-on, bow shoulder toward the mark, so the bow and the draw are in view
+          hero.root.rotation.y = player.yaw + 1.1;
           camera.getWorldDirection(aimDir);
           hero.setAim({ dir: aimDir, draw });
         } else hero.setAim(null);
@@ -856,7 +875,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       const slots = followTargets(player, player.yaw, followers.length);
       followers.forEach((f, i) => {
         f.state = stepFollower(f.state, slots[i], dt, RUN_SPEED * 1.15);
-        const p = world.colliders.resolve(f.state.x, f.state.z, 0.4);
+        const c0 = world.colliders.resolve(f.state.x, f.state.z, 0.4);
+        const p = stables.pushOut(c0.x, c0.z, 0.4);
         f.state = { ...f.state, x: p.x, z: p.z };
         if (!f.char) return;
         f.char.root.position.set(f.state.x, heightAt(f.state.x, f.state.z), f.state.z);
@@ -914,6 +934,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       waypoints.update(t, player, camera);
       stables.update(dt, t, riding ? { horse: riding, x: player.x, z: player.z, yaw: player.yaw, speed: player.speed } : null);
       ridePrompt.hidden = !!riding || !hero || !stables.nearestFree(player.x, player.z, 3.2);
+      // prompts name the button for whatever the player is holding
+      const actKey = gamepad.kind ? padLabel(gamepad.kind, 'down') : null;
+      if (!ridePrompt.hidden) ridePrompt.innerHTML = `<kbd>${actKey ?? 'H'}</kbd> Ride horse`;
+      story?.setTalkKey(actKey ?? 'T');
       story?.update(t, dt, player);
       if (story && session && isHost && (storySync -= dt) <= 0) {
         // keep the party on the same objective, including anyone who loaded in late
