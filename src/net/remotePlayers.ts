@@ -119,7 +119,7 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
             horseGait(r.horse.rig, s.speed);
             r.horse.rig.update(dt);
             r.horse.body.update();
-            seatRider(c, r.horse.body, r.yaw);
+            seatRider(c, r.horse.body, r.yaw, s.speed, dt);
           }
         } else {
           if (r.horse) {

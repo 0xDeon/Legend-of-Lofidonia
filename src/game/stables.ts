@@ -202,16 +202,36 @@ export async function makeHorse(): Promise<{ rig: HorseRig; body: HorseBody }> {
 
 const hip = new THREE.Vector3();
 const rootAt = new THREE.Vector3();
+const reinL = new THREE.Vector3();
+const reinR = new THREE.Vector3();
+/** Each rider's torso spring: how fast the saddle was moving and where the torso is in its swing. */
+const springs = new WeakMap<Character, { y: number; pitch: number; vel: number }>();
+
+/** How far a rider leans forward at a ground speed: upright at a walk, low over the neck at a gallop. */
+export function riderLean(speed: number) {
+  return 0.03 + 0.09 * THREE.MathUtils.smoothstep(speed, 0.5, 5) + 0.22 * THREE.MathUtils.smoothstep(speed, 6, 11);
+}
+
 /**
- * Sit `rider` in the saddle of `body`: seated clip, hips placed on the seat (measured from where the pelvis
- * sits in the pose), legs astride with the feet in the stirrups, facing `yaw`.
+ * Sit `rider` in the saddle of `body`, facing `yaw`, at the horse's `speed`: hips on the seat, legs astride
+ * with the feet in the stirrups, hands on the reins, the torso leaning into speed and swinging on a spring as
+ * the horse's back rises and falls under it.
  */
-export function seatRider(rider: Character, body: HorseBody, yaw: number) {
+export function seatRider(rider: Character, body: HorseBody, yaw: number, speed = 0, dt = 1 / 60) {
   const f = body.frame();
   rider.root.rotation.set(0, yaw, 0);
   rider.setGrounding(false);
-  rider.setOverride('Sitting_Idle_Loop');
+  // upright idle as the base; the legs, hands and lean are posed on top of it
+  rider.setOverride('Idle_Loop');
   rider.play('idle');
+  let sp = springs.get(rider);
+  if (!sp) springs.set(rider, (sp = { y: f.seat.y, pitch: riderLean(speed), vel: 0 }));
+  const vy = dt > 0 ? (f.seat.y - sp.y) / dt : 0;
+  sp.y = f.seat.y;
+  // the saddle rising pitches the torso forward a touch, dropping throws it back; the spring lags and settles
+  const target = riderLean(speed) + THREE.MathUtils.clamp(vy * 0.09, -0.12, 0.12);
+  sp.vel += (70 * (target - sp.pitch) - 9 * sp.vel) * dt;
+  sp.pitch += sp.vel * dt;
   rider.root.position.copy(f.seat);
   const pelvis = rider.root.getObjectByName('pelvis');
   if (pelvis) {
@@ -221,7 +241,12 @@ export function seatRider(rider: Character, body: HorseBody, yaw: number) {
     // root = seat - (pelvis - root): the hips land on the seat, a little above the leather
     rider.root.position.sub(hip.sub(rootAt)).add(hip.set(0, 0.07, 0));
   }
-  rider.setStirrups({ l: f.l, r: f.r, forward: f.forward });
+  // the reins: just ahead of the pommel, either side of the withers
+  const rx = f.forward.z;
+  const rz = -f.forward.x;
+  reinL.copy(f.seat).addScaledVector(f.forward, 0.42).add(hip.set(-rx * 0.12, 0.2, -rz * 0.12));
+  reinR.copy(f.seat).addScaledVector(f.forward, 0.42).add(hip.set(rx * 0.12, 0.2, rz * 0.12));
+  rider.setStirrups({ l: f.l, r: f.r, forward: f.forward, handL: reinL, handR: reinR, lean: sp.pitch });
 }
 
 /** Off the horse: back on the rider's own feet. */

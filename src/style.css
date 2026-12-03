@@ -955,3 +955,6 @@ body.is-aiming .hud-cursor::after {
 .story-who { font-family: var(--cond); font-size: 1.125rem; letter-spacing: 0.06em; text-transform: uppercase; color: #ffc845; }
 .story-line { font-size: 1.0625rem; line-height: 1.5; color: var(--text); }
 .story-next { justify-self: end; font-size: 0.8125rem; color: var(--text-soft); }
+
+/* an arrow found its mark */
+.hud-cursor.is-hit { box-shadow: 0 0 0 2px #ff5a3d, 0 0 10px #ff5a3d; transform: scale(1.35); transition: transform 0.08s; }

@@ -38,7 +38,7 @@ function step(dt: number) {
   rig.update(dt);
   body.update();
   if (rider) {
-    seatRider(rider, body, 0);
+    seatRider(rider, body, 0, Number(q.get('speed') ?? 0), dt);
     rider.update(dt);
   }
   renderer.render(scene, camera);

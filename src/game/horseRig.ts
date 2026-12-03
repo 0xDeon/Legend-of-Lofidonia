@@ -16,7 +16,8 @@ type Leg = { upper: THREE.Object3D; mid: THREE.Object3D; low: THREE.Object3D; en
 type Gait = { offset: Record<Leg['key'], number>; duty: number; swing: number; flex: number; stride: number; bob: number; rock: number };
 const WALK: Gait = { offset: { LH: 0, LF: 0.25, RH: 0.5, RF: 0.75 }, duty: 0.62, swing: 0.3, flex: 0.55, stride: 1.8, bob: 0.025, rock: 0.015 };
 const TROT: Gait = { offset: { LH: 0, RF: 0, RH: 0.5, LF: 0.5 }, duty: 0.45, swing: 0.38, flex: 0.95, stride: 2.9, bob: 0.045, rock: 0.02 };
-const GALLOP: Gait = { offset: { LH: 0, RH: 0.11, LF: 0.4, RF: 0.52 }, duty: 0.32, swing: 0.62, flex: 1.2, stride: 5.4, bob: 0.07, rock: 0.09 };
+// gallop: the hind pair lands close together, then the front pair; then all four hooves leave the ground
+const GALLOP: Gait = { offset: { LH: 0, RH: 0.08, LF: 0.36, RF: 0.44 }, duty: 0.3, swing: 0.62, flex: 1.25, stride: 5.6, bob: 0.11, rock: 0.16 };
 
 const smooth = (a: number, b: number, x: number) => THREE.MathUtils.smoothstep(x, a, b);
 
@@ -91,10 +92,11 @@ export async function createHorseRig(): Promise<HorseRig> {
     if (hu && hm && hl) legs.push({ upper: hu, mid: hm, low: hl, end: he, hind: true, key: `${S}H` });
   }
   const spine = [bone('Bip001_Spine_'), bone('Bip001_Spine1_')].filter(Boolean) as THREE.Object3D[];
+  const pelvis = bone('Bip001_Pelvis_');
   const neck = [bone('Bip001_Neck_'), bone('Bip001_Neck1_')].filter(Boolean) as THREE.Object3D[];
   const head = bone('Bip001_Head_');
   const tail = [1, 2, 3, 4].map((i) => bone(`Tail_Bone00${i}`)).filter(Boolean) as THREE.Object3D[];
-  const posed = [...legs.flatMap((l) => [l.upper, l.mid, l.low, l.end]), ...spine, ...neck, head, ...tail].filter(Boolean) as THREE.Object3D[];
+  const posed = [...legs.flatMap((l) => [l.upper, l.mid, l.low, l.end]), pelvis, ...spine, ...neck, head, ...tail].filter(Boolean) as THREE.Object3D[];
   const rest = new Map(posed.map((b) => [b, b.quaternion.clone()]));
 
   // turn a bone about an axis given in the model's own space (+x forward, +y up, +z the horse's right)
@@ -157,6 +159,13 @@ export async function createHorseRig(): Promise<HorseRig> {
           angle += p.angle * w;
           lift += p.lift * w * g.flex;
         }
+        // in the gallop the stride is long and uneven: fronts reach far and tuck high, hinds drive far back
+        const gw = mix.gallop;
+        if (gw > 0) {
+          if (!leg.hind) angle *= 1 + gw * (angle > 0 ? 0.45 : 0.1);
+          else angle *= 1 + gw * (angle < 0 ? 0.35 : 0.2);
+          if (!leg.hind) lift *= 1 + gw * 0.35;
+        }
         angle *= moving;
         lift *= moving;
         if (leg.hind) {
@@ -174,14 +183,17 @@ export async function createHorseRig(): Promise<HorseRig> {
       }
 
       // body: up and down twice a stride in walk and trot, a rocking-horse pitch in the gallop
-      const bob = (mix.walk * WALK.bob + mix.trot * TROT.bob) * Math.abs(Math.sin(phase * Math.PI * 2)) + mix.gallop * GALLOP.bob * (0.5 + 0.5 * Math.sin(phase * Math.PI * 2));
+      // walk and trot rise twice a stride; the gallop rises once, highest in the moment all hooves are off the ground
+      const bob = (mix.walk * WALK.bob + mix.trot * TROT.bob) * Math.abs(Math.sin(phase * Math.PI * 2)) + mix.gallop * GALLOP.bob * (0.5 + 0.5 * Math.sin((phase - 0.6) * Math.PI * 2));
       bobber.position.y = (bob * moving) / object.scale.x / (turn.scale.x || 1);
       const rock = mix.gallop * GALLOP.rock * Math.sin(phase * Math.PI * 2 + 0.6) * moving;
+      // the back flexes: gathered under itself as the hinds land, stretched out as the fronts reach
       for (const s of spine) turnBone(s, SIDE, rock * 0.5);
+      turnBone(pelvis, SIDE, -rock * 0.6);
       // neck: balances the gallop, nods in the walk, breathes at rest, comes down to graze
       const nod = mix.walk * Math.sin(phase * Math.PI * 4) * 0.06 * moving;
       const breathe = Math.sin(t * 1.3 + seed) * 0.02 * (1 - moving);
-      turnBone(neck[0] ?? null, SIDE, -rock * 1.6 - nod + breathe - graze * 0.75);
+      turnBone(neck[0] ?? null, SIDE, -rock * 1.1 - nod + breathe - graze * 0.75);
       turnBone(neck[1] ?? null, SIDE, -graze * 0.35);
       turnBone(head, SIDE, nod * 0.5 - graze * 0.25 + Math.sin(t * 0.7 + seed) * 0.04 * (1 - moving));
       turnBone(head, UP, Math.sin(t * 0.37 + seed) * 0.12 * (1 - moving));
