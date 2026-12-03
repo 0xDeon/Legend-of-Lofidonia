@@ -133,7 +133,7 @@ export function createPost(renderer: THREE.WebGLRenderer): Post {
   const depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
   const scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: depth });
   const aoTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.55, 0.92);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.18, 0.35, 3.0);
 
   const aoMat = new THREE.ShaderMaterial({
     vertexShader: AO_VERT,
@@ -171,7 +171,7 @@ export function createPost(renderer: THREE.WebGLRenderer): Post {
   });
   const aoQuad = new FullScreenQuad(aoMat);
   const finishQuad = new FullScreenQuad(finishMat);
-  const settings = { debug: 0, exposure: 1.0, ao: 0.85, bloom: 0.35, contrast: 1.08, saturation: 1.1, vignette: 0.35 };
+  const settings = { debug: 0, exposure: 1.0, ao: 0.85, bloom: 0.18, contrast: 1.08, saturation: 1.1, vignette: 0.35 };
   let frame = 0;
 
   return {

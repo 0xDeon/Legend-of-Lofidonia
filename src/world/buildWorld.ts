@@ -171,10 +171,26 @@ function buildHub(colliders: Colliders) {
   const g = new THREE.Group();
   const y = HUB_HEIGHT;
 
-  const stone = new THREE.MeshStandardMaterial({ color: '#8d8a92', roughness: 0.9 });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 0.8, 10), stone);
+  // dressed stone: the rock set from the terrain, tiled about a metre a repeat
+  const tex = new THREE.TextureLoader();
+  const stoneMap = (file: string, srgb: boolean) => {
+    const t = tex.load(`/world/tex/${file}`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(5, 0.6);
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const stone = new THREE.MeshStandardMaterial({
+    color: '#b8b0a4',
+    map: stoneMap('rock_diff.jpg', true),
+    normalMap: stoneMap('rock_nor_gl.jpg', false),
+    roughnessMap: stoneMap('rock_rough.jpg', false),
+    normalScale: new THREE.Vector2(1.4, 1.4),
+  });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 0.8, 12), stone);
   base.position.set(0, y + 0.4, -10);
-  const step = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.6, 0.6, 10), stone);
+  const step = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.6, 0.6, 12), stone);
   step.position.set(0, y + 1.1, -10);
   const crystal = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.9, 0),
