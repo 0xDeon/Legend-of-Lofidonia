@@ -18,7 +18,7 @@ export type PlayerState = {
 };
 
 /** One enemy as the session host sends it: id, x, z, yaw, hp, state, speed, kind (story enemies are spawned on the fly). */
-export type FoeSnap = [number, number, number, number, number, 'idle' | 'chase' | 'windup' | 'recover', number, string];
+export type FoeSnap = [number, number, number, number, number, 'idle' | 'chase' | 'windup' | 'recover', number, string, (0 | 1)?];
 
 /** Everything a game client can send to another player in its session. */
 export type Relay =
@@ -28,7 +28,7 @@ export type Relay =
   /** a player's blow on an enemy, for the host to apply */
   | { k: 'hit'; id: number; dmg: number; knock: number; fx: number; fz: number }
   /** host: an enemy's blow landed on `user` */
-  | { k: 'hurt'; user: string; dmg: number; fx: number; fz: number }
+  | { k: 'hurt'; user: string; dmg: number; fx: number; fz: number; heavy?: boolean }
   /** a one-shot animation (attack, roll, hit, emote) so others see it too */
   | { k: 'act'; name: string; rate?: number }
   | { k: 'weapon'; weapon: string }

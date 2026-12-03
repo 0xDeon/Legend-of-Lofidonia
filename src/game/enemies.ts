@@ -3,7 +3,7 @@ import { createCharacter, type Character } from '../characters/character';
 import type { Species } from '../data/types';
 import { rng } from '../world/noise';
 import { HUB_RADIUS, WATER_LEVEL, heightAt, slopeAt } from '../world/terrain';
-import { ENEMY_TYPES, applyDamage, newEnemy, stepEnemy, type Enemy, type EnemyKind } from './combat';
+import { ENEMY_TYPES, HEAVY_WINDUP, applyDamage, newEnemy, stepEnemy, type Enemy, type EnemyKind } from './combat';
 import type { FoeSnap } from '../net/protocol';
 
 export type { FoeSnap };
@@ -41,7 +41,7 @@ const HIT: Record<EnemyKind, string> = { ghoul: 'Fight_Hit', brute: 'No', vexra:
 const DEATH: Record<EnemyKind, string> = { ghoul: 'Sword_Death', brute: 'Death', vexra: 'Sword_Death', malvoryn: 'Death' };
 const RESPAWN = 35;
 
-type Slot = { enemy: Enemy; char: Character | null; bar: HTMLDivElement; diedAt: number; wasState: string; story?: boolean };
+type Slot = { enemy: Enemy; char: Character | null; bar: HTMLDivElement; diedAt: number; wasState: string; story?: boolean; glint?: THREE.Sprite; glintAt: number };
 
 /** Camps of enemies scattered over land, away from the village. */
 function campSpots(n: number): { x: number; z: number }[] {
@@ -60,7 +60,37 @@ function campSpots(n: number): { x: number; z: number }[] {
   return out;
 }
 
-type EnemySfx = { hit(kind: EnemyKind, at: THREE.Vector3, died: boolean): void; windup(kind: EnemyKind, at: THREE.Vector3): void };
+type EnemySfx = { hit(kind: EnemyKind, at: THREE.Vector3, died: boolean): void; windup(kind: EnemyKind, at: THREE.Vector3, heavy: boolean): void };
+
+/** Wind-up warning: a blue glint can be blocked, a red one can only be dodged. */
+const GLINT = { block: new THREE.Color(0x6cc4ff), heavy: new THREE.Color(0xff2a1a) };
+let glintTex: THREE.Texture | null = null;
+function glintTexture() {
+  if (glintTex) return glintTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const glow = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  glow.addColorStop(0, 'rgba(255,255,255,1)');
+  glow.addColorStop(0.18, 'rgba(255,255,255,0.55)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, 128, 128);
+  // four-point star
+  g.fillStyle = '#fff';
+  for (const [w, h] of [[5, 62], [62, 5]]) {
+    g.beginPath();
+    g.moveTo(64 - w, 64);
+    g.lineTo(64, 64 - h);
+    g.lineTo(64 + w, 64);
+    g.lineTo(64, 64 + h);
+    g.closePath();
+    g.fill();
+  }
+  glintTex = new THREE.CanvasTexture(c);
+  glintTex.colorSpace = THREE.SRGBColorSpace;
+  return glintTex;
+}
 
 /**
  * Enemy camps. Offline, or as an online session's host, this runs the AI. As another player in a session
@@ -84,7 +114,7 @@ export function createEnemies(
     ui.appendChild(bar);
     const eid = forcedId ?? ++id;
     id = Math.max(id, eid);
-    const slot: Slot = { enemy: newEnemy(kind, x, z, eid), char: null, bar, diedAt: -1, wasState: 'idle', story };
+    const slot: Slot = { enemy: newEnemy(kind, x, z, eid), char: null, bar, diedAt: -1, wasState: 'idle', story, glintAt: -1 };
     slots.push(slot);
     return slot;
   }
@@ -107,6 +137,32 @@ export function createEnemies(
   }
 
   const tmp = new THREE.Vector3();
+  const toCam = new THREE.Vector3();
+  /** Flash the wind-up glint at the attacker's head: pops in, twists, fades; a heavy one lingers. */
+  function glint(s: Slot, now: number, camera: THREE.Camera) {
+    const life = s.enemy.heavy ? 0.6 : 0.4;
+    const age = now - s.glintAt;
+    const on = s.glintAt >= 0 && age < life && !s.enemy.dead && s.enemy.state === 'windup';
+    if (!on) {
+      if (s.glint) s.glint.visible = false;
+      return;
+    }
+    if (!s.glint) {
+      s.glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+      s.glint.renderOrder = 10;
+      scene.add(s.glint);
+    }
+    const h = SPECIES[s.enemy.kind].height;
+    const m = s.glint.material;
+    m.color.copy(s.enemy.heavy ? GLINT.heavy : GLINT.block).multiplyScalar(4);
+    m.rotation = age * 2.5;
+    const k = Math.sin(Math.PI * Math.min(1, age / life));
+    s.glint.scale.setScalar((0.5 + h * 0.35) * k * (s.enemy.heavy ? 1.4 : 1));
+    tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + h * 0.88, s.enemy.z);
+    toCam.copy(camera.position).sub(tmp).normalize();
+    s.glint.position.copy(tmp).addScaledVector(toCam, 0.45);
+    s.glint.visible = true;
+  }
   function popNumber(at: THREE.Vector3, camera: THREE.Camera, text: string, cls: string) {
     tmp.copy(at).project(camera);
     if (tmp.z > 1) return;
@@ -177,7 +233,7 @@ export function createEnemies(
     /** Every enemy's state, for the session host to send. */
     snapshot(): FoeSnap[] {
       const r = (v: number) => Math.round(v * 100) / 100;
-      return slots.map((s) => [s.enemy.id, r(s.enemy.x), r(s.enemy.z), r(s.enemy.yaw), Math.round(s.enemy.hp), s.enemy.state, r(s.enemy.speed), s.enemy.kind]);
+      return slots.map((s) => [s.enemy.id, r(s.enemy.x), r(s.enemy.z), r(s.enemy.yaw), Math.round(s.enemy.hp), s.enemy.state, r(s.enemy.speed), s.enemy.kind, s.enemy.heavy ? 1 : 0]);
     },
     /**
      * Story enemies: spawn a group in a ring around a spot. They do not respawn. Returns their ids.
@@ -195,7 +251,7 @@ export function createEnemies(
     },
     /** Follower: take the host's snapshot. Health drops play the hit or death here too. */
     apply(snap: FoeSnap[]) {
-      for (const [id, x, z, yaw, hp, state, speed, kind] of snap) {
+      for (const [id, x, z, yaw, hp, state, speed, kind, heavy] of snap) {
         // story enemies the host spawned appear here too
         const s = slots.find((q) => q.enemy.id === id) ?? (kind in ENEMY_TYPES ? add(kind as EnemyKind, x, z, true, id) : null);
         if (!s) continue;
@@ -212,7 +268,7 @@ export function createEnemies(
             s.char.oneShot(DEATH[was.kind], 1);
           } else s.char.oneShot(HIT[was.kind], 1.4);
         }
-        s.enemy = { ...was, x, z, yaw, hp, state, speed, dead };
+        s.enemy = { ...was, x, z, yaw, hp, state, speed, dead, heavy: heavy === 1 };
       }
     },
     /**
@@ -253,8 +309,10 @@ export function createEnemies(
           c.root.visible = near < 90 && !(s.enemy.dead && s.diedAt > 0 && performance.now() / 1000 - s.diedAt > 4);
           if (!s.enemy.dead) {
             if (s.enemy.state === 'windup' && s.wasState !== 'windup') {
-              c.oneShot(ATTACK[s.enemy.kind], 1.1);
-              sfx?.windup(s.enemy.kind, c.root.position);
+              // a heavy swing is slower, so its animation stretches over the longer wind-up
+              c.oneShot(ATTACK[s.enemy.kind], s.enemy.heavy ? 1.1 / HEAVY_WINDUP : 1.1);
+              sfx?.windup(s.enemy.kind, c.root.position, s.enemy.heavy);
+              s.glintAt = now;
             }
             else if (!c.locked) {
               if (s.enemy.speed > 3) c.play('run', s.enemy.speed / 5);
@@ -264,6 +322,7 @@ export function createEnemies(
           }
           s.wasState = s.enemy.state;
           if (near < 70) c.update(dt);
+          glint(s, now, camera);
         }
         // health bar
         const show = !!c && c.root.visible && !s.enemy.dead && (s.enemy.hp < s.enemy.max || s.enemy.state !== 'idle') && near < 35;
@@ -280,6 +339,10 @@ export function createEnemies(
     dispose() {
       alive = false;
       for (const s of slots) {
+        if (s.glint) {
+          scene.remove(s.glint);
+          s.glint.material.dispose();
+        }
         s.char?.dispose();
         s.bar.remove();
       }

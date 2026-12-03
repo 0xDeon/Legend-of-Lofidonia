@@ -131,8 +131,10 @@ export function createGameAudio(voice: 'm' | 'f') {
       if (kind === 'ghoul') audio.play(died ? 'goblin_die' : 'goblin_hurt', { at: where });
       else if (died) audio.play('golem_roar', { at: where, rate: 0.5 });
     },
-    enemyWindup(kind: 'ghoul' | 'brute', where: THREE.Vector3) {
-      audio.play(kind === 'ghoul' ? 'goblin_grunt' : 'golem_roar', { at: where });
+    enemyWindup(kind: 'ghoul' | 'brute', where: THREE.Vector3, heavy = false) {
+      audio.play(kind === 'ghoul' ? 'goblin_grunt' : 'golem_roar', { at: where, rate: heavy ? 0.75 : 1 });
+      // a heavy swing rings out a low warning
+      if (heavy) audio.play('clang', { at: where, rate: 0.45, volume: 0.8 });
     },
     hurt(dead: boolean) {
       audio.play('punch', { volume: 0.7 });

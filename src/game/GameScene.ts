@@ -544,7 +544,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const scoreGame = (kinds: string[]) => {
     if (expedition) for (const kind of kinds) net.send({ t: 'score', why: 'game', kind });
   };
-  const hurtQueue: { dmg: number; x: number; z: number }[] = [];
+  const hurtQueue: { dmg: number; x: number; z: number; heavy?: boolean }[] = [];
+  // hit-stop: for a split second after a blow lands, the fighters all but freeze, so the hit has weight
+  let stopUntil = 0;
+  const hitStop = (secs: number) => (stopUntil = Math.max(stopUntil, now + secs));
   if (import.meta.env.DEV)
     Object.assign(window, {
       __foes: () => enemies.snapshot(),
@@ -571,7 +574,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           const d = m.data;
           if (d.k === 'foes' && !isHost) enemies.apply(d.list);
           else if (d.k === 'hit' && isHost) enemies.hit((e) => e.id === d.id, d.dmg, d.knock, { x: d.fx, z: d.fz }, camera, true);
-          else if (d.k === 'hurt' && d.user === net.state.user) hurtQueue.push({ dmg: d.dmg, x: d.fx, z: d.fz });
+          else if (d.k === 'hurt' && d.user === net.state.user) hurtQueue.push({ dmg: d.dmg, x: d.fx, z: d.fz, heavy: d.heavy });
           else if (d.k === 'story') story?.follow(d.step);
           else if (d.k === 'wild' && !isHost) world.hunt.apply(d.list, now);
           else if (d.k === 'whit' && isHost) scoreGame(world.hunt.hitAt(d.i, d.dmg, now, { x: d.fx, z: d.fz }).killed);
@@ -839,7 +842,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           camera.getWorldDirection(aimDir);
           hero.setAim({ dir: aimDir, draw });
         } else hero.setAim(null);
-        hero.update(dt);
+        hero.update(t < stopUntil ? dt * 0.05 : dt);
         if (weapon === 'bow' && player.mode !== 'swim') {
           hero.root.updateMatrixWorld(true);
           if (aiming) {
@@ -858,8 +861,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         const w = weaponHit(h.w);
         const from = { x: player.x, z: player.z, yaw: player.yaw };
         const dmg = w.damage * h.move.dmg;
-        if (enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera))
+        if (enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera)) {
           cam.shake(0.5 + dmg / 40);
+          hitStop(Math.min(0.14, 0.05 + dmg / 300));
+          // a low thud under the weapon's own sound
+          audio.play('land', { volume: Math.min(1, 0.4 + dmg / 40), rate: 0.7 });
+        }
         // hunting: the same blow lands on any animal in the arc
         const prey = world.hunt.hit((a) => inArc(from, a, w.range + h.move.reach + 0.4, h.move.arc), dmg, t, from);
         scoreGame(prey.killed);
@@ -899,8 +906,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         if (foe) hitMark();
         return foe;
       });
-      enemies.update(dt, t, focus, camera, (dmg, from, user) => {
-        if (user) net.send({ t: 'relay', data: { k: 'hurt', user, dmg, fx: from.x, fz: from.z } });
+      enemies.update(t < stopUntil ? dt * 0.05 : dt, t, focus, camera, (dmg, from, user) => {
+        if (user) net.send({ t: 'relay', data: { k: 'hurt', user, dmg, fx: from.x, fz: from.z, heavy: from.heavy } });
         else takeHit(dmg, from);
       }, remotes?.targets() ?? []);
       if (session && isHost) world.hunt.setPlayers(remotes?.targets() ?? []);
@@ -912,9 +919,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           net.send({ t: 'relay', data: { k: 'wild', list: world.hunt.snapshot() } });
         }
       }
-      function takeHit(dmg: number, from: { x: number; z: number; id?: number }) {
+      function takeHit(dmg: number, from: { x: number; z: number; id?: number; heavy?: boolean }) {
         if (deadUntil || player.mode === 'roll') return;
-        if (blocking && blocks(player, from)) {
+        // a heavy (red) swing goes through a block: only a roll avoids it
+        if (blocking && !from.heavy && blocks(player, from)) {
           // blocked: no damage, the attacker reels back
           hero?.oneShot(MOVESETS[weapon].block.hit, 1.4, false);
           audio.play(weapon === 'fists' ? 'punch' : 'clang', { volume: 0.9 });
@@ -929,7 +937,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         hp = Math.max(0, hp - dmg);
         hurtAt = t;
         hero?.flash();
-        cam.shake(1);
+        cam.shake(from.heavy ? 1.6 : 1);
+        hitStop(from.heavy ? 0.16 : 0.09);
+        if (from.heavy) audio.play('land', { volume: 1, rate: 0.6 });
         if (hp === 0) {
           deadUntil = t + 3.5;
           pending = [];
