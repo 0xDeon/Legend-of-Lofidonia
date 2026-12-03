@@ -208,7 +208,8 @@ export type Character = {
   play(kind: ClipKind, rate?: number): void;
   /** Play an emote once, then return to idle. Movement (walk/run) cancels it. */
   emote(name: string): boolean;
-  oneShot(name: string, rate?: number, lock?: boolean): number;
+  /** Play a clip once over the loops. `hold`: keep its last pose (a death) until `release`. */
+  oneShot(name: string, rate?: number, lock?: boolean, hold?: boolean): number;
   /** Continuous gait for a ground speed; walk/run reference speeds match the clips' natural pace. */
   locomote(speed: number, walkRef: number, runRef: number): void;
   /** Take-off: plays the hero's jump once on top of whatever comes next. */
@@ -391,8 +392,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
 
   let overlayCancels = false;
+  let holdOverlay = false;
   function startOverlay(a: THREE.AnimationAction, rate: number, lock: boolean, fade = 0.08, cancelOnMove = false) {
     overlayCancels = cancelOnMove;
+    holdOverlay = false;
     if (prevOverlay && prevOverlay !== a) prevOverlay.stop();
     prevOverlay = null;
     if (overlay && overlay !== a) {
@@ -521,16 +524,17 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     return true;
   }
   /** Play a clip once over the loops. Locking clips (attacks, rolls, hits) hold locomotion until done. */
-  function oneShot(name: string, rate = 1, lock = true): number {
+  function oneShot(name: string, rate = 1, lock = true, hold = false): number {
     const a = action(name);
     if (!a) return 0;
     startOverlay(a, rate, lock);
+    holdOverlay = hold;
     emoteAction = null;
     return a.getClip().duration / rate;
   }
 
   mixer.addEventListener('finished', (e) => {
-    if (e.action === overlay) endOverlay();
+    if (e.action === overlay && !holdOverlay) endOverlay();
   });
 
   function blend(dt: number) {
@@ -823,7 +827,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       gait = null;
     },
     release() {
-      if (!lockAction) return;
+      if (!lockAction && !holdOverlay) return;
+      holdOverlay = false;
       overlayFade = 0.1;
       endOverlay();
     },

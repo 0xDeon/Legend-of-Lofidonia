@@ -38,7 +38,10 @@ const SPECIES: Record<EnemyKind, Species> = {
 };
 const ATTACK: Record<EnemyKind, string> = { ghoul: 'Mutant_Swipe', brute: 'Punch', vexra: 'Sword_Slash2', malvoryn: 'Mutant_Swipe' };
 const HIT: Record<EnemyKind, string> = { ghoul: 'Fight_Hit', brute: 'No', vexra: 'Fight_Hit', malvoryn: 'Fight_Hit' };
-const DEATH: Record<EnemyKind, string> = { ghoul: 'Sword_Death', brute: 'Death', vexra: 'Sword_Death', malvoryn: 'Death' };
+const DEATH: Record<EnemyKind, string> = { ghoul: 'Death01', brute: 'Death', vexra: 'Death01', malvoryn: 'Death01' };
+/** Seconds a body lies before it sinks away, and how long sinking takes. */
+const CORPSE = 4;
+const SINK = 1.5;
 const RESPAWN = 35;
 
 type Slot = { enemy: Enemy; char: Character | null; bar: HTMLDivElement; diedAt: number; wasState: string; story?: boolean; glint?: THREE.Sprite; glintAt: number };
@@ -245,7 +248,7 @@ export function createEnemies(
           s.char.flash();
           if (res.died) {
             s.diedAt = performance.now() / 1000;
-            s.char.oneShot(DEATH[s.enemy.kind], 1);
+            s.char.oneShot(DEATH[s.enemy.kind], 1, true, true);
           } else s.char.oneShot(HIT[s.enemy.kind], 1.4);
           popNumber(tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + SPECIES[s.enemy.kind].height, s.enemy.z), camera, `${dmg}`, crit ? 'crit' : '');
         }
@@ -283,11 +286,12 @@ export function createEnemies(
           // respawned at its camp
           s.diedAt = -1;
           s.char?.setStance(null);
+          s.char?.release();
         }
         if (s.char && hp < was.hp && !was.dead) {
           if (dead) {
             s.diedAt = performance.now() / 1000;
-            s.char.oneShot(DEATH[was.kind], 1);
+            s.char.oneShot(DEATH[was.kind], 1, true, true);
           } else s.char.oneShot(HIT[was.kind], 1.4);
         }
         s.enemy = { ...was, x, z, yaw, hp, state, speed, dead, heavy: heavy === 1 };
@@ -307,6 +311,7 @@ export function createEnemies(
             s.enemy = newEnemy(s.enemy.kind, s.enemy.homeX, s.enemy.homeZ, s.enemy.id);
             s.diedAt = -1;
             s.char?.setStance(null);
+            s.char?.release();
           }
           let target: { x: number; z: number } = player;
           let user: string | null = null;
@@ -326,9 +331,11 @@ export function createEnemies(
         const c = s.char;
         if (c) {
           const y = heightAt(s.enemy.x, s.enemy.z);
-          c.root.position.set(s.enemy.x, y, s.enemy.z);
+          // a body lies still a while, then sinks into the ground
+          const gone = s.enemy.dead && s.diedAt > 0 ? performance.now() / 1000 - s.diedAt - CORPSE : -1;
+          c.root.position.set(s.enemy.x, y - Math.max(0, gone / SINK) * SPECIES[s.enemy.kind].height * 0.5, s.enemy.z);
           c.root.rotation.y = s.enemy.yaw;
-          c.root.visible = near < 90 && !(s.enemy.dead && s.diedAt > 0 && performance.now() / 1000 - s.diedAt > 4);
+          c.root.visible = near < 90 && gone < SINK;
           if (!s.enemy.dead) {
             if (s.enemy.state === 'windup' && s.wasState !== 'windup') {
               // a heavy swing is slower, so its animation stretches over the longer wind-up

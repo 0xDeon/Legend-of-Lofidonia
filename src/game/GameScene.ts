@@ -849,8 +849,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         // in the saddle: hips on the seat, feet in the stirrups, moving with the horse
         if (riding) seatRider(hero, riding.body, player.yaw, player.speed, dt);
         // landing: a short settle on top of whatever the legs are doing
-        const air = !player.grounded && player.mode !== 'swim';
-        if (air && !wasAir && player.vy > 2) hero.jump(player.speed > RUN_SPEED * 0.75 ? 'Move_RunJump2' : undefined);
+        // (in the saddle the horse does the jumping; the rider stays seated)
+        const air = !player.grounded && player.mode !== 'swim' && !riding;
+        // the take-off matches the pace: a standing jump only from a standstill, or the body glides through the air
+        if (air && !wasAir && player.vy > 2) hero.jump(player.speed > RUN_SPEED * 0.75 ? 'Move_RunJump2' : player.speed > 1.2 ? 'Move_RunJump' : undefined);
         if (air) airPeak = Math.max(airPeak, player.airTime);
         if (wasAir && !air && airPeak > 0.3 && !hero.locked) {
           if (airPeak > 1.0 && ctl.sprint && player.speed > 2) {
@@ -863,7 +865,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           } else if (airPeak > 1.1) {
             hero.oneShot('Move_HardLand', 1.8);
             busyUntil = t + 0.55;
-          } else hero.oneShot(airPeak > 0.8 ? 'Move_Land' : 'Jump_Land', 1.35, false);
+          }
+          // a standing landing over moving legs slides the feet: on the move, the stride just carries on
+          else if (player.speed < 1.2) hero.oneShot(airPeak > 0.8 ? 'Move_Land' : 'Jump_Land', 1.35, false);
         }
         if (!air) airPeak = 0;
         wasAir = air;
@@ -927,6 +931,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         player = initActor(SPAWN.x, HUB_HEIGHT, SPAWN.z);
         deadEl.hidden = true;
         hero?.setStance(null);
+        hero?.release();
       }
       bow.update(t, dt, heightAt, (a, b, dmg) => {
         const shot = world.hunt.hit((an) => {
@@ -1000,7 +1005,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           deadUntil = t + 3.5;
           pending = [];
           deadEl.hidden = false;
-          hero?.oneShot('Sword_Death', 1);
+          hero?.oneShot('Death01', 1, true, true);
           sounds.hurt(true);
         } else {
           sounds.hurt(false);
@@ -1089,7 +1094,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         [waypoints.quest, waypoints.custom].filter((m): m is Mark => m !== null),
       );
       waypoints.update(t, player, camera);
-      stables.update(dt, t, riding ? { horse: riding, x: player.x, z: player.z, yaw: player.yaw, speed: player.speed } : null, player);
+      stables.update(dt, t, riding ? { horse: riding, x: player.x, z: player.z, yaw: player.yaw, speed: player.speed, y: player.y, vy: player.vy, grounded: player.grounded } : null, player);
       ridePrompt.hidden = !!riding || !hero || !stables.nearestFree(player.x, player.z, 3.2);
       // prompts name the button for whatever the player is holding
       const actKey = gamepad.kind ? padLabel(gamepad.kind, 'down') : null;

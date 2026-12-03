@@ -445,7 +445,7 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
       return h;
     },
     /** `rider`: the horse being ridden, moved to where the player is; `player` is where called horses run to. */
-    update(dt: number, t: number, rider: { horse: Horse; x: number; z: number; yaw: number; speed: number } | null, player?: { x: number; z: number; yaw: number }) {
+    update(dt: number, t: number, rider: { horse: Horse; x: number; z: number; yaw: number; speed: number; y?: number; vy?: number; grounded?: boolean } | null, player?: { x: number; z: number; yaw: number }) {
       for (const h of horses) {
         if (rider && rider.horse === h) {
           h.x = rider.x;
@@ -473,7 +473,10 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
           h.next = t + 6 + Math.random() * 8;
           h.rig.play(Math.random() < 0.5 ? 'eat' : 'idle');
         }
-        h.rig.object.position.set(h.x, ground(h.x, h.z), h.z);
+        // a ridden horse leaps with its rider
+        const ridden = rider && rider.horse === h;
+        h.rig.leap(ridden && rider.grounded === false ? (rider.vy ?? 0) : null);
+        h.rig.object.position.set(h.x, ridden && rider.y !== undefined ? Math.max(ground(h.x, h.z), rider.y) : ground(h.x, h.z), h.z);
         h.rig.object.rotation.y = h.yaw;
         h.rig.update(dt);
         h.body.update();

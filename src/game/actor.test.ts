@@ -116,3 +116,28 @@ test('a tired climber moves slower than a fresh one', () => {
   const tired = run({ ...s, stamina: 0.05 }, { ...none, right: true }, 10, cliff);
   expect(tired.speed).toBeLessThan(fresh.speed * 0.8);
 });
+
+test('jump at the surface leaps clear of the water, then falls back into a swim', () => {
+  let s = run(initActor(0, -5, 0), { ...none, forward: true }, 60, flat(-5), 0);
+  expect(s.mode).toBe('swim');
+  s = run(s, { ...none, forward: true, jump: true }, 1, flat(-5), 0);
+  expect(s.mode).not.toBe('swim');
+  expect(s.vy).toBeGreaterThan(3);
+  let peak = s.y;
+  let back = 0;
+  for (let i = 0; i < 120 && !back; i++) {
+    s = run(s, { ...none, forward: true, jump: true }, 1, flat(-5), 0);
+    peak = Math.max(peak, s.y);
+    if (s.mode === 'swim') back = i;
+  }
+  // the head and shoulders come right out of the water
+  expect(peak).toBeGreaterThan(-0.2);
+  expect(back).toBeGreaterThan(20);
+  expect(s.y).toBeCloseTo(-1.25, 1);
+});
+
+test('holding jump in the water does not leap again and again', () => {
+  let s = run(initActor(0, -5, 0), none, 60, flat(-5), 0);
+  s = run(s, { ...none, jump: true }, 240, flat(-5), 0);
+  expect(s.mode).toBe('swim');
+});

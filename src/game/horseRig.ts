@@ -45,6 +45,8 @@ export type HorseRig = {
   drive(speed: number): void;
   play(what: 'idle' | 'walk' | 'trot' | 'run' | 'eat' | 'die', rate?: number): void;
   update(dt: number): void;
+  /** In the air (vertical speed, m/s) or back on the ground (null): legs tuck, body pitches with the arc. */
+  leap(vy: number | null): void;
   speedOf(): null;
 };
 
@@ -122,6 +124,9 @@ export async function createHorseRig(): Promise<HorseRig> {
   let graze = 0;
   let grazeWant = 0;
   const seed = Math.random() * 10;
+  let airborne = false;
+  let airVy = 0;
+  let air = 0;
 
   return {
     object,
@@ -138,8 +143,15 @@ export async function createHorseRig(): Promise<HorseRig> {
       } else speed = (what === 'walk' ? 1.7 : what === 'trot' ? 5 : 11) * rate;
     },
     speedOf: () => null,
+    leap(vy) {
+      airborne = vy !== null;
+      if (vy !== null) airVy = vy;
+    },
     update(dt) {
       t += dt;
+      air += ((airborne ? 1 : 0) - air) * Math.min(1, dt * (airborne ? 12 : 9));
+      // in a leap the hinds drive back on the way up and fold under on the way down
+      const down = Math.min(1, Math.max(0, 0.5 - airVy * 0.12));
       graze += (grazeWant - graze) * Math.min(1, dt * 1.5);
       const mix = gaitMix(speed);
       // cycles per second, from the stride length of the gaits in play
@@ -168,6 +180,11 @@ export async function createHorseRig(): Promise<HorseRig> {
         }
         angle *= moving;
         lift *= moving;
+        // a leap: fronts tuck up high, hinds push off then fold
+        const tuckA = leg.hind ? -0.55 * (1 - down) + 0.3 * down : 0.6;
+        const tuckL = leg.hind ? 0.35 * (1 - down) + 1.2 * down : 1.6;
+        angle += (tuckA - angle) * air;
+        lift += (tuckL - lift) * air;
         if (leg.hind) {
           // hip swing; the stifle and hock fold the leg up under the body; the fetlock curls
           turnBone(leg.upper, SIDE, angle * 0.9);
@@ -185,7 +202,9 @@ export async function createHorseRig(): Promise<HorseRig> {
       // body: up and down twice a stride in walk and trot, a rocking-horse pitch in the gallop
       // walk and trot rise twice a stride; the gallop rises once, highest in the moment all hooves are off the ground
       const bob = (mix.walk * WALK.bob + mix.trot * TROT.bob) * Math.abs(Math.sin(phase * Math.PI * 2)) + mix.gallop * GALLOP.bob * (0.5 + 0.5 * Math.sin((phase - 0.6) * Math.PI * 2));
-      bobber.position.y = (bob * moving) / object.scale.x / (turn.scale.x || 1);
+      bobber.position.y = (bob * moving * (1 - air)) / object.scale.x / (turn.scale.x || 1);
+      // nose up as it rises, down as it comes in to land
+      bobber.rotation.z = Math.max(-0.22, Math.min(0.28, airVy * 0.05)) * air;
       const rock = mix.gallop * GALLOP.rock * Math.sin(phase * Math.PI * 2 + 0.6) * moving;
       // the back flexes: gathered under itself as the hinds land, stretched out as the fronts reach
       for (const s of spine) turnBone(s, SIDE, rock * 0.5);
