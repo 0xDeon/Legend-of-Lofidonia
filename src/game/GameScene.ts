@@ -126,6 +126,14 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let backed: THREE.Object3D[] = [];
 
   let bowHinted = false;
+  /** The crosshair flashes when an arrow lands on something. */
+  let hitTimer = 0;
+  function hitMark() {
+    const c = hud.querySelector('.hud-cursor');
+    c?.classList.add('is-hit');
+    clearTimeout(hitTimer);
+    hitTimer = window.setTimeout(() => c?.classList.remove('is-hit'), 220);
+  }
   async function equip(w: Weapon) {
     if (w !== weapon && w !== 'fists') sounds.draw();
     weapon = w;
@@ -240,6 +248,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     bow.fire(nock.addScaledVector(dir, 0.35), dir, speed, ARROW_DAMAGE * (0.4 + 0.6 * power));
     if (import.meta.env.DEV) (window as unknown as { __shots: number }).__shots = ((window as unknown as { __shots?: number }).__shots ?? 0) + 1;
     audio.play('swing', { rate: 1.7, volume: 0.7 });
+    cam.shake(0.18 + 0.2 * power);
     draw = 0;
     lastShot = now;
     quickShotAt = 0;
@@ -315,11 +324,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       story.talk(player);
       return;
     }
-    if (b === 'down') {
+    if (b === 'select') return toggleMap();
+    if (b === 'down' && wheel.hidden) {
       if (!story?.talk(player)) toggleRide();
       return;
     }
-    if (b === 'select') return toggleMap();
     if (!wheel.hidden) {
       const step = ({ left: -1, right: 1, up: -4, down: 4 } as Record<string, number>)[b];
       if (step) {
@@ -724,7 +733,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         else if (!player.grounded && player.airTime > 0.12) hero.play('fall', 1);
         else if (!(hero.emoting && player.speed < 0.5)) animFor(hero, player.speed);
         // in the saddle: hips on the seat, feet in the stirrups, moving with the horse
-        if (riding) seatRider(hero, riding.body, player.yaw);
+        if (riding) seatRider(hero, riding.body, player.yaw, player.speed, dt);
         // landing: a short settle on top of whatever the legs are doing
         const air = !player.grounded && player.mode !== 'swim';
         if (air && !wasAir && player.vy > 2) hero.jump(player.speed > RUN_SPEED * 0.75 ? 'Move_RunJump2' : undefined);
@@ -810,13 +819,16 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         const struck = shot.struck;
         if (struck) {
           audio.play('punch', { volume: 0.5 });
+          hitMark();
           return true;
         }
-        return !!enemies.hit((e) => {
+        const foe = !!enemies.hit((e) => {
           const s = segmentNear(a, b, e);
           const g = heightAt(e.x, e.z);
           return s.dist < 0.6 && s.y > g - 0.1 && s.y < g + 2.3;
         }, dmg, 2, { x: a.x, z: a.z }, camera);
+        if (foe) hitMark();
+        return foe;
       });
       enemies.update(dt, t, focus, camera, (dmg, from, user) => {
         if (user) net.send({ t: 'relay', data: { k: 'hurt', user, dmg, fx: from.x, fz: from.z } });

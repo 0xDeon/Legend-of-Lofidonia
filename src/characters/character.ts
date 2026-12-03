@@ -225,8 +225,11 @@ export type Character = {
   setGrounding(on: boolean): void;
   /** Climbing: hands and feet grip the slope described by `frame` (null to stop). */
   setClimb(frame: ClimbFrame | null): void;
-  /** Riding: feet into these stirrups (world space), knees forward along `forward`; null to stop. */
-  setStirrups(s: { l: THREE.Vector3; r: THREE.Vector3; forward: THREE.Vector3 } | null): void;
+  /**
+   * Riding: feet into the stirrups `l`/`r`, hands on the reins `handL`/`handR` (world space), torso leaning
+   * `lean` radians forward (into speed, and as the horse moves under it); null to stop.
+   */
+  setStirrups(s: Ride | null): void;
   /** Drawing a bow: arms posed along `frame.dir` (null to stop). */
   setAim(frame: AimFrame | null): void;
   /** Close a hand into a fist around a held weapon (the animation clips leave fingers open). */
@@ -240,6 +243,9 @@ export type Character = {
   update(dt: number): void;
   dispose(): void;
 };
+
+/** Riding pose targets (see Character.setStirrups). */
+export type Ride = { l: THREE.Vector3; r: THREE.Vector3; forward: THREE.Vector3; handL?: THREE.Vector3; handR?: THREE.Vector3; lean: number };
 
 export async function createCharacter(species: Species, skin: Skin): Promise<Character> {
   let gltf: GLTF;
@@ -413,8 +419,21 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
 
   let climbMove: THREE.AnimationAction | null = null;
-  let stirrups: { l: THREE.Vector3; r: THREE.Vector3; forward: THREE.Vector3 } | null = null;
+  let stirrups: Ride | null = null;
   const kneePole = new THREE.Vector3();
+  const SIDE_AXIS = new THREE.Vector3(1, 0, 0);
+  const tq = new THREE.Quaternion();
+  const tp = new THREE.Quaternion();
+  const tm = new THREE.Quaternion();
+  /** Turn a bone about an axis in the model's own space (+x its right side), whatever the bone's axes. */
+  function turnInModel(b: THREE.Object3D | null, axis: THREE.Vector3, angle: number) {
+    if (!b?.parent || Math.abs(angle) < 1e-5) return;
+    model.getWorldQuaternion(tm);
+    b.parent.getWorldQuaternion(tp);
+    tp.premultiply(tm.invert());
+    tq.setFromAxisAngle(axis, angle);
+    b.quaternion.premultiply(tm.copy(tp).invert().multiply(tq).multiply(tp)).normalize();
+  }
   const kneeSide = new THREE.Vector3();
   const kneeTmp = new THREE.Vector3();
   const climbUpAction = action('Climb_Up');
@@ -827,8 +846,22 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       else if (aimFrame && aimRig) aimRig.apply(aimFrame);
       if (grounding && !climbFrame) plantFeet();
       if (stirrups) {
-        // astride: each leg reaches its stirrup, the knee out and forward round the horse's side
+        // the torso leans over the horse's neck as it goes faster, and gives as the horse moves under it
         root.updateMatrixWorld(true);
+        for (const n of ['spine_01', 'spine_02', 'spine_03']) turnInModel(model.getObjectByName(n) ?? null, SIDE_AXIS, stirrups.lean / 3);
+        root.updateMatrixWorld(true);
+        // hands on the reins, elbows down and a little out
+        if (stirrups.handL && stirrups.handR)
+          for (const side of ['l', 'r'] as const) {
+            const [ua, la, ha] = (['upperarm_', 'lowerarm_', 'hand_'] as const).map((n) => model.getObjectByName(n + side));
+            if (!ua || !la || !ha) continue;
+            const target = side === 'l' ? stirrups.handL : stirrups.handR;
+            ua.getWorldPosition(kneePole).addScaledVector(stirrups.forward, -0.3);
+            kneePole.y -= 0.6;
+            kneePole.add(kneeSide.copy(target).sub(ua.getWorldPosition(kneeTmp)).setY(0).normalize().multiplyScalar(0.25));
+            reach(ua, la, ha, target, kneePole);
+          }
+        // astride: each leg reaches its stirrup, the knee out and forward round the horse's side
         for (const side of ['l', 'r'] as const) {
           const [thigh, calf, foot] = (['thigh_', 'calf_', 'foot_'] as const).map((n) => model.getObjectByName(n + side));
           if (!thigh || !calf || !foot) continue;

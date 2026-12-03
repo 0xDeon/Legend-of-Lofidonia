@@ -14,6 +14,7 @@ const leather = new THREE.MeshStandardMaterial({ color: '#3b2518', roughness: 0.
 const steel = new THREE.MeshStandardMaterial({ color: '#b9bec4', roughness: 0.35, metalness: 0.85 });
 const feather = new THREE.MeshStandardMaterial({ color: '#d9d2c3', roughness: 0.9, side: THREE.DoubleSide });
 const featherRed = new THREE.MeshStandardMaterial({ color: '#a8322a', roughness: 0.9, side: THREE.DoubleSide });
+const tracer = new THREE.MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
 
 /** Bow tips and string rest point in bow space: grip at the origin, bow up +y, shooting along +z. */
 const TIP = new THREE.Vector3(0, 0.68, -0.08);
@@ -56,6 +57,10 @@ function arrowObject() {
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.72, 6).rotateX(Math.PI / 2).translate(0, 0, 0.36), darkWood);
   const head = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.07, 4).rotateX(Math.PI / 2).translate(0, 0, 0.755), steel);
   g.add(shaft, head);
+  // a faint golden streak behind it while it flies, so a shot can be followed by eye
+  const trail = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.018, 2.4, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, -1.2), tracer);
+  trail.name = 'trail';
+  g.add(trail);
   const vane = new THREE.Shape();
   vane.moveTo(0, 0);
   vane.lineTo(0.11, 0);
@@ -158,6 +163,7 @@ export function createBow(scene: THREE.Scene) {
       f.flying = true;
       f.damage = damage;
       f.obj.visible = true;
+      f.obj.getObjectByName('trail')!.visible = true;
     },
     /**
      * Fly every loosed arrow. `strike(from, to, damage)` checks the stretch it covered this frame
@@ -189,6 +195,7 @@ export function createBow(scene: THREE.Scene) {
             f.pos.addScaledVector(f.vel.clone().normalize(), 0.12);
             f.flying = false;
             f.stuckAt = t;
+            f.obj.getObjectByName('trail')!.visible = false;
           }
         }
         if (Math.hypot(f.pos.x, f.pos.z) > 2000) f.obj.visible = false;
