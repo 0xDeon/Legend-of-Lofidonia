@@ -7,7 +7,7 @@ import type { GameView } from '../engine/sceneManager';
 import { current, initialState } from '../picker/pickerState';
 import { buildWorld, regionName } from '../world/buildWorld';
 import { HUB_HEIGHT, WATER_LEVEL, WORLD_HALF, heightAt } from '../world/terrain';
-import { followTargets, stepFollower, type Follower } from './follow';
+import { followTargets, MOUNTED_SPEED, MOUNTED_TELEPORT, stepFollower, type Follower } from './follow';
 import { createInput } from './input';
 import { gamepad, padLabel, type PadKind } from './gamepad';
 import { CLIMB_SPEED, CROUCH_SPEED, HORSE_GAIT, SWIM_SPEED, initActor, slopeHere, startRoll, stepActor, type ActorState } from './actor';
@@ -19,7 +19,8 @@ import { createEnemies } from './enemies';
 import { createMinimap } from './minimap';
 import { createWaypoints, type Mark } from './waypoint';
 import { createStory } from '../story/story';
-import { createStables, seatRider, STABLES, unseatRider, type Horse } from './stables';
+import { createStables, horseGait, makeHorse, seatRider, STABLES, unseatRider, type Horse, type HorseBody } from './stables';
+import type { HorseRig } from './horseRig';
 import { createGameAudio } from './gameAudio';
 import { DAY_SECONDS } from '../world/biome';
 import { audio } from '../engine/audio';
@@ -62,6 +63,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const stables = createStables(scene, heightAt, world.colliders);
   /** The horse being ridden, if any. */
   let riding: Horse | null = null;
+  /** The horse last ridden: the one that comes when you whistle. */
+  let lastHorse: Horse | null = null;
   const canvas = document.querySelector('#app canvas') as HTMLCanvasElement;
   const cam = createThirdPersonCamera(camera, canvas, heightAt);
   const input = createInput();
@@ -175,8 +178,18 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     if (!h) return;
     h.ridden = true;
     riding = h;
+    lastHorse = h;
     player = { ...player, x: h.x, z: h.z, yaw: h.yaw, vx: 0, vz: 0, speed: 0 };
     toast('Riding: W to trot, Shift to gallop, H to get off');
+  }
+
+  /** J, or hold d-pad down: whistle, and your horse runs over to stand beside you. */
+  function whistle() {
+    if (!hero || deadUntil || riding) return;
+    const h = stables.call(player, lastHorse);
+    if (!h) return;
+    lastHorse = h;
+    toast('You whistle for your horse');
   }
 
   function attack(heavy = false) {
@@ -279,6 +292,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       toggleRide();
       return;
     }
+    if (e.code === 'KeyJ') {
+      whistle();
+      return;
+    }
     const slot = /^Digit([1-5])$/.exec(e.code);
     if (e.code === 'KeyF') attack();
     else if (e.code === 'KeyE') attack(true);
@@ -300,6 +317,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     if (e.button === 2) blockHeld.mouse = false;
   };
   // Controller: the emote wheel takes the d-pad while it is open, otherwise buttons map to actions.
+  let whistleHeldAt = 0;
   let wheelPick = 0;
   const wheelButtons = () => [...wheel.querySelectorAll<HTMLButtonElement>('button[data-emote]')];
   const markWheel = () => wheelButtons().forEach((b, i) => b.classList.toggle('is-pad', i === wheelPick));
@@ -326,7 +344,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     }
     if (b === 'select') return toggleMap();
     if (b === 'down' && wheel.hidden) {
-      if (!story?.talk(player)) toggleRide();
+      if (story?.talk(player)) return;
+      const was = riding;
+      toggleRide();
+      // nothing to talk to or ride: holding the button on whistles for the horse
+      if (riding === was) whistleHeldAt = now;
       return;
     }
     if (!wheel.hidden) {
@@ -374,10 +396,54 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     .map((id) => COMPANIONS.find((c) => c.id === id))
     .filter((c): c is NonNullable<typeof c> => Boolean(c));
   const startSlots = followTargets(player, player.yaw, party.length);
-  const followers: { state: Follower; char: Character | null }[] = party.map((_, i) => ({
+  /** A companion following the player, with their own horse while the player rides. */
+  type Companion = { state: Follower; char: Character | null; horse: { rig: HorseRig; body: HorseBody } | 'loading' | null };
+  const followers: Companion[] = party.map((_, i) => ({
     state: { x: startSlots[i].x, z: startSlots[i].z, yaw: player.yaw, speed: 0 },
     char: null,
+    horse: null,
   }));
+  /** Off their horse: back on foot, and the horse goes. */
+  function dismountCompanion(f: Companion) {
+    if (f.horse && f.horse !== 'loading') {
+      f.horse.rig.object.removeFromParent();
+      if (f.char) unseatRider(f.char);
+    }
+    f.horse = null;
+  }
+  /** Each companion with a horse under them while the player rides, on foot otherwise. */
+  function stepCompanion(f: Companion, slot: { x: number; z: number }, dt: number) {
+    if (riding && !f.horse) {
+      f.horse = 'loading';
+      void makeHorse().then((h) => {
+        if (!alive || f.horse !== 'loading') return;
+        f.horse = h;
+        scene.add(h.rig.object);
+      });
+    } else if (!riding && f.horse) dismountCompanion(f);
+    const horse = f.horse && f.horse !== 'loading' ? f.horse : null;
+    f.state = horse ? stepFollower(f.state, slot, dt, MOUNTED_SPEED, MOUNTED_TELEPORT) : stepFollower(f.state, slot, dt, RUN_SPEED * 1.15);
+    const r = horse ? 0.9 : 0.4;
+    const c0 = world.colliders.resolve(f.state.x, f.state.z, r);
+    const p = stables.pushOut(c0.x, c0.z, r);
+    f.state = { ...f.state, x: p.x, z: p.z };
+    if (!f.char) return;
+    const ground = heightAt(f.state.x, f.state.z);
+    if (horse) {
+      horse.rig.object.position.set(f.state.x, ground, f.state.z);
+      horse.rig.object.rotation.y = f.state.yaw;
+      horseGait(horse.rig, f.state.speed);
+      horse.rig.update(dt);
+      horse.body.update();
+      seatRider(f.char, horse.body, f.state.yaw, f.state.speed, dt);
+    } else {
+      f.char.root.position.set(f.state.x, ground, f.state.z);
+      f.char.drive({ speed: f.state.speed, turn: dt > 0 ? wrapAngle(f.state.yaw - f.char.root.rotation.y) / dt : 0 });
+      f.char.root.rotation.y = f.state.yaw;
+      animFor(f.char, f.state.speed);
+    }
+    f.char.update(dt);
+  }
   /** A story companion joins: they appear beside you and stay in your saved party (the oldest makes room). */
   function joinCompanion(id: string) {
     const sp = COMPANIONS.find((c) => c.id === id);
@@ -385,11 +451,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     if (party.length >= MAX_COMPANIONS) {
       party.shift();
       const old = followers.shift();
+      if (old) dismountCompanion(old);
       old?.char?.dispose();
       old?.char?.root.removeFromParent();
     }
     party.push(sp);
-    const f: { state: Follower; char: Character | null } = { state: { x: player.x - 1.5, z: player.z - 1.5, yaw: player.yaw, speed: 0 }, char: null };
+    const f: Companion = { state: { x: player.x - 1.5, z: player.z - 1.5, yaw: player.yaw, speed: 0 }, char: null, horse: null };
     followers.push(f);
     void createCharacter(sp, sp.skins[0]).then((c) => {
       if (!alive) return c.dispose();
@@ -486,6 +553,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       __story: () => story?.progress,
       __talk: () => story?.talk(player),
       __ride: () => (toggleRide(), riding !== null),
+      __whistle: () => whistle(),
+      __followers: () => followers.map((f) => ({ x: f.state.x, z: f.state.z, speed: f.state.speed, mounted: !!f.horse && f.horse !== 'loading' })),
       __pos: () => [player.x, player.z, player.speed],
       __stables: stables,
     });
@@ -583,10 +652,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   const KEYS_HINT =
-    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse. Esc frees the mouse.';
+    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
   const padHint = (k: PadKind) => {
     const l = (b: Parameters<typeof padLabel>[1]) => padLabel(k, b);
-    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon, d-pad up emotes, d-pad down talk / get on or off a horse, ${l('select')} map, ${l('start')} menu.`;
+    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon, d-pad up emotes, d-pad down talk / get on or off a horse (hold it to whistle for your horse), ${l('select')} map, ${l('start')} menu.`;
   };
   let hideHint = 0;
   const showHint = (k: PadKind | null) => {
@@ -884,19 +953,13 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       staminaEl.classList.toggle('is-low', player.stamina < 0.25);
       vignette.style.opacity = `${Math.max(0, 1 - (t - hurtAt) * 2) * 0.9 + (hp < 30 ? 0.25 + Math.sin(t * 5) * 0.1 : 0)}`;
 
-      const slots = followTargets(player, player.yaw, followers.length);
-      followers.forEach((f, i) => {
-        f.state = stepFollower(f.state, slots[i], dt, RUN_SPEED * 1.15);
-        const c0 = world.colliders.resolve(f.state.x, f.state.z, 0.4);
-        const p = stables.pushOut(c0.x, c0.z, 0.4);
-        f.state = { ...f.state, x: p.x, z: p.z };
-        if (!f.char) return;
-        f.char.root.position.set(f.state.x, heightAt(f.state.x, f.state.z), f.state.z);
-        f.char.drive({ speed: f.state.speed, turn: dt > 0 ? wrapAngle(f.state.yaw - f.char.root.rotation.y) / dt : 0 });
-        f.char.root.rotation.y = f.state.yaw;
-        animFor(f.char, f.state.speed);
-        f.char.update(dt);
-      });
+      const slots = followTargets(player, player.yaw, followers.length, !!riding);
+      followers.forEach((f, i) => stepCompanion(f, slots[i], dt));
+      if (whistleHeldAt && !gamepad.held('down')) whistleHeldAt = 0;
+      else if (whistleHeldAt && t - whistleHeldAt >= 0.6) {
+        whistleHeldAt = 0;
+        whistle();
+      }
 
       if (riding) focus.y += 1.1; // sit higher: look over the horse's head
       cam.update(focus, dt, player.speed / RUN_SPEED);
@@ -944,7 +1007,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         [waypoints.quest, waypoints.custom].filter((m): m is Mark => m !== null),
       );
       waypoints.update(t, player, camera);
-      stables.update(dt, t, riding ? { horse: riding, x: player.x, z: player.z, yaw: player.yaw, speed: player.speed } : null);
+      stables.update(dt, t, riding ? { horse: riding, x: player.x, z: player.z, yaw: player.yaw, speed: player.speed } : null, player);
       ridePrompt.hidden = !!riding || !hero || !stables.nearestFree(player.x, player.z, 3.2);
       // prompts name the button for whatever the player is holding
       const actKey = gamepad.kind ? padLabel(gamepad.kind, 'down') : null;
@@ -976,7 +1039,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       offPad();
       offKind();
       hero?.dispose();
-      followers.forEach((f) => f.char?.dispose());
+      followers.forEach((f) => {
+        dismountCompanion(f);
+        f.char?.dispose();
+      });
       cam.dispose();
       input.dispose();
       window.removeEventListener('keydown', onEmoteKey);

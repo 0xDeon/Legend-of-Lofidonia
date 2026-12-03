@@ -62,6 +62,8 @@ function startGame(sel: Selection, session?: SessionStart) {
   });
 }
 
-const devPlay = import.meta.env.DEV ? new URLSearchParams(location.search).get('play') : null;
-if (devPlay !== null) startGame({ speciesId: devPlay || 'lofi', skinId: 'original', companions: [] });
+const devQuery = new URLSearchParams(location.search);
+const devPlay = import.meta.env.DEV ? devQuery.get('play') : null;
+// ?companions=rhea,odo brings companions along on a dev start
+if (devPlay !== null) startGame({ speciesId: devPlay || 'lofi', skinId: 'original', companions: devQuery.get('companions')?.split(',').filter(Boolean) ?? [] });
 else showMenu();

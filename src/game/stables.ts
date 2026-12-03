@@ -1,11 +1,69 @@
 import * as THREE from 'three';
 import type { Character } from '../characters/character';
 import { createHorseRig, type HorseRig } from './horseRig';
+import { lerpAngle } from './movement';
 
 /** Where the stables stand: Frostfall Meadows, just outside the village, gate facing it. */
 export const STABLES = { x: 4, z: 46 };
 
-export type Horse = { rig: HorseRig; body: HorseBody; x: number; z: number; yaw: number; home: { x: number; z: number }; ridden: boolean; next: number };
+export type Horse = {
+  rig: HorseRig;
+  body: HorseBody;
+  x: number;
+  z: number;
+  yaw: number;
+  home: { x: number; z: number };
+  ridden: boolean;
+  next: number;
+  /** whistled for: running to the player at `speed`, for `callTime` seconds so far */
+  called: boolean;
+  speed: number;
+  callTime: number;
+};
+
+/** A called horse stops this far from the player, on the side it came from. */
+export const CALL_STOP = 2.5;
+/** Further than this and the horse is brought in from just out of sight behind the player. */
+export const CALL_RANGE = 250;
+const CALL_GALLOP = 11;
+const CALL_ACCEL = 5;
+const CALL_BRAKE = 4;
+/** A horse that has not arrived in this long (caught on a fence or rock) is brought to the player. */
+const CALL_GIVE_UP = 30;
+
+/** Where a called horse stops: `CALL_STOP` short of the player, along the line it is coming in on. */
+export function callSpot(horse: { x: number; z: number }, player: { x: number; z: number; yaw: number }) {
+  const dx = horse.x - player.x;
+  const dz = horse.z - player.z;
+  const d = Math.hypot(dx, dz);
+  // right on top of the player: stand at their right hand
+  const ux = d > 1e-3 ? dx / d : Math.cos(player.yaw);
+  const uz = d > 1e-3 ? dz / d : -Math.sin(player.yaw);
+  return { x: player.x + ux * CALL_STOP, z: player.z + uz * CALL_STOP };
+}
+
+/**
+ * One step of a called horse running to `target`: it gathers speed up to a gallop, then eases down so it
+ * comes to a stop right there, facing the way it ran.
+ */
+export function stepCalledHorse(h: { x: number; z: number; yaw: number; speed: number }, target: { x: number; z: number }, dt: number) {
+  const dx = target.x - h.x;
+  const dz = target.z - h.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.05) return { x: target.x, z: target.z, yaw: h.yaw, speed: 0, arrived: true };
+  // fastest speed it can still brake from in the distance left
+  const want = Math.min(CALL_GALLOP, Math.sqrt(2 * CALL_BRAKE * d));
+  const speed = want > h.speed ? Math.min(want, h.speed + CALL_ACCEL * dt) : want;
+  const step = Math.min(Math.max(speed, 0.3) * dt, d);
+  const arrived = step >= d;
+  return {
+    x: h.x + (dx / d) * step,
+    z: h.z + (dz / d) * step,
+    yaw: d > 0.3 ? lerpAngle(h.yaw, Math.atan2(dx, dz), Math.min(1, dt * 6)) : h.yaw,
+    speed: arrived ? 0 : speed,
+    arrived,
+  };
+}
 
 const wood = new THREE.MeshStandardMaterial({ color: '#7a5634', roughness: 0.9 });
 const darkWood = new THREE.MeshStandardMaterial({ color: '#4f3720', roughness: 0.9 });
@@ -261,7 +319,7 @@ export function horseGait(rig: HorseRig, speed: number) {
 }
 
 /** The stables: a paddock with a stall shed and three saddled horses to ride. */
-export function createStables(scene: THREE.Scene, heightAt: (x: number, z: number) => number, colliders: { add(x: number, z: number, r: number): void }) {
+export function createStables(scene: THREE.Scene, heightAt: (x: number, z: number) => number, colliders: { add(x: number, z: number, r: number): void; resolve(x: number, z: number, r: number): { x: number; z: number } }) {
   const group = new THREE.Group();
   scene.add(group);
   const { x: cx, z: cz } = STABLES;
@@ -325,7 +383,7 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
     void makeHorse().then(({ rig, body }) => {
       if (!alive) return;
       scene.add(rig.object);
-      horses.push({ rig, body, x: p.x, z: p.z, yaw: p.yaw, home: { x: p.x, z: p.z }, ridden: false, next: 0 });
+      horses.push({ rig, body, x: p.x, z: p.z, yaw: p.yaw, home: { x: p.x, z: p.z }, ridden: false, next: 0, called: false, speed: 0, callTime: 0 });
     }),
   );
 
@@ -369,14 +427,47 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
       }
       return best;
     },
-    /** `rider`: the horse being ridden, moved to where the player is. */
-    update(dt: number, t: number, rider: { horse: Horse; x: number; z: number; yaw: number; speed: number } | null) {
+    /**
+     * Whistle for `horse` (or the nearest free one): it runs over to stand beside the player. One too far
+     * away to hear is brought in from just out of sight behind them. Returns the horse that comes.
+     */
+    call(player: { x: number; z: number; yaw: number }, horse: Horse | null): Horse | null {
+      const h = horse && !horse.ridden ? horse : this.nearestFree(player.x, player.z, Infinity);
+      if (!h) return null;
+      if (Math.hypot(h.x - player.x, h.z - player.z) > CALL_RANGE) {
+        h.x = player.x - Math.sin(player.yaw) * 40;
+        h.z = player.z - Math.cos(player.yaw) * 40;
+        h.speed = CALL_GALLOP;
+        h.yaw = player.yaw;
+      }
+      h.called = true;
+      h.callTime = 0;
+      return h;
+    },
+    /** `rider`: the horse being ridden, moved to where the player is; `player` is where called horses run to. */
+    update(dt: number, t: number, rider: { horse: Horse; x: number; z: number; yaw: number; speed: number } | null, player?: { x: number; z: number; yaw: number }) {
       for (const h of horses) {
         if (rider && rider.horse === h) {
           h.x = rider.x;
           h.z = rider.z;
           h.yaw = rider.yaw;
+          h.called = false;
           horseGait(h.rig, rider.speed);
+        } else if (h.called && player) {
+          const spot = callSpot(h, player);
+          h.callTime += dt;
+          const s = h.callTime > CALL_GIVE_UP ? { ...spot, yaw: h.yaw, speed: 0, arrived: true } : stepCalledHorse(h, spot, dt);
+          const solid = colliders.resolve(s.x, s.z, BODY_RADIUS);
+          h.x = solid.x;
+          h.z = solid.z;
+          h.yaw = s.yaw;
+          h.speed = s.speed;
+          horseGait(h.rig, s.speed);
+          if (s.arrived) {
+            h.called = false;
+            h.rig.play('idle');
+            h.next = t + 4 + Math.random() * 4;
+          }
         } else if (t > h.next) {
           // free horses stand, graze, shift their weight
           h.next = t + 6 + Math.random() * 8;
