@@ -214,7 +214,8 @@ function buildHub(colliders: Colliders) {
       const house = new THREE.Group();
       house.position.set(hx, heightAt(hx, hz) - 0.15, hz);
       house.lookAt(0, house.position.y, 0);
-      house.scale.setScalar(10);
+      // real proportions against 1.8 m people: doors over head height, the mill tower well above the roofs
+      house.scale.setScalar(11.5);
       for (const part of parts) {
         const m = new THREE.Mesh(part.geo, part.mat);
         m.castShadow = m.receiveShadow = true;
@@ -230,7 +231,7 @@ function buildHub(colliders: Colliders) {
       }
       g.add(house);
       const side = new THREE.Vector3(Math.cos(a + Math.PI / 2), 0, Math.sin(a + Math.PI / 2));
-      for (const k of [-4.2, -1.4, 1.4, 4.2]) colliders.add(hx + side.x * k, hz + side.z * k, 2.6);
+      for (const k of [-4.8, -1.6, 1.6, 4.8]) colliders.add(hx + side.x * k, hz + side.z * k, 3);
     }
   });
 
@@ -322,6 +323,47 @@ const SPECS: Spec[] = [
   { pack: 'props/tree_stump_01', names: [''], count: 400, ok: (_x, _z, h, s, c) => h > 1 && s < 0.4 && (green(c) || marsh(c)), height: [0.5, 0.9], far: 100, shadow: 35, collide: 0.5 },
 ];
 
+/** The hero's chest in view space, for see-through foliage (set each frame). */
+const seeThroughFocus = { value: new THREE.Vector3(0, 0, -6) };
+
+/**
+ * Foliage and rocks that get between the camera and the hero, or right up against the lens, dissolve
+ * (a screen-door dither, so it works on opaque and cut-out leaves alike and keeps their shadows).
+ */
+function seeThrough(mat: THREE.Material) {
+  if (mat.userData.seeThrough) return;
+  mat.userData.seeThrough = true;
+  const prev = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (shader, r) => {
+    prev.call(mat, shader, r);
+    shader.uniforms.uSeeFocus = seeThroughFocus;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSeePos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSeePos = mvPosition.xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSeePos;\nuniform vec3 uSeeFocus;')
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+{
+  // distance to the line from the camera to the hero, only in front of the hero
+  float t = clamp(dot(vSeePos, uSeeFocus) / max(dot(uSeeFocus, uSeeFocus), 1e-4), 0.0, 1.0);
+  float side = length(vSeePos - uSeeFocus * t);
+  float block = t < 0.92 ? smoothstep(0.55, 1.5, side) : 1.0;
+  float lens = smoothstep(1.0, 2.6, length(vSeePos));
+  float keep = min(block, lens);
+  // 4x4 ordered dither
+  vec2 c = mod(floor(gl_FragCoord.xy), 4.0);
+  float b = mod(c.x * 4.0 + c.y * 3.0 + c.x * c.y * 2.0, 16.0) / 16.0;
+  if (keep < 0.999 && keep <= b) discard;
+}`,
+      );
+  };
+  mat.customProgramCacheKey = () => `${key()}|see`;
+  mat.needsUpdate = true;
+}
+
 /** Snow settles on upward faces of props in snowy country (read from the baked climate). */
 function frost(mat: THREE.Material) {
   if (mat.userData.frost) return;
@@ -392,6 +434,7 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
         if (!parts) return console.warn('missing env part', spec.pack, name);
         if (spec.wind) for (const p of parts) if (p.mat.side === THREE.DoubleSide) applyWind(p.mat, 1, spec.wind);
         if (spec.cold) for (const p of parts) frost(p.mat);
+        for (const p of parts) seeThrough(p.mat);
         const mine = all.filter((_, i) => i % names.length === ni);
         const places: Placement[] = mine.map((p) => {
           const hgt = spec.height[0] + r() * (spec.height[1] - spec.height[0]);
@@ -402,6 +445,7 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
         // decimated twins ship without textures: dress them in the full model's materials
         if (spec.autoLod && farParts) farParts = farParts.map((fp, k) => ({ geo: fp.geo, mat: parts[Math.min(k, parts.length - 1)].mat }));
         if (spec.cold && farParts) for (const p of farParts) frost(p.mat);
+        if (farParts) for (const p of farParts) seeThrough(p.mat);
         if (spec.wind && farParts) for (const p of farParts) if (p.mat.side === THREE.DoubleSide) applyWind(p.mat, 1, spec.wind);
         const f = scatterField(parts, places, { far: spec.far, lod: spec.lod?.at ?? spec.autoLod, farParts, shadow: spec.shadow, castShadow: spec.cast });
         fields.push(f);
@@ -492,6 +536,8 @@ export function buildWorld(scene: THREE.Scene) {
     forceWeather: weather.force,
     update(t: number, focus: THREE.Vector3, dt = 1 / 60, camera?: THREE.Camera) {
       if (camera) {
+        // the hero's chest, seen from the camera, for the see-through foliage
+        seeThroughFocus.value.set(focus.x, focus.y + 1.1, focus.z).applyMatrix4(camera.matrixWorldInverse);
         weather.update(t, dt, focus, camera);
         const e = weather.env;
         const overcast = e.overcast;

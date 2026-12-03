@@ -32,7 +32,7 @@ function bowGeometry() {
     ]);
   const limbs: THREE.BufferGeometry[] = [];
   for (const s of [1, -1]) {
-    const g = new THREE.TubeGeometry(limb(s), 24, 0.016, 6);
+    const g = new THREE.TubeGeometry(limb(s), 24, 0.024, 8);
     // taper toward the tips: shrink each ring by how far along the limb it is
     const p = g.attributes.position;
     const c = limb(s);
@@ -53,7 +53,7 @@ function bowGeometry() {
 /** An arrow along +z, its nock at the origin: shaft, steel broadhead, three fletches. */
 function arrowObject() {
   const g = new THREE.Group();
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.72, 5).rotateX(Math.PI / 2).translate(0, 0, 0.36), darkWood);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.72, 6).rotateX(Math.PI / 2).translate(0, 0, 0.36), darkWood);
   const head = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.07, 4).rotateX(Math.PI / 2).translate(0, 0, 0.755), steel);
   g.add(shaft, head);
   const vane = new THREE.Shape();
