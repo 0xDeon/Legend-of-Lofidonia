@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { createGrass } from './grass';
 import { loadPack, loadProp, scatterField, type Field, type Part, type Placement } from './props';
 import { createTerrainMaterial } from './terrainMaterial';
@@ -464,7 +464,7 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
 export function buildWorld(scene: THREE.Scene) {
   const colliders = new Colliders();
 
-  new RGBELoader().load('/world/sky.hdr', (hdr) => {
+  new HDRLoader().load('/world/sky.hdr', (hdr) => {
     hdr.mapping = THREE.EquirectangularReflectionMapping;
     scene.background = hdr;
     scene.environment = hdr;

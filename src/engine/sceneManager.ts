@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createPost, type Post } from './post';
 
 export interface GameView {
   scene: THREE.Scene;
@@ -13,8 +14,10 @@ export type App = { setView(v: GameView): void; prepare(): Promise<void> };
 
 export function createApp(container: HTMLElement): App {
   let renderer: THREE.WebGLRenderer;
+  // post-processing (occlusion, bloom, grading) unless turned off with ?post=0
+  const usePost = new URLSearchParams(location.search).get('post') !== '0';
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ antialias: !usePost, alpha: true, powerPreference: 'high-performance' });
   } catch {
     container.innerHTML =
       '<p class="no-webgl">Lophidonia needs WebGL. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
@@ -27,17 +30,20 @@ export function createApp(container: HTMLElement): App {
   let ratio = Math.min(maxRatio, Math.max(window.devicePixelRatio, 1));
   renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   // reading back each shader's compile log makes the browser wait for that compile; keep it for development
   renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   container.appendChild(renderer.domElement);
+  const post: Post | null = usePost ? createPost(renderer) : null;
+  if (import.meta.env.DEV && post) Object.assign(window, { __post: post.settings });
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
   let view: GameView | null = null;
-  const clock = new THREE.Clock();
+  const clock = new THREE.Timer();
+  clock.connect(document);
 
   /**
    * three.js refreshes the world matrix of every object in the scene each frame, hidden ones included:
@@ -64,6 +70,7 @@ export function createApp(container: HTMLElement): App {
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
     renderer.setSize(w, h);
+    post?.setSize(w, h, ratio);
     if (view) {
       view.camera.aspect = w / h;
       view.resize?.(w, h);
@@ -102,26 +109,44 @@ export function createApp(container: HTMLElement): App {
     if (Math.abs(next - ratio) > 0.01) {
       ratio = next;
       renderer.setPixelRatio(ratio);
+      post?.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight, ratio);
     }
   }
 
   renderer.setAnimationLoop(() => {
+    clock.update();
     const raw = clock.getDelta();
     const dt = Math.min(raw, 0.1);
     if (!view) return;
-    if (!document.hidden && raw < 0.5) adapt(raw, clock.elapsedTime);
-    view.update(dt, clock.elapsedTime);
+    if (!document.hidden && raw < 0.5) adapt(raw, clock.getElapsed());
+    const t0 = performance.now();
+    view.update(dt, clock.getElapsed());
+    const t1 = performance.now();
     view.scene.matrixWorldAutoUpdate = false;
     view.scene.matrixAutoUpdate = false;
     updateVisible(view.scene, false);
-    renderer.render(view.scene, view.camera);
+    const t2 = performance.now();
+    if (post) post.render(view.scene, view.camera);
+    else renderer.render(view.scene, view.camera);
+    if (import.meta.env.DEV) stats.push([t1 - t0, t2 - t1, performance.now() - t2, raw * 1000]);
   });
+  const stats: number[][] = [];
+  if (import.meta.env.DEV)
+    Object.assign(window, {
+      /** median ms of: game update, matrix walk, render submit, whole frame; plus draw calls and triangles */
+      __frame: () => {
+        const med = (i: number) => stats.map((s) => s[i]).sort((a, b) => a - b)[stats.length >> 1]?.toFixed(1);
+        const out = { update: med(0), matrices: med(1), render: med(2), frame: med(3), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, ratio };
+        stats.length = 0;
+        return out;
+      },
+    });
 
   return {
     setView(v) {
       view?.dispose();
       view = v;
-      warmUntil = clock.elapsedTime + 6;
+      warmUntil = clock.getElapsed() + 6;
       samples = [];
       if (!v.scene.environment) v.scene.environment = envMap;
       resize();
@@ -145,11 +170,11 @@ export function createApp(container: HTMLElement): App {
       renderer.render(v.scene, v.camera);
       for (const o of hidden) o.visible = false;
       for (let i = 0; i < 3; i++) {
-        v.update(1 / 60, clock.elapsedTime);
+        v.update(1 / 60, clock.getElapsed());
         renderer.render(v.scene, v.camera);
         await new Promise((r) => requestAnimationFrame(r));
       }
-      warmUntil = clock.elapsedTime + 4;
+      warmUntil = clock.getElapsed() + 4;
       samples = [];
     },
   };

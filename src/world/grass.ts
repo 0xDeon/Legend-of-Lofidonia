@@ -4,7 +4,7 @@ import { wind } from './wind';
 
 /** Slots for spots where grass lies flat (small animals). */
 export const CLEARINGS = 32;
-const BLADES = 300_000;
+const BLADES = 420_000;
 const FLOWERS = 26_000;
 const PATCH = 80; // metres of grass carried around the player
 const FLOWER_PATCH = 56;
@@ -54,7 +54,10 @@ vec2 windBend(vec2 root, float seed) {
 const TRANSLUCENT_GLSL = `
 vec3 toEye = normalize(vViewPos);
 float through = pow(max(dot(toEye, normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz)), 0.0), 4.0);
-totalEmissiveRadiance += diffuseColor.rgb * (0.07 + through * vLit * 0.9) * uSunLight;`;
+totalEmissiveRadiance += diffuseColor.rgb * (0.05 + through * vLit * 1.1) * uSunLight;
+vec3 sunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+float glint = pow(max(dot(normalize(normal), normalize(sunV - toEye)), 0.0), 24.0);
+totalEmissiveRadiance += vec3(0.9, 0.95, 0.8) * glint * vLit * 0.18 * uSunLight;`;
 
 /**
  * Infinite meadow (after Bruno Simon's devlog 2): one merged geometry of blades whose centres live in
@@ -133,7 +136,7 @@ function hook(mat: THREE.Material, shared: Shared, key: string, vertex: (s: stri
 
 function buildBlades(shared: Shared) {
   // one blade = 7 vertices, 5 triangles, gently tapered; every vertex carries its blade's random seed
-  const VERTS: [number, number][] = [[-1, 0], [1, 0], [-0.82, 0.35], [0.82, 0.35], [-0.5, 0.68], [0.5, 0.68], [0, 1]];
+  const VERTS: [number, number][] = [[-1, 0], [1, 0], [-0.78, 0.4], [0.78, 0.4], [-0.42, 0.74], [0.42, 0.74], [0, 1]];
   const pos = new Float32Array(BLADES * 7 * 3);
   const seed = new Float32Array(BLADES * 7 * 4);
   const idx = new Uint32Array(BLADES * 15);
@@ -182,8 +185,8 @@ float dist = length(centre - uCenter);
 float keep = g.a * mix(1.0, 0.3, smoothstep(12.0, uPatch * 0.5, dist)) * smoothstep(uPatch * 0.5, uPatch * 0.42, dist);
 float alive = step(seed.z, keep);
 float clump = gNoise(centre * 0.45);
-float h = (0.3 + seed.w * seed.w * 0.75) * mix(0.7, 1.2, g.a) * mix(0.75, 1.25, clump) * mix(1.0, 1.15, dry) * alive * mix(0.12, 1.0, cleared(centre));
-float w = (0.02 + seed.z * 0.014) * mix(1.0, 0.8, dry) * (1.0 + smoothstep(8.0, uPatch * 0.5, dist) * 2.2) * alive;
+float h = (0.22 + seed.w * seed.w * 0.62) * mix(0.7, 1.2, g.a) * mix(0.75, 1.25, clump) * mix(1.0, 1.15, dry) * alive * mix(0.12, 1.0, cleared(centre));
+float w = (0.011 + seed.z * 0.008) * mix(1.0, 0.8, dry) * (1.0 + smoothstep(6.0, uPatch * 0.5, dist) * 3.2) * alive;
 vec3 root = vec3(centre.x, heightAt(centre) - 0.04, centre.y);
 // face the camera, plus a per-blade twist
 vec3 toCam = cameraPosition - root;
@@ -198,11 +201,15 @@ transformed.y -= dot(bend, bend) * tip * tip * h * 0.3;
 // palette: deep green meadow to golden straw, with stragglers of each in the other
 float pick = fract(seed.w * 17.3 + seed.x * 5.1);
 float d = clamp(dry + (pick < 0.12 ? 0.55 : 0.0) - (pick > 0.8 ? 0.45 * dry : 0.0), 0.0, 1.0);
-vec3 lushTip = mix(vec3(0.2, 0.4, 0.09), vec3(0.34, 0.5, 0.13), seed.y);
-vec3 dryTip = mix(vec3(0.78, 0.64, 0.34), vec3(0.62, 0.55, 0.3), seed.y);
-vec3 tipCol = mix(lushTip, dryTip, d) * mix(0.82, 1.12, gNoise(centre * 0.13 + 3.0));
-vec3 rootCol = mix(vec3(0.07, 0.12, 0.04), vec3(0.24, 0.19, 0.1), d);
-vGrassColor = mix(rootCol, tipCol, smoothstep(0.0, 0.85, tip));
+// hue drifts from yellow-green to blue-green across a field, per clump and per blade
+float hue = gNoise(centre * 0.07 + 11.0) * 0.6 + gNoise(centre * 0.6) * 0.25 + seed.y * 0.15;
+vec3 lushTip = mix(vec3(0.3, 0.42, 0.1), vec3(0.14, 0.33, 0.12), hue);
+vec3 dryTip = mix(vec3(0.74, 0.62, 0.36), vec3(0.55, 0.5, 0.3), seed.y);
+vec3 tipCol = mix(lushTip, dryTip, d) * mix(0.72, 1.12, gNoise(centre * 0.13 + 3.0));
+// a few dead blades in every meadow
+tipCol = mix(tipCol, vec3(0.52, 0.45, 0.3), step(0.93, fract(seed.z * 31.7)) * 0.8);
+vec3 rootCol = mix(vec3(0.06, 0.08, 0.035), vec3(0.2, 0.16, 0.09), d);
+vGrassColor = mix(rootCol, tipCol, smoothstep(0.0, 0.7, tip));
 // shade with the land: blades in a ridge's shadow or a deep hollow go dark and stop glowing
 vec2 tl = landLight(centre);
 vGrassColor *= mix(0.42, 1.0, tl.r) * mix(0.6, 1.0, tl.g);
