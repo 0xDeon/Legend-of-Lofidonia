@@ -958,3 +958,25 @@ body.is-aiming .hud-cursor::after {
 
 /* an arrow found its mark */
 .hud-cursor.is-hit { box-shadow: 0 0 0 2px #ff5a3d, 0 0 10px #ff5a3d; transform: scale(1.35); transition: transform 0.08s; }
+
+/* combo meter: rank letter, hit count, and the time left to keep the chain going */
+.combo-rank {
+  position: absolute; right: 44px; top: 38%; display: grid; justify-items: end; gap: 2px; pointer-events: none;
+  font-family: var(--cond); color: #f4e6c4; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+.combo-rank[hidden] { display: none; }
+.combo-rank b { font: 700 3.5rem/1 var(--cond); }
+.combo-rank i { display: block; width: 70px; height: 3px; background: rgba(255, 255, 255, 0.18); }
+.combo-rank u { display: block; height: 100%; background: #f4e6c4; text-decoration: none; }
+.combo-rank span { font-size: 0.8125rem; letter-spacing: 0.12em; }
+.combo-rank[data-rank='B'] b { color: #9fd4ff; }
+.combo-rank[data-rank='A'] b { color: #ffcf6b; }
+.combo-rank[data-rank='S'] b { color: #ff6b4a; }
+.combo-rank.is-pop b { animation: rank-pop 0.25s ease-out; }
+@keyframes rank-pop { 0% { transform: scale(1.5); } 100% { transform: scale(1); } }
+/* lock-on reticle */
+.lock-mark {
+  position: absolute; width: 18px; height: 18px; transform: translate(-50%, -50%) rotate(45deg); pointer-events: none;
+  border: 2px solid rgba(255, 240, 210, 0.9); box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+}
+.lock-mark[hidden] { display: none; }

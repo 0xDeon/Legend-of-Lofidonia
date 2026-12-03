@@ -24,6 +24,7 @@ import type { HorseRig } from './horseRig';
 import { createGameAudio } from './gameAudio';
 import { DAY_SECONDS } from '../world/biome';
 import { audio } from '../engine/audio';
+import { createCombatFx } from './combatFx';
 import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
 import { ARROW_DAMAGE, ARROW_SPEED, createBow, segmentNear } from './bow';
@@ -117,6 +118,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let blockHeld = { mouse: false, key: false, pad: false };
   let padSprint = false;
   let blocking = false;
+  let wasBlocking = false;
+  // a block raised just before the blow lands is a parry
+  let blockAt = -10;
+  const PARRY_WINDOW = 0.25;
+  // lock-on (Tab): the camera keeps this enemy framed and attacks go for it
+  let lockId: number | null = null;
   let busyUntil = 0;
   let attackEnd = 0;
   let lastFight = -100;
@@ -215,10 +222,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     attackEnd = now + d;
     queued = null;
     pending.push({ at: now + d * move.hitAt, w: weapon, move });
+    fx.swing(held[0] ?? null, now + d * Math.max(0, move.hitAt - 0.22), now + d * (move.hitAt + 0.12), heavy || weapon === 'great');
     sounds.swing(heavy || weapon === 'great' || weapon === 'axe');
     lastFight = now;
     const reach = weaponHit(weapon).range + move.reach + 2.5;
-    const target = enemies.nearest(player.x, player.z, reach) ?? world.hunt.nearest(player.x, player.z, reach);
+    const locked = lockId !== null ? enemies.find(lockId) : null;
+    const target = (locked && Math.hypot(locked.x - player.x, locked.z - player.z) < reach ? locked : null) ?? enemies.nearest(player.x, player.z, reach) ?? world.hunt.nearest(player.x, player.z, reach);
     const yaw = target ? Math.atan2(target.x - player.x, target.z - player.z) : Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw));
     // running and slide attacks keep some momentum; air attacks keep falling
     const keep = sprint || slide ? 0.55 : air ? 1 : 0;
@@ -303,6 +312,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     else if (e.code === 'KeyQ') void equip(nextWeapon(weapon));
     else if (slot && WEAPONS[Number(slot[1]) - 1] !== weapon) void equip(WEAPONS[Number(slot[1]) - 1]);
     else if (e.code === 'KeyR') roll();
+    else if (e.code === 'Tab') {
+      e.preventDefault();
+      lockId = lockId === null ? (enemies.nearest(player.x, player.z, 22)?.id ?? null) : null;
+    }
   };
   const onKeyUp = (e: KeyboardEvent) => {
     if (e.code === 'KeyV') blockHeld.key = false;
@@ -602,10 +615,37 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     toastTimer = window.setTimeout(() => toastEl.classList.remove('is-on'), 2200);
   };
   const sounds = createGameAudio(species.voice ?? 'm');
+  const fx = createCombatFx(scene);
+  // combo meter: hits landed without a break, ranked D to S
+  const rankEl = document.createElement('div');
+  rankEl.className = 'combo-rank';
+  rankEl.hidden = true;
+  rankEl.innerHTML = '<b></b><i><u></u></i><span></span>';
+  hud.appendChild(rankEl);
+  const lockEl = document.createElement('div');
+  lockEl.className = 'lock-mark';
+  lockEl.hidden = true;
+  hud.appendChild(lockEl);
+  let hits = 0;
+  let lastHitAt = -10;
+  const COMBO_HOLD = 4;
+  const landed = (n: number) => {
+    if (!n) return;
+    hits += n;
+    lastHitAt = now;
+    const rank = hits >= 15 ? 'S' : hits >= 10 ? 'A' : hits >= 6 ? 'B' : hits >= 3 ? 'C' : 'D';
+    rankEl.querySelector('b')!.textContent = rank;
+    rankEl.querySelector('span')!.textContent = `${hits} HITS`;
+    rankEl.dataset.rank = rank;
+    rankEl.hidden = hits < 2;
+    rankEl.classList.remove('is-pop');
+    void rankEl.offsetWidth;
+    rankEl.classList.add('is-pop');
+  };
   const enemies = createEnemies(
     scene,
     hud,
-    { hit: sounds.hit, windup: sounds.enemyWindup },
+    { hit: sounds.hit, windup: sounds.enemyWindup, impact: (at, ground, dmg) => fx.hit(at, ground, Math.min(2, 0.5 + dmg / 20)) },
     session
       ? {
           follower: !isHost,
@@ -715,6 +755,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       const move = busy ? { ...ctl, forward: false, back: false, left: false, right: false, jump: false, moveX: 0, moveY: 0 } : ctl;
       aiming = weapon === 'bow' && !!hero && !deadUntil && canAim() && (blockHeld.mouse || blockHeld.key || blockHeld.pad || quickShotAt > 0);
       blocking = weapon !== 'bow' && !!hero && (blockHeld.mouse || blockHeld.key || blockHeld.pad) && !deadUntil && player.grounded && (player.mode === 'ground' || player.mode === 'crouch') && t >= busyUntil;
+      if (blocking && !wasBlocking) blockAt = t;
+      wasBlocking = blocking;
       player = stepActor(player, blocking || aiming ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL, riding ? HORSE_GAIT : undefined);
       if (riding && WATER_LEVEL - heightAt(player.x, player.z) > 1.1) {
         toggleRide();
@@ -861,7 +903,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         const w = weaponHit(h.w);
         const from = { x: player.x, z: player.z, yaw: player.yaw };
         const dmg = w.damage * h.move.dmg;
-        if (enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera)) {
+        const struck = enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera);
+        landed(struck);
+        if (struck) {
           cam.shake(0.5 + dmg / 40);
           hitStop(Math.min(0.14, 0.05 + dmg / 300));
           // a low thud under the weapon's own sound
@@ -903,7 +947,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           const g = heightAt(e.x, e.z);
           return s.dist < 0.6 && s.y > g - 0.1 && s.y < g + 2.3;
         }, dmg, 2, { x: a.x, z: a.z }, camera);
-        if (foe) hitMark();
+        if (foe) {
+          hitMark();
+          landed(1);
+        }
         return foe;
       });
       enemies.update(t < stopUntil ? dt * 0.05 : dt, t, focus, camera, (dmg, from, user) => {
@@ -923,11 +970,18 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         if (deadUntil || player.mode === 'roll') return;
         // a heavy (red) swing goes through a block: only a roll avoids it
         if (blocking && !from.heavy && blocks(player, from)) {
-          // blocked: no damage, the attacker reels back
+          // blocked: no damage, the attacker reels back; raised just in time, a parry: it reels much longer
+          const parry = t - blockAt < PARRY_WINDOW;
           hero?.oneShot(MOVESETS[weapon].block.hit, 1.4, false);
-          audio.play(weapon === 'fists' ? 'punch' : 'clang', { volume: 0.9 });
-          cam.shake(0.35);
-          if (from.id !== undefined) enemies.stagger({ id: from.id }, 0.9);
+          audio.play(weapon === 'fists' ? 'punch' : 'clang', { volume: parry ? 1 : 0.9, rate: parry ? 1.35 : 1 });
+          cam.shake(parry ? 0.6 : 0.35);
+          if (parry) {
+            const g = heightAt(player.x, player.z);
+            fx.hit(new THREE.Vector3((player.x + from.x) / 2, g + 1.3, (player.z + from.z) / 2), null, 1.8, 0x9ad4ff);
+            hitStop(0.2);
+            landed(1);
+          }
+          if (from.id !== undefined) enemies.stagger({ id: from.id }, parry ? 2.2 : 0.9);
           const dx = player.x - from.x;
           const dz = player.z - from.z;
           const d = Math.hypot(dx, dz) || 1;
@@ -936,6 +990,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         }
         hp = Math.max(0, hp - dmg);
         hurtAt = t;
+        hits = 0;
+        rankEl.hidden = true;
         hero?.flash();
         cam.shake(from.heavy ? 1.6 : 1);
         hitStop(from.heavy ? 0.16 : 0.09);
@@ -972,6 +1028,22 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       }
 
       if (riding) focus.y += 1.1; // sit higher: look over the horse's head
+      // lock-on: drop a dead or distant target, otherwise turn the camera to frame it past the hero
+      const lockT = lockId !== null ? enemies.find(lockId) : null;
+      if (lockId !== null && (!lockT || Math.hypot(lockT.x - player.x, lockT.z - player.z) > 30)) lockId = null;
+      if (lockT && lockId !== null) {
+        cam.face(Math.atan2(player.x - lockT.x, player.z - lockT.z), dt);
+        const p = new THREE.Vector3(lockT.x, heightAt(lockT.x, lockT.z) + 1.1, lockT.z).project(camera);
+        lockEl.hidden = p.z > 1;
+        lockEl.style.left = `${(p.x * 0.5 + 0.5) * innerWidth}px`;
+        lockEl.style.top = `${(-p.y * 0.5 + 0.5) * innerHeight}px`;
+      } else lockEl.hidden = true;
+      if (hits && t - lastHitAt > COMBO_HOLD) {
+        hits = 0;
+        rankEl.hidden = true;
+      }
+      if (hits) rankEl.querySelector('u')!.style.width = `${100 * Math.max(0, 1 - (t - lastHitAt) / COMBO_HOLD)}%`;
+      fx.update(dt, t);
       cam.update(focus, dt, player.speed / RUN_SPEED);
       audio.listen(camera, focus);
       sounds.update(player, world.env, dt, t);
@@ -1062,6 +1134,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       canvas.removeEventListener('mousedown', onMouse);
       window.removeEventListener('mouseup', onMouseUp);
       enemies.dispose();
+      fx.dispose();
       map.dispose();
       sounds.dispose();
       hud.remove();

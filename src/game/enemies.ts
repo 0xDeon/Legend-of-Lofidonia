@@ -60,7 +60,12 @@ function campSpots(n: number): { x: number; z: number }[] {
   return out;
 }
 
-type EnemySfx = { hit(kind: EnemyKind, at: THREE.Vector3, died: boolean): void; windup(kind: EnemyKind, at: THREE.Vector3, heavy: boolean): void };
+type EnemySfx = {
+  hit(kind: EnemyKind, at: THREE.Vector3, died: boolean): void;
+  windup(kind: EnemyKind, at: THREE.Vector3, heavy: boolean): void;
+  /** Where a blow lands on the body (facing the attacker), and the ground under it. */
+  impact?(at: THREE.Vector3, ground: THREE.Vector3, damage: number): void;
+};
 
 /** Wind-up warning: a blue glint can be blocked, a red one can only be dodged. */
 const GLINT = { block: new THREE.Color(0x6cc4ff), heavy: new THREE.Color(0xff2a1a) };
@@ -72,13 +77,13 @@ function glintTexture() {
   const g = c.getContext('2d')!;
   const glow = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   glow.addColorStop(0, 'rgba(255,255,255,1)');
-  glow.addColorStop(0.18, 'rgba(255,255,255,0.55)');
+  glow.addColorStop(0.12, 'rgba(255,255,255,0.35)');
   glow.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = glow;
   g.fillRect(0, 0, 128, 128);
   // four-point star
   g.fillStyle = '#fff';
-  for (const [w, h] of [[5, 62], [62, 5]]) {
+  for (const [w, h] of [[3, 63], [63, 3]]) {
     g.beginPath();
     g.moveTo(64 - w, 64);
     g.lineTo(64, 64 - h);
@@ -137,6 +142,16 @@ export function createEnemies(
   }
 
   const tmp = new THREE.Vector3();
+  function impact(s: Slot, from: { x: number; z: number }, dmg: number) {
+    if (!sfx?.impact) return;
+    const dx = from.x - s.enemy.x;
+    const dz = from.z - s.enemy.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const g = heightAt(s.enemy.x, s.enemy.z);
+    const r = 0.3 * (SPECIES[s.enemy.kind].height / 1.5);
+    const at = new THREE.Vector3(s.enemy.x + (dx / d) * r, g + SPECIES[s.enemy.kind].height * 0.62, s.enemy.z + (dz / d) * r);
+    sfx.impact(at, new THREE.Vector3(s.enemy.x, g, s.enemy.z), dmg);
+  }
   const toCam = new THREE.Vector3();
   /** Flash the wind-up glint at the attacker's head: pops in, twists, fades; a heavy one lingers. */
   function glint(s: Slot, now: number, camera: THREE.Camera) {
@@ -154,11 +169,11 @@ export function createEnemies(
     }
     const h = SPECIES[s.enemy.kind].height;
     const m = s.glint.material;
-    m.color.copy(s.enemy.heavy ? GLINT.heavy : GLINT.block).multiplyScalar(4);
+    m.color.copy(s.enemy.heavy ? GLINT.heavy : GLINT.block).multiplyScalar(2.5);
     m.rotation = age * 2.5;
     const k = Math.sin(Math.PI * Math.min(1, age / life));
-    s.glint.scale.setScalar((0.5 + h * 0.35) * k * (s.enemy.heavy ? 1.4 : 1));
-    tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + h * 0.88, s.enemy.z);
+    s.glint.scale.setScalar((0.35 + h * 0.18) * k * (s.enemy.heavy ? 1.3 : 1));
+    tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + h * 1.05, s.enemy.z);
     toCam.copy(camera.position).sub(tmp).normalize();
     s.glint.position.copy(tmp).addScaledVector(toCam, 0.45);
     s.glint.visible = true;
@@ -181,6 +196,11 @@ export function createEnemies(
     stagger(target: { id: number }, seconds: number) {
       const s = slots.find((x) => x.enemy.id === target.id);
       if (s && !s.enemy.dead) s.enemy = { ...s.enemy, stagger: Math.max(s.enemy.stagger, seconds), state: 'recover', stateAt: performance.now() / 1000 };
+    },
+    /** A live enemy by id (lock-on), or null. */
+    find(id: number) {
+      const s = slots.find((x) => x.enemy.id === id);
+      return s && !s.enemy.dead ? s.enemy : null;
     },
     /** Closest live enemy within `max` metres, for soft lock-on. */
     nearest(x: number, z: number, max: number) {
@@ -208,6 +228,7 @@ export function createEnemies(
           net.onRemoteHit(s.enemy.id, dmg, knock, from);
           n++;
           s.char?.flash();
+          impact(s, from, dmg);
           popNumber(tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + SPECIES[s.enemy.kind].height, s.enemy.z), camera, `${dmg}`, crit ? 'crit' : '');
           continue;
         }
@@ -217,6 +238,7 @@ export function createEnemies(
         const d = Math.hypot(dx, dz) || 1;
         s.enemy = { ...res, x: s.enemy.x + (dx / d) * knock * 0.4, z: s.enemy.z + (dz / d) * knock * 0.4, stagger: 0.45, state: 'chase' };
         n++;
+        impact(s, from, dmg);
         sfx?.hit(s.enemy.kind, new THREE.Vector3(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + 1, s.enemy.z), res.died);
         if (res.died) net?.onKill(s.enemy.kind);
         if (s.char) {

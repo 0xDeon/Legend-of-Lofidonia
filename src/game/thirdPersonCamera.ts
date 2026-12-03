@@ -98,6 +98,10 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
     setAim(on: boolean) {
       aiming = on;
     },
+    /** Lock-on: swing the boom round toward yaw `want` (rad). */
+    face(want: number, dt: number) {
+      yaw += Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)) * Math.min(1, dt * 5);
+    },
     shake(amount: number) {
       shakeAmt = Math.max(shakeAmt, amount);
     },
