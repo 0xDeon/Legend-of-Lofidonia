@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Discard, Fn, fract, instancedBufferAttribute, instancedDynamicBufferAttribute, length, max, modelViewMatrix, pow, screenDPR, sin, smoothstep, uniform, uv, varying, vec4 } from 'three/tsl';
+import { Discard, Fn, fract, instancedBufferAttribute, instancedDynamicBufferAttribute, length, max, min, modelViewMatrix, pow, sin, smoothstep, uniform, uv, varying, vec4 } from 'three/tsl';
 import { rand, type WildFrame, type WildWorld } from './common';
 
 /**
@@ -7,7 +7,7 @@ import { rand, type WildFrame, type WildWorld } from './common';
  * and dust drifting in the air by day. Each point wanders on its own slow path and re-seeds when it
  * falls out of range.
  */
-function createMotes(world: WildWorld, o: { count: number; range: number; low: number; high: number; size: number; color: string; blink: boolean; opacity: number }) {
+function createMotes(world: WildWorld, o: { count: number; range: number; low: number; high: number; size: number; color: string; blink: boolean; opacity: number; maxPx: number; glow: number }) {
   const pos = new Float32Array(o.count * 3);
   const phase = new Float32Array(o.count);
   const home = Array.from({ length: o.count }, () => ({ x: 0, z: 0, y: 0, seed: rand(0, 100), on: false }));
@@ -27,14 +27,19 @@ function createMotes(world: WildWorld, o: { count: number; range: number; low: n
     ? pow(max(0.0, sin(uniforms.uTime.mul(fract(ph).mul(0.7).add(0.5)).add(ph))), 2.5)
     : sin(uniforms.uTime.mul(0.8).add(ph)).mul(0.4).add(0.6);
   const vGlow = varying(glow);
+  const depth = modelViewMatrix.mul(vec4(p, 1)).z.negate();
+  // motes right in front of the lens fade out instead of filling the view
+  const vNear = varying(smoothstep(1.2, 3.5, depth));
   mat.positionNode = p;
-  mat.sizeNode = uniforms.uSize.mul(uniforms.uScale).div(modelViewMatrix.mul(vec4(p, 1)).z.negate()).mul(glow.mul(0.6).add(0.6)).div(screenDPR);
+  // size in CSS pixels, capped (three scales it by the pixel ratio itself, so it stays the same on
+  // screen at any render resolution, including when dynamic resolution drops below 1)
+  mat.sizeNode = min(uniforms.uSize.mul(uniforms.uScale).div(depth.max(0.1)).mul(glow.mul(0.6).add(0.6)), o.maxPx);
   mat.colorNode = Fn(() => {
     const d = length(uv().sub(0.5));
     const s = smoothstep(0.5, 0.0, d);
-    const a = s.mul(s).add(smoothstep(0.18, 0.0, d)).mul(vGlow).mul(uniforms.uFade).mul(o.opacity);
+    const a = s.mul(s).add(smoothstep(0.18, 0.0, d)).mul(vGlow).mul(vNear).mul(uniforms.uFade).mul(o.opacity);
     Discard(a.lessThan(0.003));
-    return vec4(uniforms.uColor.mul(a).mul(2.0), a);
+    return vec4(uniforms.uColor.mul(a).mul(o.glow), a);
   })();
   // one instanced quad per mote: WebGPU points are always 1px
   const points = new THREE.Sprite(mat);
@@ -74,8 +79,8 @@ function createMotes(world: WildWorld, o: { count: number; range: number; low: n
 }
 
 export function createAmbientParticles(world: WildWorld) {
-  const fireflies = createMotes(world, { count: 320, range: 22, low: 0.3, high: 2.4, size: 0.22, color: '#c8ff6a', blink: true, opacity: 1 });
-  const pollen = createMotes(world, { count: 260, range: 14, low: 0.2, high: 4, size: 0.035, color: '#fff2c4', blink: false, opacity: 0.35 });
+  const fireflies = createMotes(world, { count: 140, range: 22, low: 0.3, high: 2.4, size: 0.08, color: '#c8ff6a', blink: true, opacity: 1, maxPx: 14, glow: 1.3 });
+  const pollen = createMotes(world, { count: 260, range: 14, low: 0.2, high: 4, size: 0.035, color: '#fff2c4', blink: false, opacity: 0.35, maxPx: 8, glow: 2 });
   const group = new THREE.Group();
   group.add(fireflies.points, pollen.points);
   return {
