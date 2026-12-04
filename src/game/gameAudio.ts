@@ -3,6 +3,7 @@ import { audio, type LoopHandle } from '../engine/audio';
 import type { Env } from '../world/env';
 import { HUB_RADIUS, WATER_LEVEL, heightAt } from '../world/terrain';
 import type { ActorState } from './actor';
+import { biomeAt } from '../realism/regions';
 
 const STRIDE_WALK = 1.25;
 const STRIDE_RUN = 1.9;
@@ -10,6 +11,7 @@ const STRIDE_RUN = 1.9;
 /** Footstep surface under the player. */
 export function surfaceAt(x: number, z: number): 'stone' | 'snow' | 'grass' {
   if (Math.hypot(x, z) < HUB_RADIUS * 0.55) return 'stone';
+  if (biomeAt(x, z).alpine > 0.6 && heightAt(x, z) > 12) return 'snow';
   return 'grass';
 }
 
@@ -51,10 +53,11 @@ export function createGameAudio(voice: 'm' | 'f') {
 
   return {
     voice,
-    update(p: ActorState, env: Env, dt: number, t: number) {
+    /** `riding`: on horseback, where the horse's hooves stand in for the rider's own feet. */
+    update(p: ActorState, env: Env, dt: number, t: number, riding = false) {
       at.set(p.x, p.y + 0.2, p.z);
       // footsteps paced by distance travelled, faster cadence when running
-      if (p.mode === 'ground' || p.mode === 'crouch') {
+      if (!riding && (p.mode === 'ground' || p.mode === 'crouch')) {
         if (p.grounded && p.speed > 0.5) {
           stride += p.speed * dt;
           const len = p.speed > 4.5 ? STRIDE_RUN : STRIDE_WALK;
@@ -65,7 +68,7 @@ export function createGameAudio(voice: 'm' | 'f') {
           }
         } else stride = STRIDE_WALK * 0.6;
       }
-      if (prev) {
+      if (prev && !riding) {
         // jump, land
         if (prev.grounded && !p.grounded && p.vy > 2 && p.mode !== 'swim') {
           audio.play(`grunt_${voice}`, { volume: 0.7 });

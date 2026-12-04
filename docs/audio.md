@@ -22,3 +22,7 @@ Built into `public/audio` by `tools/build_audio.py` from `assets/audio` (not com
   - "Female RPG Voice Starter Pack" — https://opengameart.org/content/female-rpg-voice-starter-pack
   - "15 vocal male strain/hurt/pain/jump sounds" — https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds
   - "6 Short water splashes" — https://opengameart.org/content/6-short-water-splashes
+
+## Generated with ElevenLabs (free plan: non-commercial, attribution required)
+Sound effects generated with ElevenLabs (https://elevenlabs.io), then trimmed and peak-normalised with ffmpeg.
+- Horse: hoof_dirt, hoof_stone, hoof_snow, horse_snort, horse_neigh, horse_nicker, horse_chew, horse_blow, saddle_creak, whistle_call
