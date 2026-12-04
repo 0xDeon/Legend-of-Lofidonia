@@ -4,7 +4,6 @@ import {
   pow, reflect, screenCoordinate, sin, smoothstep, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
-import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { createGrass } from './grass';
 import { createBlossom } from './blossom';
 import { BLOSSOM } from './blossomField';
@@ -24,6 +23,10 @@ import { createTerrainLight } from './terrainLight';
 import { fbm, noise2, rng } from './noise';
 import { quality } from '../engine/quality';
 import { createBlossomFields } from './regions/blossomFields';
+import { createWorldForest, createWorldMeadow, natureInputs, type NatureInputs } from './regions/nature';
+import type { TreeModel } from '../realism/forest';
+import { createHdrSky } from './skyHdr';
+import { postMood } from '../engine/post';
 import type { Climate } from './worldgen';
 import { HUB_HEIGHT, HUB_RADIUS, WATER_LEVEL, WORLD_HALF, climateAt, heightAt, slopeAt, trailDistanceAt } from './terrain';
 import { placeSignposts } from './signposts';
@@ -84,7 +87,7 @@ function buildTerrain(wet: { value: number }, light: THREE.Texture): THREE.Group
  * Lakes: glossy water whose surface normal is rippled by a few travelling wave trains, so the sun and
  * moon break into a glittering path across it instead of one flat highlight.
  */
-const moonOnWater = { dir: uniform(new THREE.Vector3(0, 1, 0)), strength: uniform(0) };
+const moonOnWater = { dir: uniform(new THREE.Vector3(0, 1, 0)), strength: uniform(0), sun: uniform(0), sunColor: uniform(new THREE.Color(1, 0.8, 0.6)) };
 
 function buildWater(): THREE.Mesh {
   const mat = new THREE.MeshPhysicalNodeMaterial({
@@ -124,7 +127,9 @@ function buildWater(): THREE.Mesh {
   const V = normalize(cameraPosition.sub(wp));
   const m = max(dot(reflect(V.negate(), waterN), moonOnWater.dir), 0);
   const glint = pow(m, 220).mul(14).add(pow(m, 16).mul(0.12));
-  mat.emissiveNode = vec3(0.78, 0.85, 1.0).mul(glint).mul(moonOnWater.strength);
+  // by day the same broken path of glints, warm, toward the sun (strongest low over the water at sunset)
+  const sunGlint = pow(m, 400).mul(40).add(pow(m, 24).mul(0.25));
+  mat.emissiveNode = vec3(0.78, 0.85, 1.0).mul(glint).mul(moonOnWater.strength).add(moonOnWater.sunColor.mul(sunGlint).mul(moonOnWater.sun));
   const water = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_HALF * 2.4, WORLD_HALF * 2.4), mat);
   water.rotation.x = -Math.PI / 2;
   water.position.y = WATER_LEVEL;
@@ -268,6 +273,11 @@ function buildHub(colliders: Colliders) {
 type Ok = (x: number, z: number, h: number, slope: number, c: Climate) => boolean;
 type Spec = {
   pack: string;
+  /** Drawn with the realism page's EZ-Tree forest instead of the pack (unless ?trees=old): these models, or its mixed woods. */
+  realism?: boolean;
+  ez?: TreeModel[];
+  /** Old ground cover, left out when the realism meadow is on. */
+  oldCover?: boolean;
   /** Object names in the pack; ['*'] takes every object. */
   names: string[];
   count: number;
@@ -297,20 +307,34 @@ const snowy = (c: Climate) => c.snow > 0.5;
 const desert = (c: Climate) => c.desert > 0.55;
 const marsh = (c: Climate) => c.marsh > 0.45;
 
+const leafless: TreeModel['tweak'] = (o) => {
+  (o.leaves as unknown as { count: number }).count = 0;
+};
+/** EZ-Tree models standing in for the old packs, by role. */
+const EZ: Record<string, TreeModel[]> = {
+  pines: [{ preset: 'Pine Large', seed: 51, height: [16, 24] }, { preset: 'Pine Medium', seed: 812, height: [11, 17] }, { preset: 'Pine Large', seed: 3107, height: [18, 26] }],
+  smallPines: [{ preset: 'Pine Small', seed: 77, height: [6, 10] }, { preset: 'Pine Medium', seed: 4410, height: [8, 13] }],
+  highland: [{ preset: 'Pine Large', seed: 9021, height: [16, 24] }, { preset: 'Aspen Large', seed: 1500, height: [14, 20] }, { preset: 'Aspen Medium', seed: 260, height: [10, 15] }],
+  marsh: [{ preset: 'Ash Large', seed: 7310, height: [14, 20] }, { preset: 'Aspen Large', seed: 612, height: [15, 22] }],
+  dead: [{ preset: 'Pine Medium', seed: 1999, height: [9, 15], tweak: leafless }, { preset: 'Oak Medium', seed: 404, height: [8, 13], tweak: leafless }],
+  scrubTrees: [{ preset: 'Oak Small', seed: 515, height: [3, 5] }, { preset: 'Ash Small', seed: 6060, height: [3, 5] }],
+  bushes: [{ preset: 'Bush 1', seed: 11, height: [1.2, 2.4] }, { preset: 'Bush 2', seed: 22, height: [1.4, 2.8] }, { preset: 'Bush 3', seed: 33, height: [0.9, 1.8] }],
+};
+
 const SPECS: Spec[] = [
   // ---- temperate trees: woods everywhere green, densest in the Greenwood; conifers climb into the snow
-  { pack: 'pine', names: ['pine_0'], count: 3600, ok: (x, z, h, s, c) => h > 2 && h < 60 && s < 0.55 && (green(c) || snowy(c)) && (forest(x, z) > -0.1 || c.forest > 0.6), height: [10, 17], far: 300, lod: { pack: 'lowpoly', names: ['lowpoly_18'], at: 75 }, shadow: 45, wind: 0.35, sink: 0.3, collide: 0.035, cold: true },
-  { pack: 'conifer', names: ['conifer_10', 'conifer_8', 'conifer_7'], count: 2000, ok: (x, z, h, s, c) => h > 2 && h < 58 && s < 0.5 && (green(c) || snowy(c)) && forest(x, z) > 0, height: [9, 18], far: 300, lod: { pack: 'lowpoly', names: ['lowpoly_16', 'lowpoly_17', 'lowpoly_14'], at: 75 }, shadow: 45, wind: 0.3, sink: 0.2, collide: 0.025, cold: true },
-  { pack: 'lowpoly', names: ['lowpoly_22', 'lowpoly_23', 'lowpoly_24'], count: 1500, ok: (_x, _z, h, s, c) => h > 6 && h < 60 && s < 0.6 && (green(c) || snowy(c)), height: [12, 22], far: 320, shadow: 45, wind: 0.3, sink: 0.2, collide: 0.02, cold: true },
-  { pack: 'lowpoly', names: ['lowpoly_25', 'lowpoly_22', 'lowpoly_23'], count: 2300, ok: (x, z, h, s, c) => dry(h) && h < 30 && s < 0.4 && green(c) && grove(x, z) > -0.05, height: [9, 15], far: 280, shadow: 45, wind: 0.4, sink: 0.2, collide: 0.03 },
-  { pack: 'forestpack', autoLod: 45, names: ['forestpack_0', 'forestpack_3', 'forestpack_4', 'forestpack_5', 'forestpack_9', 'forestpack_10', 'forestpack_11', 'forestpack_12', 'forestpack_13', 'forestpack_14', 'forestpack_15', 'forestpack_16', 'forestpack_19', 'forestpack_23', 'forestpack_25'], count: 2000, ok: (x, z, h, s, c) => dry(h) && s < 0.45 && c.forest > 0.45 && c.snow < 0.3 && forest(x, z) > -0.35, height: [11, 19], far: 300, shadow: 45, wind: 0.35, sink: 0.2, collide: 0.03 },
-  { pack: 'conifer', names: ['conifer_6', 'conifer_5'], count: 300, ok: (_x, _z, h, s, c) => h > 3 && h < 50 && s < 0.45 && !desert(c), height: [8, 14], far: 220, shadow: 50, sink: 0.3, collide: 0.03, cold: true },
-  { pack: 'cracked', names: ['cracked_0'], count: 300, ok: (_x, _z, h, s, c) => dry(h) && s < 0.4 && (c.dry > 0.4 || c.marsh > 0.4), height: [2.2, 3.4], far: 160, shadow: 45, sink: 0.25, collide: 0.3 },
-  { pack: 'conifer', names: ['conifer_4'], count: 300, ok: (_x, _z, h, s, c) => dry(h) && s < 0.3 && !desert(c), height: [0.6, 0.9], far: 120, shadow: 40, sink: 0.1, cold: true },
+  { pack: 'pine', ez: EZ.pines, names: ['pine_0'], count: 3600, ok: (x, z, h, s, c) => h > 2 && h < 60 && s < 0.55 && (green(c) || snowy(c)) && (forest(x, z) > -0.1 || c.forest > 0.6), height: [10, 17], far: 300, lod: { pack: 'lowpoly', names: ['lowpoly_18'], at: 75 }, shadow: 45, wind: 0.35, sink: 0.3, collide: 0.035, cold: true },
+  { pack: 'conifer', ez: EZ.pines, names: ['conifer_10', 'conifer_8', 'conifer_7'], count: 2000, ok: (x, z, h, s, c) => h > 2 && h < 58 && s < 0.5 && (green(c) || snowy(c)) && forest(x, z) > 0, height: [9, 18], far: 300, lod: { pack: 'lowpoly', names: ['lowpoly_16', 'lowpoly_17', 'lowpoly_14'], at: 75 }, shadow: 45, wind: 0.3, sink: 0.2, collide: 0.025, cold: true },
+  { pack: 'lowpoly', ez: EZ.highland, names: ['lowpoly_22', 'lowpoly_23', 'lowpoly_24'], count: 1500, ok: (_x, _z, h, s, c) => h > 6 && h < 60 && s < 0.6 && (green(c) || snowy(c)), height: [12, 22], far: 320, shadow: 45, wind: 0.3, sink: 0.2, collide: 0.02, cold: true },
+  { pack: 'lowpoly', realism: true, names: ['lowpoly_25', 'lowpoly_22', 'lowpoly_23'], count: 2300, ok: (x, z, h, s, c) => dry(h) && h < 30 && s < 0.4 && green(c) && grove(x, z) > -0.05, height: [9, 15], far: 280, shadow: 45, wind: 0.4, sink: 0.2, collide: 0.03 },
+  { pack: 'forestpack', realism: true, autoLod: 45, names: ['forestpack_0', 'forestpack_3', 'forestpack_4', 'forestpack_5', 'forestpack_9', 'forestpack_10', 'forestpack_11', 'forestpack_12', 'forestpack_13', 'forestpack_14', 'forestpack_15', 'forestpack_16', 'forestpack_19', 'forestpack_23', 'forestpack_25'], count: 2000, ok: (x, z, h, s, c) => dry(h) && s < 0.45 && c.forest > 0.45 && c.snow < 0.3 && forest(x, z) > -0.35, height: [11, 19], far: 300, shadow: 45, wind: 0.35, sink: 0.2, collide: 0.03 },
+  { pack: 'conifer', ez: EZ.smallPines, names: ['conifer_6', 'conifer_5'], count: 300, ok: (_x, _z, h, s, c) => h > 3 && h < 50 && s < 0.45 && !desert(c), height: [8, 14], far: 220, shadow: 50, sink: 0.3, collide: 0.03, cold: true },
+  { pack: 'cracked', ez: EZ.scrubTrees, names: ['cracked_0'], count: 300, ok: (_x, _z, h, s, c) => dry(h) && s < 0.4 && (c.dry > 0.4 || c.marsh > 0.4), height: [2.2, 3.4], far: 160, shadow: 45, sink: 0.25, collide: 0.3 },
+  { pack: 'conifer', ez: EZ.bushes, names: ['conifer_4'], count: 300, ok: (_x, _z, h, s, c) => dry(h) && s < 0.3 && !desert(c), height: [0.6, 0.9], far: 120, shadow: 40, sink: 0.1, cold: true },
   // ---- Murkmire: bald cypresses standing in the water, dead firs, reeds everywhere
-  { pack: 'cypress', autoLod: 70, names: ['*'], count: 700, ok: (_x, _z, h, s, c) => marsh(c) && h > -0.7 && s < 0.4, height: [10, 18], far: 300, shadow: 45, wind: 0.25, sink: 0.25, collide: 0.04 },
-  { pack: 'gcypress', autoLod: 70, names: ['*'], count: 260, ok: (_x, _z, h, s, c) => marsh(c) && h > -0.5 && h < 3 && s < 0.3, height: [12, 20], far: 300, shadow: 45, wind: 0.2, sink: 0.2, collide: 0.05 },
-  { pack: 'deadfir', autoLod: 70, names: ['*'], count: 260, ok: (_x, _z, h, s, c) => (marsh(c) || (c.snow > 0.4 && h < 40)) && h > -0.3 && s < 0.4, height: [9, 16], far: 260, shadow: 45, sink: 0.2, collide: 0.03 },
+  { pack: 'cypress', ez: EZ.marsh, autoLod: 70, names: ['*'], count: 700, ok: (_x, _z, h, s, c) => marsh(c) && h > -0.7 && s < 0.4, height: [10, 18], far: 300, shadow: 45, wind: 0.25, sink: 0.25, collide: 0.04 },
+  { pack: 'gcypress', ez: EZ.marsh, autoLod: 70, names: ['*'], count: 260, ok: (_x, _z, h, s, c) => marsh(c) && h > -0.5 && h < 3 && s < 0.3, height: [12, 20], far: 300, shadow: 45, wind: 0.2, sink: 0.2, collide: 0.05 },
+  { pack: 'deadfir', ez: EZ.dead, autoLod: 70, names: ['*'], count: 260, ok: (_x, _z, h, s, c) => (marsh(c) || (c.snow > 0.4 && h < 40)) && h > -0.3 && s < 0.4, height: [9, 16], far: 260, shadow: 45, sink: 0.2, collide: 0.03 },
   { pack: 'reeds', names: ['*'], count: 5000, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL - 0.5 && h < WATER_LEVEL + (c.marsh > 0.4 ? 1.4 : 0.8) && c.snow < 0.3 && c.desert < 0.5, height: [1.2, 2.2], far: 90, cast: false, wind: 0.5, sink: 0.05 },
   // ---- Sunscorch Dunes: cacti, sandstone boulders, scrub, tumbleweed; palms round the oasis
   { pack: 'cactus', autoLod: 50, names: ['cactus_1', 'cactus_2', 'cactus_3', 'cactus_5', 'cactus_6', 'cactus_7', 'cactus_9', 'cactus_12', 'cactus_14'], count: 2200, ok: (_x, _z, h, s, c) => desert(c) && h > 1.5 && s < 0.45, height: [1.5, 5.5], far: 220, shadow: 40, sink: 0.05, collide: 0.12 },
@@ -323,21 +347,21 @@ const SPECS: Spec[] = [
   { pack: 'ice2', autoLod: 50, names: ['*'], count: 500, ok: (_x, _z, h, _s, c) => snowy(c) && h > 0.4, height: [1, 4], far: 220, shadow: 45, sink: 0.1, collide: 0.35 },
   { pack: 'ice', names: ['*'], count: 700, ok: (_x, _z, h, _s, c) => snowy(c) && h > 0.4, height: [1.2, 5], far: 220, shadow: 45, sink: 0.1, collide: 0.35 },
   // ---- shrubs
-  { pack: 'forestpack', autoLod: 60, names: ['forestpack_6', 'forestpack_7', 'forestpack_24', 'forestpack_26'], count: 1200, ok: (_x, _z, h, s, c) => dry(h) && s < 0.5 && c.forest > 0.4 && c.snow < 0.3, height: [1.5, 3.5], far: 150, shadow: 35, wind: 0.3, bush: true },
-  { pack: 'forestpack', autoLod: 60, names: ['forestpack_20', 'forestpack_21', 'forestpack_30', 'forestpack_31', 'forestpack_32', 'forestpack_33'], count: 450, ok: (_x, _z, h, s, c) => h > 1 && s < 0.6 && (c.forest > 0.4 || c.marsh > 0.4), height: [1.2, 3.5], far: 200, shadow: 45, sink: 0.2, collide: 0.45 },
-  { pack: 'forestpack', autoLod: 60, names: ['forestpack_17', 'forestpack_29'], count: 350, ok: (_x, _z, h, s, c) => dry(h) && s < 0.25 && (c.forest > 0.4 || c.marsh > 0.4), height: [0.6, 0.9], far: 140, shadow: 35, sink: 0.1 },
-  { pack: 'lowpoly', names: ['lowpoly_7'], count: 1900, ok: (x, z, h, s, c) => dry(h) && h < 30 && s < 0.5 && green(c) && grove(x, z) > -0.2, height: [1.4, 2.6], far: 150, shadow: 35, wind: 0.25, bush: true },
-  { pack: 'lowpoly', names: ['lowpoly_6', 'lowpoly_5'], count: 1700, ok: (x, z, h, s, c) => h > 2 && h < 50 && s < 0.5 && (green(c) || marsh(c)) && forest(x, z) > -0.25, height: [1.6, 4], far: 160, shadow: 35, wind: 0.3, cold: true, bush: true },
-  { pack: 'lowpoly', names: ['lowpoly_8'], count: 1300, ok: (_x, _z, h, s, c) => dry(h) && h < 30 && s < 0.5 && green(c), height: [1.2, 2], far: 120, shadow: 30, wind: 0.35, bush: true },
+  { pack: 'forestpack', ez: EZ.bushes, autoLod: 60, names: ['forestpack_6', 'forestpack_7', 'forestpack_24', 'forestpack_26'], count: 1200, ok: (_x, _z, h, s, c) => dry(h) && s < 0.5 && c.forest > 0.4 && c.snow < 0.3, height: [1.5, 3.5], far: 150, shadow: 35, wind: 0.3, bush: true },
+  { pack: 'forestpack', ez: EZ.bushes, autoLod: 60, names: ['forestpack_20', 'forestpack_21', 'forestpack_30', 'forestpack_31', 'forestpack_32', 'forestpack_33'], count: 450, ok: (_x, _z, h, s, c) => h > 1 && s < 0.6 && (c.forest > 0.4 || c.marsh > 0.4), height: [1.2, 3.5], far: 200, shadow: 45, sink: 0.2, collide: 0.45 },
+  { pack: 'forestpack', ez: EZ.bushes, autoLod: 60, names: ['forestpack_17', 'forestpack_29'], count: 350, ok: (_x, _z, h, s, c) => dry(h) && s < 0.25 && (c.forest > 0.4 || c.marsh > 0.4), height: [0.6, 0.9], far: 140, shadow: 35, sink: 0.1 },
+  { pack: 'lowpoly', ez: EZ.bushes, names: ['lowpoly_7'], count: 1900, ok: (x, z, h, s, c) => dry(h) && h < 30 && s < 0.5 && green(c) && grove(x, z) > -0.2, height: [1.4, 2.6], far: 150, shadow: 35, wind: 0.25, bush: true },
+  { pack: 'lowpoly', ez: EZ.bushes, names: ['lowpoly_6', 'lowpoly_5'], count: 1700, ok: (x, z, h, s, c) => h > 2 && h < 50 && s < 0.5 && (green(c) || marsh(c)) && forest(x, z) > -0.25, height: [1.6, 4], far: 160, shadow: 35, wind: 0.3, cold: true, bush: true },
+  { pack: 'lowpoly', ez: EZ.bushes, names: ['lowpoly_8'], count: 1300, ok: (_x, _z, h, s, c) => dry(h) && h < 30 && s < 0.5 && green(c), height: [1.2, 2], far: 120, shadow: 30, wind: 0.35, bush: true },
   // ---- ground cover (casts no shadows)
-  { pack: 'veg', names: ['veg_3', 'veg_1'], count: 7200, ok: (x, z, h, s, c) => h > 1 && h < 40 && s < 0.5 && (green(c) || marsh(c)) && forest(x, z) > -0.3, height: [0.45, 0.9], far: 80, cast: false, wind: 0.2 },
-  { pack: 'veg', names: ['veg_0', 'veg_6'], count: 5400, ok: (_x, _z, h, s, c) => dry(h) && h < 30 && s < 0.45 && green(c), height: [0.6, 1.1], far: 80, cast: false, wind: 0.3 },
-  { pack: 'lowpoly', names: ['lowpoly_9'], count: 3100, ok: (_x, _z, h, s, c) => dry(h) && h < 30 && s < 0.4 && green(c), height: [0.8, 1.3], far: 90, cast: false, wind: 0.3 },
-  { pack: 'veg', names: ['veg_4', 'veg_5', 'veg_7', 'veg_8'], count: 4000, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL - 0.2 && h < WATER_LEVEL + 2.2 && c.snow < 0.4 && c.desert < 0.5, height: [0.9, 1.6], far: 80, cast: false, wind: 0.4, sink: 0.05 },
-  { pack: 'veg', names: ['veg_2'], count: 1200, ok: (x, z, h, s, c) => h > 2 && s < 0.35 && green(c) && forest(x, z) > 0, height: [0.2, 0.35], far: 50, cast: false },
+  { pack: 'veg', oldCover: true, names: ['veg_3', 'veg_1'], count: 7200, ok: (x, z, h, s, c) => h > 1 && h < 40 && s < 0.5 && (green(c) || marsh(c)) && forest(x, z) > -0.3, height: [0.45, 0.9], far: 80, cast: false, wind: 0.2 },
+  { pack: 'veg', oldCover: true, names: ['veg_0', 'veg_6'], count: 5400, ok: (_x, _z, h, s, c) => dry(h) && h < 30 && s < 0.45 && green(c), height: [0.6, 1.1], far: 80, cast: false, wind: 0.3 },
+  { pack: 'lowpoly', oldCover: true, names: ['lowpoly_9'], count: 3100, ok: (_x, _z, h, s, c) => dry(h) && h < 30 && s < 0.4 && green(c), height: [0.8, 1.3], far: 90, cast: false, wind: 0.3 },
+  { pack: 'veg', oldCover: true, names: ['veg_4', 'veg_5', 'veg_7', 'veg_8'], count: 4000, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL - 0.2 && h < WATER_LEVEL + 2.2 && c.snow < 0.4 && c.desert < 0.5, height: [0.9, 1.6], far: 80, cast: false, wind: 0.4, sink: 0.05 },
+  { pack: 'veg', oldCover: true, names: ['veg_2'], count: 1200, ok: (x, z, h, s, c) => h > 2 && s < 0.35 && green(c) && forest(x, z) > 0, height: [0.2, 0.35], far: 50, cast: false },
   // ---- rocks
-  { pack: 'conifer', names: ['conifer_0', 'conifer_1', 'conifer_13'], count: 700, ok: (_x, _z, h, _s, c) => h > 1 && c.desert < 0.5, height: [1.5, 4], far: 220, shadow: 50, sink: 0.25, collide: 0.55, cold: true },
-  { pack: 'lowpoly', names: ['lowpoly_0', 'lowpoly_1', 'lowpoly_2', 'lowpoly_3', 'lowpoly_4', 'lowpoly_10', 'lowpoly_11', 'lowpoly_12', 'lowpoly_13'], count: 2200, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL + 0.3 && c.desert < 0.5, height: [0.4, 1.4], far: 120, shadow: 35, sink: 0.08, cold: true },
+  { pack: 'props/rock_moss_set_01', names: [''], count: 700, ok: (_x, _z, h, _s, c) => h > 1 && c.desert < 0.5, height: [1.5, 4], far: 220, shadow: 50, sink: 0.25, collide: 0.55, cold: true },
+  { pack: 'props/rock_moss_set_01', names: [''], count: 2200, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL + 0.3 && c.desert < 0.5, height: [0.4, 1.4], far: 120, shadow: 35, sink: 0.08, cold: true },
   { pack: 'props/rock_moss_set_01', names: [''], count: 500, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL + 0.3 && (green(c) || marsh(c)), height: [0.6, 1.6], far: 80, shadow: 40, sink: 0.05, collide: 0.4, cold: true },
   { pack: 'props/tree_stump_01', names: [''], count: 400, ok: (_x, _z, h, s, c) => h > 1 && s < 0.4 && (green(c) || marsh(c)), height: [0.5, 0.9], far: 100, shadow: 35, collide: 0.5 },
 ];
@@ -383,7 +407,13 @@ function frost(material: THREE.Material) {
   mat.needsUpdate = true;
 }
 
-async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: Field[], wild: ReturnType<typeof createWildlife>) {
+async function addVegetation(
+  scene: THREE.Scene,
+  colliders: Colliders,
+  fields: Field[],
+  wild: ReturnType<typeof createWildlife>,
+  nature: { inputs: NatureInputs; forests: { update(cam: THREE.Vector3): void }[]; meadow: boolean } | null,
+) {
   const packs = new Map<string, Promise<Map<string, Part[]>>>();
   const pack = (name: string) => {
     let p = packs.get(name);
@@ -396,7 +426,9 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
     return p;
   };
   // fetch and decode every pack at once instead of one after another
+  const skip = (spec: Spec) => nature !== null && (spec.realism || spec.ez !== undefined || (spec.oldCover && nature.meadow));
   for (const spec of SPECS) {
+    if (skip(spec)) continue;
     void pack(spec.pack).catch(() => {});
     if (spec.lod) void pack(spec.lod.pack).catch(() => {});
     if (spec.autoLod) void pack(`${spec.pack}_lo`).catch(() => {});
@@ -406,8 +438,10 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
     seed += 17;
     // placing a field takes a few ms; give the frame back between fields so play stays smooth
     await new Promise((r) => setTimeout(r, 0));
+    if (nature && spec.oldCover && nature.meadow) continue;
     try {
-      const [near, far] = await Promise.all([pack(spec.pack), spec.lod ? pack(spec.lod.pack) : spec.autoLod ? pack(`${spec.pack}_lo`) : null]);
+      const realism = nature && (spec.realism || spec.ez) ? nature : null;
+      const [near, far] = realism ? [new Map<string, Part[]>(), null] : await Promise.all([pack(spec.pack), spec.lod ? pack(spec.lod.pack) : spec.autoLod ? pack(`${spec.pack}_lo`) : null]);
       // dry country is open savanna: big trees thin out, leaving golden fields with lone trees
       const thin = spec.height[1] > 5 && spec.pack !== 'palm' ? 0.9 : spec.height[1] > 1.5 ? 0.5 : 0;
       // keep trails walkable: trees well back, bushes and rocks off the edge, ground cover off the bed
@@ -419,6 +453,19 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
       };
       const all = scatter(seed, spec.count, ok, spec.height[1] > 5 ? HUB_RADIUS + 22 : HUB_RADIUS + 6, spec.height[1] > 5);
       const r = rng(seed * 3);
+      if (realism) {
+        // one EZ-Tree forest per spec: the spots keep the pack's placement rules and heights
+        const spots = all.map((p) => ({ x: p.x, z: p.z, h: spec.height[0] + r() * (spec.height[1] - spec.height[0]), yaw: p.rot }));
+        const forest = createWorldForest(heightAt, spots, realism.inputs, seed, { models: spec.ez, far: spec.far });
+        scene.add(forest.group);
+        realism.forests.push(forest);
+        if (spec.height[1] > 5) {
+          for (const p of spots) colliders.add(p.x, p.z, 0.45);
+          wild.addTrees(spots.map((p) => ({ x: p.x, z: p.z, r: 0.45 })));
+        }
+        if (spec.bush) wild.addBushes(spots.map((p) => ({ x: p.x, z: p.z, r: p.h * 0.35 })));
+        continue;
+      }
       const names = spec.names[0] === '*' ? [...near.keys()] : spec.names;
       names.forEach((name, ni) => {
         const parts = near.get(name);
@@ -456,13 +503,9 @@ export function buildWorld(scene: THREE.Scene) {
   treeCells.clear();
   const colliders = new Colliders();
 
-  new HDRLoader().load('/world/sky.hdr', (hdr) => {
-    hdr.mapping = THREE.EquirectangularReflectionMapping;
-    scene.background = hdr;
-    scene.environment = hdr;
-    scene.backgroundIntensity = 1.0;
-    scene.environmentIntensity = 0.9;
-  });
+  scene.backgroundIntensity = 1.0;
+  scene.environmentIntensity = 0.9;
+  const hdrSky = createHdrSky(scene);
   const fog = new THREE.FogExp2('#a9bfd6', 0.0042);
   scene.fog = fog;
 
@@ -499,7 +542,13 @@ export function buildWorld(scene: THREE.Scene) {
   };
   const clearings = Array.from({ length: 32 }, () => new THREE.Vector3(0, 0, -1));
   const newGrass = import.meta.env.DEV && new URLSearchParams(location.search).get('grass') === 'new';
-  const grass = createGrass(WORLD_HALF, heightAt, grassAt, landLight.texture, clearings, newGrass);
+  // the realism page's meadow and broadleaf woods (?grass=old / ?trees=old bring back the old ones)
+  const devQ = new URLSearchParams(location.search);
+  const realGrass = devQ.get('grass') !== 'old';
+  const nature = { inputs: natureInputs(), forests: [] as { update(cam: THREE.Vector3): void }[], meadow: realGrass };
+  const grass = createGrass(WORLD_HALF, heightAt, grassAt, landLight.texture, clearings, newGrass, !realGrass);
+  const meadow = createWorldMeadow(heightAt, grass.grassTex, nature.inputs);
+  if (realGrass) scene.add(meadow.mesh);
   const wildlife = createWildlife({
     heightAt,
     meadow: (x, z) => grassAt(x, z).density,
@@ -509,10 +558,11 @@ export function buildWorld(scene: THREE.Scene) {
   scene.add(wildlife.group);
   scene.add(grass.mesh);
   const blossom = createBlossom(grass.uniforms);
-  const blossomFields = createBlossomFields(heightAt);
+  const blossomFields = createBlossomFields(heightAt, meadow.heightTex, nature.inputs);
   scene.add(blossomFields.group);
+  for (const t of blossomFields.trees) colliders.add(t.x, t.z, 0.4);
   scene.add(blossom.mesh);
-  void addVegetation(scene, colliders, fields, wildlife);
+  void addVegetation(scene, colliders, fields, wildlife, devQ.get('trees') === 'old' ? null : nature);
   void placeSignposts(scene, colliders, heightAt, (x, z) => {
     const c = climateAt(x, z);
     return c.snow > 0.5 || c.desert > 0.5;
@@ -542,7 +592,15 @@ export function buildWorld(scene: THREE.Scene) {
         // the hero's chest, seen from the camera, for the see-through foliage
         seeThroughFocus.value.set(focus.x, focus.y + 1.1, focus.z).applyMatrix4(camera.matrixWorldInverse);
         weather.update(t, dt, focus, camera);
-        blossomFields.update(camera.position, focus, sun, weather.sunDir);
+        hdrSky.update(weather.sunDir, weather.env.gold, scene.backgroundIntensity);
+        postMood.gold.value = THREE.MathUtils.smoothstep(weather.env.gold, 0.15, 0.6);
+        // the sun light takes the colour of the sun in the photographed sky
+        sun.color.lerp(hdrSky.sunColor, weather.env.gold * 0.6);
+        nature.inputs.sunDir.value.copy(weather.sunDir);
+        nature.inputs.sunColor.value.copy(sun.color).multiplyScalar(Math.min(1, sun.intensity / 2.6));
+        nature.inputs.push.value.copy(focus);
+        blossomFields.update(camera.position);
+        for (const f of nature.forests) f.update(camera.position);
         const e = weather.env;
         const overcast = e.overcast;
         sky.update(t, camera, weather.sunDir, e.night, overcast);
@@ -552,6 +610,8 @@ export function buildWorld(scene: THREE.Scene) {
         landPrimed = true;
         moonOnWater.dir.value.copy(weather.sunDir);
         moonOnWater.strength.value = THREE.MathUtils.smoothstep(e.night, 0.4, 0.9) * (1 - overcast);
+        moonOnWater.sun.value = (1 - THREE.MathUtils.smoothstep(e.night, 0.3, 0.6)) * (1 - overcast) * (0.35 + e.gold);
+        moonOnWater.sunColor.value.copy(sun.color);
         // under the surface: thick blue-green haze, dimmer by night
         underwater = camera.position.y < WATER_LEVEL - 0.05 && heightAt(camera.position.x, camera.position.z) < WATER_LEVEL;
         if (underwater) {

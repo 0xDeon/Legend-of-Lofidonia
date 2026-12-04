@@ -35,6 +35,8 @@ export function createGrass(
   clearings: THREE.Vector3[] = [],
   /** Wider curved blades, rolling gusts, tall fields, grass pushed aside underfoot. */
   meadow = false,
+  /** Draw this module's own blades (off when the realism meadow carpets the world instead). */
+  withBlades = true,
 ) {
   const qs = quality();
   PATCH = Math.round(qs.grassRange);
@@ -92,13 +94,15 @@ export function createGrass(
     },
   };
 
-  const blades = meadow ? buildMeadowBlades(shared) : buildBlades(shared);
   const flowers = buildFlowers(shared);
   const group = new THREE.Group();
-  group.add(blades, flowers);
+  group.add(flowers);
+  if (withBlades) group.add(meadow ? buildMeadowBlades(shared) : buildBlades(shared));
 
   return {
     mesh: group,
+    /** Baked over the whole world: dryness in R, grass cover in A. */
+    grassTex: gTex,
     uniforms: shared,
     /** `windy`: 0 calm to 1+ gale. */
     update(focus: THREE.Vector3, windy = 0.3) {

@@ -1,13 +1,13 @@
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
 import {
-  clamp, dot, float, max, mix, mrt, normalView, output, pass, renderOutput, sample, screenUV, uniform, vec3, vec4,
+  float, mix, mrt, normalView, output, pass, renderOutput, sample, screenUV, uniform, vec3, vec4,
   packNormalToRGB, unpackRGBToNormal,
 } from 'three/tsl';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
-import { film } from 'three/examples/jsm/tsl/display/FilmNode.js';
 import { quality } from './quality';
+import { GRADE, realismGrade } from '../realism/grade';
 
 /**
  * The picture after the scene is drawn: the scene renders in HDR (multisampled) with normals beside
@@ -20,6 +20,9 @@ export type Post = {
   setSize(width: number, height: number, ratio: number): void;
   settings: { debug: number; exposure: number; ao: number; bloom: number; contrast: number; saturation: number; vignette: number };
 };
+
+/** How golden the light is (0 day, 1 sunset), set by the world each frame; drives bloom and grade. */
+export const postMood = { gold: uniform(0) };
 
 export function createPost(renderer: THREE.WebGPURenderer, samples: number): Post {
   const settings = { debug: 0, exposure: 1.0, ao: 0.85, bloom: 0.18, contrast: 1.08, saturation: 1.1, vignette: 0.35 };
@@ -51,16 +54,10 @@ export function createPost(renderer: THREE.WebGPURenderer, samples: number): Pos
       occ = aoPass.getTextureNode().sample(screenUV).r;
     }
     const lit = vec4(color.rgb.mul(mix(float(1), occ, u.ao)), color.a);
-    bloomNode = q.bloom ? bloom(lit, settings.bloom, 0.35, 0.9) : null;
-    const mapped = renderOutput(bloomNode ? lit.add(bloomNode) : lit);
-    // grade in display space: saturation, contrast about mid grey, lift the shadows, gain the highlights
-    const lum = dot(mapped.rgb, vec3(0.2126, 0.7152, 0.0722));
-    let c = mix(vec3(lum), mapped.rgb, u.saturation);
-    c = max(c.sub(0.18).mul(u.contrast).add(0.18), vec3(0));
-    c = c.mul(vec3(1.03, 1.0, 0.95)).add(vec3(0.012, 0.014, 0.022).mul(vec3(1).sub(c)));
-    const v = screenUV.sub(0.5);
-    c = c.mul(float(1).sub(u.vignette.mul(dot(v, v)).mul(1.6)));
-    const graded = film(vec4(clamp(c, 0, 1), 1), float(0.035)) as unknown as Node<'vec4'>;
+    // bloom and grade from the realism page, blended from its day look to its golden-hour look
+    bloomNode = q.bloom ? bloom(lit, GRADE.day.bloom[0], GRADE.day.bloom[1], GRADE.day.bloom[2]) : null;
+    const mapped = renderOutput(bloomNode ? lit.add(bloomNode) : lit) as unknown as Node<'vec4'>;
+    const graded = mix(realismGrade(mapped, 'day') as unknown as Node<'vec4'>, realismGrade(mapped, 'golden') as unknown as Node<'vec4'>, postMood.gold);
     pipeline.outputNode = mix(graded, vec4(vec3(occ), 1), u.debug);
     pipeline.outputColorTransform = false;
     pipeline.needsUpdate = true;
@@ -79,7 +76,13 @@ export function createPost(renderer: THREE.WebGPURenderer, samples: number): Pos
       u.saturation.value = settings.saturation;
       u.vignette.value = settings.vignette;
       u.debug.value = settings.debug > 0.5 ? 1 : 0;
-      if (bloomNode) bloomNode.strength.value = settings.bloom;
+      if (bloomNode) {
+        const g = postMood.gold.value;
+        const b = (i: number) => GRADE.day.bloom[i] + (GRADE.golden.bloom[i] - GRADE.day.bloom[i]) * g;
+        bloomNode.strength.value = b(0);
+        bloomNode.radius.value = b(1);
+        bloomNode.threshold.value = b(2);
+      }
       pipeline.render();
     },
   };

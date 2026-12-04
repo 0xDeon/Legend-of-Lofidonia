@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { uniform } from 'three/tsl';
 import { createFlowerField } from '../../realism/flowers';
+import { createCherryGrove } from '../../realism/cherry';
+import type { NatureInputs } from './nature';
 import { BLOSSOM, BLOSSOM_PLOTS } from '../blossomField';
 import { WORLD_HALF } from '../worldgen';
 import { wind } from '../wind';
@@ -29,28 +30,29 @@ export function regionHeightTex(heightAt: (x: number, z: number) => number, area
 }
 
 /**
- * The Blossom Fields' realism plantings: the lily and rose fields from the realism page, placed on
- * their plots. Sun and wind follow the game's weather; the player parts the flowers.
+ * The Blossom Fields' realism plantings: the lily and rose fields and the cherry grove from the
+ * realism page, placed on their plots. Sun and wind follow the game's weather; the player parts the
+ * flowers.
  */
-export function createBlossomFields(heightAt: (x: number, z: number) => number) {
-  const heightTex = regionHeightTex(heightAt, { x: BLOSSOM.x, z: BLOSSOM.z, r: BLOSSOM.r + 12 });
-  const sunDir = uniform(new THREE.Vector3(0, 1, 0));
-  const sunColor = uniform(new THREE.Color(1, 1, 1));
-  const push = uniform(new THREE.Vector3());
+export function createBlossomFields(heightAt: (x: number, z: number) => number, heightTex: THREE.Texture, inputs: NatureInputs) {
+  const { sunDir, sunColor, push } = inputs;
   const group = new THREE.Group();
   const fields = BLOSSOM_PLOTS.filter((p) => p.kind !== 'cherry').map((p) =>
     createFlowerField({ field: { kind: p.kind as 'lily' | 'whiteRose' | 'redRose', x: p.x, z: p.z, r: p.r, ground: p.ground }, heightTex, extent: WORLD_HALF, windDir: wind.dir, sunDir, sunColor, push }),
   );
   for (const f of fields) group.add(f.group);
+  const plot = BLOSSOM_PLOTS.find((p) => p.kind === 'cherry')!;
+  const grove = createCherryGrove({ heightAt, windDir: wind.dir, sunDir, sunColor, at: { x: plot.x, z: plot.z, r: plot.r } });
+  group.add(grove.group);
   return {
     group,
-    update(camera: THREE.Vector3, player: THREE.Vector3, sun: THREE.DirectionalLight, toSun: THREE.Vector3) {
+    /** Where the cherry trees stand, so the game can make them solid. */
+    trees: grove.spots,
+    update(camera: THREE.Vector3) {
       group.visible = Math.hypot(camera.x - BLOSSOM.x, camera.z - BLOSSOM.z) < BLOSSOM.r + 110;
       if (!group.visible) return;
-      sunDir.value.copy(toSun);
-      sunColor.value.copy(sun.color).multiplyScalar(Math.min(1, sun.intensity / 2.6));
-      push.value.copy(player);
       for (const f of fields) f.update(camera);
+      grove.update(camera);
     },
   };
 }

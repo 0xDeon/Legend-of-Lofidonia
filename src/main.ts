@@ -43,6 +43,7 @@ async function enter(heading: string, make: () => void | Promise<void>) {
   await app.prepare();
   await loader.hide();
   busy = false;
+  if (import.meta.env.DEV) Object.assign(window, { __ready: true });
 }
 
 function showMenu() {

@@ -29,7 +29,7 @@ const SAND_FOG = new THREE.Color('#c79c62');
 const MARSH_FOG = new THREE.Color('#8c968a');
 const WHITE = new THREE.Color(1, 1, 1);
 
-export type Env = { night: number; rain: number; snow: number; storm: number; wind: number; wet: number; flash: number; overcast: number; sand: number };
+export type Env = { night: number; gold: number; rain: number; snow: number; storm: number; wind: number; wet: number; flash: number; overcast: number; sand: number };
 
 /**
  * Drives the sky: day/night cycle with golden dawn and dusk, regional weather (rain, snow, storms
@@ -43,7 +43,7 @@ export function createWeather(scene: THREE.Scene, sun: THREE.DirectionalLight, h
   const cloudLight = new THREE.Color();
   let strikeGlow = 1;
   const cur = { rain: 0, snow: 0, storm: 0, sand: 0, marsh: 0, wind: 0.3, wet: 0 };
-  const env: Env = { night: 0, rain: 0, snow: 0, storm: 0, wind: 0.3, wet: 0, flash: 0, overcast: 0, sand: 0 };
+  const env: Env = { night: 0, gold: 0, rain: 0, snow: 0, storm: 0, wind: 0.3, wet: 0, flash: 0, overcast: 0, sand: 0 };
   const c = new THREE.Color();
   const sunDir = new THREE.Vector3();
   const windV = new THREE.Vector2();
@@ -82,6 +82,7 @@ export function createWeather(scene: THREE.Scene, sun: THREE.DirectionalLight, h
       blend(mix, NIGHT, DAY, day);
       blend(mix, mix, GOLD, gold);
       env.night = 1 - day;
+      env.gold = gold;
 
       // weather where the player is, eased so crossing a border feels gradual
       const b = biomeAt(focus.x, focus.z, heightAt(focus.x, focus.z));
