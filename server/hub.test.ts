@@ -1,14 +1,15 @@
 import { afterEach, expect, test } from 'vitest';
 import { openDb } from './db.ts';
 import { createHub, type Conn } from './hub.ts';
+import { DAILY_SHARD_CAP } from './economy.ts';
 import type { ClientMsg, ServerMsg } from '../src/net/protocol.ts';
 
 let db: ReturnType<typeof openDb>;
 afterEach(() => db?.close());
 
-function setup() {
+function setup(now?: () => number) {
   db = openDb(':memory:');
-  const hub = createHub(db);
+  const hub = createHub(db, now);
   const client = () => {
     const inbox: ServerMsg[] = [];
     const conn: Conn = { send: (m) => inbox.push(m) };
@@ -23,8 +24,8 @@ function setup() {
 }
 
 /** Two signed-in friends. */
-function friends() {
-  const s = setup();
+function friends(now?: () => number) {
+  const s = setup(now);
   const a = s.client();
   const b = s.client();
   a.say({ t: 'register', user: 'Aria', pass: 'secret1' });
@@ -125,6 +126,36 @@ test('expedition kills from the host score for the whole party; story mode and n
   a.say({ t: 'score', why: 'kill', kind: 'dragon' }); // unknown: nothing
   expect(a.last('points')).toEqual({ t: 'points', total: 14, gained: 4, why: 'rabbit' });
   expect(b.last('points')?.total).toBe(14);
+});
+
+test('a host cannot report more kills than the camps hold before they respawn', () => {
+  const clock = { t: Date.UTC(2026, 11, 4) };
+  const { a } = friends(() => clock.t);
+  a.say({ t: 'party.start', mode: 'expedition' });
+  for (let i = 0; i < 4; i++) {
+    a.say({ t: 'score', why: 'kill', kind: 'brute' });
+    clock.t += 1000;
+  }
+  expect(a.last('points')?.total).toBe(60); // two brutes in the world, 30 each
+  a.say({ t: 'score', why: 'kill', kind: 'vexra' }); // never in an expedition
+  expect(a.last('points')?.total).toBe(60);
+  clock.t += 35_000;
+  a.say({ t: 'score', why: 'kill', kind: 'brute' });
+  expect(a.last('points')?.total).toBe(90);
+});
+
+test('shards stop at the daily cap and start again the next day', () => {
+  const clock = { t: Date.UTC(2026, 11, 4) };
+  const { a } = friends(() => clock.t);
+  a.say({ t: 'party.start', mode: 'expedition' });
+  for (let i = 0; i < 1000; i++) {
+    a.say({ t: 'score', why: 'game', kind: 'deer' });
+    clock.t += 1000;
+  }
+  expect(a.last('points')?.total).toBe(DAILY_SHARD_CAP);
+  clock.t = Date.UTC(2026, 11, 5);
+  a.say({ t: 'score', why: 'game', kind: 'deer' });
+  expect(a.last('points')).toEqual({ t: 'points', total: DAILY_SHARD_CAP + 12, gained: 12, why: 'deer' });
 });
 
 test('a disconnect frees the party, drops invites and tells friends', () => {

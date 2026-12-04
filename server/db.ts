@@ -16,6 +16,10 @@ export function openDb(file: string) {
     CREATE TABLE IF NOT EXISTS friends (
       a TEXT NOT NULL, b TEXT NOT NULL, accepted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (a, b)
     );
+    CREATE TABLE IF NOT EXISTS ledger (
+      user TEXT NOT NULL, delta INTEGER NOT NULL, why TEXT NOT NULL, at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ledger_user_at ON ledger (user, at);
   `);
   const key = (name: string) => name.toLowerCase();
   const hashOf = (pass: string, salt: string) => scryptSync(pass, salt, 32).toString('hex');
@@ -89,10 +93,16 @@ export function openDb(file: string) {
     points(user: string): number {
       return (getUser.get(key(user)) as Row | undefined)?.points ?? 0;
     },
-    /** Add expedition points; returns the new total. */
-    addPoints(user: string, n: number): number {
+    /** Add expedition points and record why in the ledger; returns the new total. */
+    credit(user: string, n: number, why: string, at: number): number {
       db.prepare('UPDATE users SET points = points + ? WHERE key = ?').run(n, key(user));
+      db.prepare('INSERT INTO ledger (user, delta, why, at) VALUES (?, ?, ?, ?)').run(key(user), n, why, at);
       return this.points(user);
+    },
+    /** Points earned (credits only) at or after `at`. */
+    earnedSince(user: string, at: number): number {
+      const row = db.prepare('SELECT COALESCE(SUM(delta), 0) AS n FROM ledger WHERE user = ? AND at >= ? AND delta > 0').get(key(user), at) as { n: number };
+      return row.n;
     },
     close() {
       db.close();

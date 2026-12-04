@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { Db } from './db.ts';
+import { DAILY_SHARD_CAP, createKillGate, dayStart } from './economy.ts';
 import { MAX_PARTY, NAME_RULE, POINTS, type ClientMsg, type Member, type Mode, type ServerMsg } from '../src/net/protocol.ts';
 
 /** One open connection; `user` is set once it has signed in. */
@@ -11,13 +12,14 @@ type Party = { id: number; leader: string; members: string[]; session: { mode: M
  * Presence, friends, party invites and in-game relay. Accounts and friendships live in the database;
  * who is online, parties and invites live only in memory.
  */
-export function createHub(db: Db) {
+export function createHub(db: Db, now: () => number = Date.now) {
   const online = new Map<string, Conn>(); // by lower-case name
   const parties = new Map<number, Party>();
   const partyOf = new Map<string, number>(); // lower-case name -> party id
   const invites = new Map<string, Set<string>>(); // invitee (lower) -> inviter display names
   const heroes = new Map<string, string>(); // each player's chosen hero follows them from party to party
   const lastScores = new Map<string, number[]>(); // recent score times per player, to cap spam
+  const killGates = new Map<string, ReturnType<typeof createKillGate>>(); // per host, kept across sessions so restarting does not refill the camps
   let nextParty = 1;
   const k = (n: string) => n.toLowerCase();
 
@@ -216,12 +218,20 @@ export function createHub(db: Db) {
         const n = POINTS[String(m.kind)];
         if (!p?.session || p.session.mode !== 'expedition' || !n) return;
         if (m.why === 'kill' && k(p.session.host) !== k(me)) return;
-        const now = Date.now();
-        const recent = (lastScores.get(k(me)) ?? []).filter((x) => now - x < 1000);
+        const at = now();
+        const recent = (lastScores.get(k(me)) ?? []).filter((x) => at - x < 1000);
         if (recent.length >= 6) return;
-        recent.push(now);
+        recent.push(at);
         lastScores.set(k(me), recent);
-        for (const u of p.members) to(u, { t: 'points', total: db.addPoints(u, n), gained: n, why: String(m.kind) });
+        if (m.why === 'kill') {
+          let gate = killGates.get(k(me));
+          if (!gate) killGates.set(k(me), (gate = createKillGate()));
+          if (!gate.allow(String(m.kind), at)) return;
+        }
+        for (const u of p.members) {
+          const gained = Math.min(n, DAILY_SHARD_CAP - db.earnedSince(u, dayStart(at)));
+          if (gained > 0) to(u, { t: 'points', total: db.credit(u, gained, String(m.kind), at), gained, why: String(m.kind) });
+        }
         return;
       }
       case 'relay': {
