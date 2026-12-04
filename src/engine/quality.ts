@@ -105,9 +105,12 @@ async function guess(): Promise<PresetName> {
   if (!adapter) return 'medium';
   const vendor = `${adapter.info?.vendor ?? ''} ${adapter.info?.architecture ?? ''}`.toLowerCase();
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  // built-in laptop graphics (Intel UHD/Iris, Apple's own chips) share memory with the CPU and run hot:
+  // start them light, and let the player turn things up
+  if (/intel/.test(vendor)) return 'low';
+  if (/apple/.test(vendor)) return memory >= 16 ? 'medium' : 'low';
   if (/nvidia|amd|ati/.test(vendor)) return memory >= 8 ? 'high' : 'medium';
-  if (/apple/.test(vendor)) return memory >= 8 ? 'high' : 'medium';
-  return 'medium';
+  return 'low';
 }
 
 let preset: PresetName | 'custom' = 'high';
