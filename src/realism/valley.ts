@@ -5,7 +5,7 @@ import { CSMShadowNode } from 'three/examples/jsm/csm/CSMShadowNode.js';
 import { fbm, rng } from '../world/noise';
 import { Colliders } from '../world/colliders';
 import { createWildlife } from '../world/wildlife';
-import type { Env } from '../world/weather';
+import type { Env } from '../world/env';
 import { quality } from '../engine/quality';
 import { postMood } from '../engine/post';
 import { createMeadow } from './meadow';

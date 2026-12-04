@@ -5,11 +5,10 @@ import { saveSelection } from './selection';
 import type { Selection } from '../data/types';
 import type { GameView } from '../engine/sceneManager';
 import { current, initialState } from '../picker/pickerState';
-import { buildHub, buildWorld } from '../world/buildWorld';
-import { VALLEY } from '../world/worldMode';
+import { buildHub } from '../world/hub';
 import { placeName } from '../world/valleyMap';
-import { HUB_HEIGHT, WATER_LEVEL, WORLD_HALF, heightAt, setHeightOverride } from '../world/terrain';
-import { VALLEY_BOUND, VALLEY_SPAWN, buildValleyWorld, valleyHeight } from '../realism/valley';
+import { HUB_HEIGHT, WATER_LEVEL, heightAt } from '../world/terrain';
+import { VALLEY_BOUND, VALLEY_SPAWN, buildValleyWorld } from '../realism/valley';
 import { followTargets, MOUNTED_SPEED, MOUNTED_TELEPORT, stepFollower, type Follower } from './follow';
 import { createInput } from './input';
 import { gamepad, padLabel, type PadKind } from './gamepad';
@@ -25,7 +24,6 @@ import { createStory } from '../story/story';
 import { createStables, horseGait, makeHorse, seatRider, STABLES, unseatRider, type Horse, type HorseBody } from './stables';
 import type { HorseRig } from './horseRig';
 import { createGameAudio } from './gameAudio';
-import { DAY_SECONDS } from '../world/biome';
 import { audio } from '../engine/audio';
 import { createCombatFx } from './combatFx';
 import { mounts } from './weaponMounts';
@@ -35,8 +33,10 @@ import { ANIMAL_SIZE } from '../world/wildlife/critters';
 import { net, type SessionStart } from '../net/client';
 import { createRemotePlayers } from '../net/remotePlayers';
 
-/** Play area: the realism valley's (the default), or the baked world's with ?world=old. */
-const BOUND = VALLEY ? VALLEY_BOUND : WORLD_HALF - 6;
+/** Play area: the realism valley. */
+const BOUND = VALLEY_BOUND;
+/** Length of a game day (s), for the dev ?hour setting. */
+const DAY_SECONDS = 720;
 const PLAYER_RADIUS = 0.5;
 const MAX_HP = 100;
 const SPAWN = { x: 0, z: 6 };
@@ -64,9 +64,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const { species, skin } = current(initialState(HEROES, sel), HEROES);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
-  setHeightOverride(VALLEY ? valleyHeight(HUB_HEIGHT) : null);
-  const valley = VALLEY ? buildValleyWorld(scene, heightAt, buildHub) : null;
-  const world = valley ?? buildWorld(scene);
+  const valley = buildValleyWorld(scene, heightAt, buildHub);
+  const world = valley;
   const stables = createStables(scene, heightAt, world.colliders);
   /** The horse being ridden, if any. */
   let riding: Horse | null = null;
@@ -75,7 +74,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const canvas = document.querySelector('#app canvas') as HTMLCanvasElement;
   const cam = createThirdPersonCamera(camera, canvas, heightAt);
   // the valley opens looking into the low sun, the meadow backlit
-  void valley?.skyReady.then(() => cam.face(Math.atan2(-valley.sunDir.x, -valley.sunDir.z), 1));
+  void valley.skyReady.then(() => cam.face(Math.atan2(-valley.sunDir.x, -valley.sunDir.z), 1));
   const input = createInput();
   // Emote wheel: B opens it; click or press 1-9/0 to play; B or Esc closes. Moving cancels an emote.
   const wheel = document.createElement('div');
@@ -110,7 +109,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   };
   window.addEventListener('keydown', onEmoteKey);
 
-  let player: ActorState = VALLEY ? initActor(VALLEY_SPAWN.x, heightAt(VALLEY_SPAWN.x, VALLEY_SPAWN.z), VALLEY_SPAWN.z) : initActor(0, HUB_HEIGHT, 6);
+  let player: ActorState = initActor(VALLEY_SPAWN.x, heightAt(VALLEY_SPAWN.x, VALLEY_SPAWN.z), VALLEY_SPAWN.z);
   // Dev: ?spawn=x,z&hour=0..1 to inspect a biome or time of day.
   const devQ = import.meta.env.DEV ? new URLSearchParams(location.search) : null;
   const devSpawn = devQ?.get('spawn')?.split(',').map(Number);

@@ -46,37 +46,13 @@ Licence for all: https://creativecommons.org/licenses/by/4.0/
   WARNING: Kelvin is a Valve character (Deadlock). The uploader's CC-BY licence does not cover Valve's rights.
   Kept at the owner's request for the prototype; replace before any public release.
 
-## Environment (Sketchfab, CC Attribution)
+## Village (Sketchfab, CC Attribution)
 
-Processed by `tools/blender/env_assets.py` into `public/world/env/*.glb`.
+Processed by `tools/blender/env_assets.py` into `public/world/env/house.glb`.
 
-- "Coniferous Forest Assets Pack" by Dari — https://sketchfab.com/dariiiii
 - "little house (game ready)" by XiaolingPan (Célinepan) — https://sketchfab.com/celinepan
-- "Low Poly Forest Tree Pack" by 99.Miles — https://sketchfab.com/99.Miles
-- "Low poly vegetation for games" by denoises — https://sketchfab.com/denoises
-- "Pine Tree [Game-ready]" by Oskar "K1TT3N" Adamczyk — https://sketchfab.com/K1TT3N
-- "Realistic Cracked Tree Game-Ready prop" by Aliosa — https://sketchfab.com/aliosa123
 
-## Regions of the big world (Sketchfab; CC Attribution unless noted)
-
-Processed by `tools/blender/env_assets.py` into `public/world/env/*.glb` (plus `*_lo` LOD twins).
-
-- "Cactus pack (18 var, game ready, LOD, realistic)" by LOLIPOP — https://sketchfab.com/3d-models/cactus-pack-18-var-game-ready-lod-realistic-297e91de8db54640aaa9489f982b088e (CC Attribution)
-- "Desert | Rocks | Stones | Pack" by YadroGames — https://sketchfab.com/3d-models/desert-rocks-stones-pack-c2208f5ccc004f1681d27de67fe75799 (CC Attribution)
-- "Desert Shrubs" by evolveduk — https://sketchfab.com/3d-models/desert-shrubs-3f116a7e0c464f2798fe25c7dae4fabb (Free Standard)
-- "Bald Cypress" by BaptisteBerard — https://sketchfab.com/3d-models/bald-cypress-feb56a05db3546d390d0957e03cf48a3 (CC Attribution)
-- "Great Bald Cypress" by BaptisteBerard — https://sketchfab.com/3d-models/great-bald-cypress-dca97787b1b24fd8a0fb6bb536e383e3 (CC Attribution)
-- "Reed Plants Pack" by Nicholas-3D — https://sketchfab.com/3d-models/reed-plants-pack-bc77ea5218e44f2dbc23b2a4aef0c898 (CC Attribution)
-- "Ice Cluster (free)" by chrismartin1337 — https://sketchfab.com/3d-models/ice-cluster-free-4d2271f8bf7f400e9a5c8f10812a32de (CC Attribution)
-- "Ice Cluster2 (free)" by chrismartin1337 — https://sketchfab.com/3d-models/ice-cluster2-free-eb83bbed188e47bf9910b08e41e2956b (CC Attribution)
-- "Various Forest Assets Pack" by Dari — https://sketchfab.com/3d-models/various-forest-assets-pack-cf138b8eb2d340cda643ed59f824989c (CC Attribution)
-- "Arabic Palmtree" by gelmi.com.br — https://sketchfab.com/3d-models/arabic-palmtree-d76f0654b92d4cf994b528555525219b (CC Attribution)
-- "Tumbleweed" by biggreenorange — https://sketchfab.com/3d-models/tumbleweed-e9fa341c64fe4626b5d5b0052b0c0b64 (CC Attribution)
-- "4 Dead Firs Trees pack (high-Poly)" by Sereib — https://sketchfab.com/3d-models/4-dead-firs-trees-pack-high-poly-e844586b21d04da9a7bfded2e1b55a10 (CC Attribution)
-
-## Ground textures (CC0)
-
-Packed by `tools/fetch_terrain_tex.py` into `public/world/tex/terrain_*.jpg`: Poly Haven (polyhaven.com) grass_ground, forest_ground_04, aerial_rocks_02, snow_02, coast_sand_01, aerial_beach_01, rock_boulder_cracked, dry_ground_01, brown_mud_leaves_01, forest_leaves_02, rocks_ground_02; ambientCG (ambientcg.com) Ice002.
+The world itself (ground, meadow, flowers, trees, rocks, skies) is the realism valley; its sources are fetched by `tools/fetch_realism.mjs`.
 
 ## Animals (Sketchfab, CC Attribution; `public/models/animals/`, textures resized)
 

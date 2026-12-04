@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { audio, type LoopHandle } from '../engine/audio';
-import { biomeAt } from '../world/biome';
-import type { Env } from '../world/weather';
+import type { Env } from '../world/env';
 import { HUB_RADIUS, WATER_LEVEL, heightAt } from '../world/terrain';
 import type { ActorState } from './actor';
 
@@ -10,9 +9,7 @@ const STRIDE_RUN = 1.9;
 
 /** Footstep surface under the player. */
 export function surfaceAt(x: number, z: number): 'stone' | 'snow' | 'grass' {
-  const h = heightAt(x, z);
   if (Math.hypot(x, z) < HUB_RADIUS * 0.55) return 'stone';
-  if (biomeAt(x, z, h).snow > 0.45 || h > 30) return 'snow';
   return 'grass';
 }
 
@@ -102,11 +99,10 @@ export function createGameAudio(voice: 'm' | 'f') {
       }
       const day = 1 - env.night;
       const h = heightAt(p.x, p.z);
-      const b = biomeAt(p.x, p.z, h);
       const calm = 1 - Math.min(1, env.rain * 1.4 + env.snow);
-      loops.birds.setVolume(day * calm * (1 - b.snow) * 0.8, 2);
-      loops.forest.setVolume(day * (1 - b.snow) * 0.35 * (1 - env.rain), 2);
-      loops.crickets.setVolume(env.night * (1 - b.snow) * calm * 0.8, 2);
+      loops.birds.setVolume(day * calm * 0.8, 2);
+      loops.forest.setVolume(day * 0.35 * (1 - env.rain), 2);
+      loops.crickets.setVolume(env.night * calm * 0.8, 2);
       loops.river.setVolume(Math.min(1, water * 2.2) * 0.9, 1.5);
       loops.rain.setVolume(Math.min(1, env.rain * 1.6) * (1 - env.storm), 1);
       loops.storm.setVolume(env.storm, 2);

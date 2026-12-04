@@ -1,10 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { BLOSSOM } from '../world/blossomField';
 import { createCharacter, type Character } from '../characters/character';
 import type { Species } from '../data/types';
 import { rng } from '../world/noise';
 import { HUB_RADIUS, WATER_LEVEL, heightAt, slopeAt } from '../world/terrain';
-import { VALLEY, inGarden } from '../world/valleyMap';
+import { inGarden } from '../world/valleyMap';
 import { VALLEY_SPAWN } from '../realism/valley';
 import { ENEMY_TYPES, HEAVY_WINDUP, applyDamage, newEnemy, stepEnemy, type Enemy, type EnemyKind } from './combat';
 import type { FoeSnap } from '../net/protocol';
@@ -61,8 +60,7 @@ function campSpots(n: number): { x: number; z: number }[] {
     const z = Math.sin(a) * d;
     if (heightAt(x, z) < WATER_LEVEL + 1.5 || slopeAt(x, z) > 0.45 || Math.hypot(x, z) < HUB_RADIUS + 25) continue;
     if (out.some((p) => Math.hypot(p.x - x, p.z - z) < 40)) continue;
-    if (Math.hypot(x - BLOSSOM.x, z - BLOSSOM.z) < BLOSSOM.r && !VALLEY) continue;
-    if (inGarden(x, z, 12) || (VALLEY && Math.hypot(x - VALLEY_SPAWN.x, z - VALLEY_SPAWN.z) < 45)) continue;
+    if (inGarden(x, z, 12) || Math.hypot(x - VALLEY_SPAWN.x, z - VALLEY_SPAWN.z) < 45) continue;
     out.push({ x, z });
   }
   return out;

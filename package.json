@@ -7,7 +7,6 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "bake:world": "vite-node tools/bake_world.ts",
     "server": "node server/index.ts"
   },
   "dependencies": {

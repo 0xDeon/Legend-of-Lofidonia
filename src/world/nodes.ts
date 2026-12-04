@@ -1,14 +1,10 @@
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
-import { dot, float, floor, fract, length, max, mix, sin, smoothstep, step, texture, vec2, vec3, vec4 } from 'three/tsl';
-import { BLOSSOM, BLOSSOM_PLOTS } from './blossomField';
-import { WORLD_HALF } from './worldgen';
-import { worldTextures } from './worldTextures';
+import { dot, floor, fract, mix, sin, vec2 } from 'three/tsl';
 
 /**
  * Shader building blocks shared by the world's node materials (TSL), the WebGPU counterparts of the
- * GLSL snippets the WebGL renderer used: value noise, the Blossom Fields' layout, the baked world
- * textures and the baked terrain light.
+ * GLSL snippets the WebGL renderer used: value noise and node-material conversion.
  */
 
 export type F = Node<'float'>;
@@ -34,41 +30,6 @@ export function gNoise(p: V2): F {
  * Which Blossom field a spot lies in (one-hot: red spider lilies, white flowers, pink cosmos) and, in
  * .w, how thickly flowers grow there. `jit` blurs the borders per flower.
  */
-export function blossomAt(p: V2, jit: V3 = vec3(0)): V4 {
-  const zone = smoothstep(BLOSSOM.r, BLOSSOM.r * 0.7, length(p.sub(vec2(BLOSSOM.x, BLOSSOM.z))));
-  const w = vec3(gNoise(p.mul(0.035).add(1)), gNoise(p.mul(0.035).add(40)), gNoise(p.mul(0.035).add(90))).add(jit);
-  const m = max(w.x, max(w.y, w.z));
-  const pick = step(m.sub(1e-5), w);
-  const picked = pick.div(max(float(1), pick.x.add(pick.y).add(pick.z)));
-  const thick = smoothstep(0.22, 0.42, gNoise(p.mul(0.06).add(13)).mul(0.75).add(gNoise(p.mul(0.3)).mul(0.25)));
-  return vec4(picked, zone.mul(thick));
-}
-
-/** 1 inside a Blossom plot (realism flowers or the cherry grove), fading to 0 over its ragged edge. */
-export function plotMask(p: V2): F {
-  let k: F = float(0);
-  for (const b of BLOSSOM_PLOTS) k = max(k, smoothstep(b.r + 4, b.r - 2, length(p.sub(vec2(b.x, b.z)))));
-  return k;
-}
-
-export const blossomTint = (pick: V3): V3 =>
-  vec3(0.6, 0.03, 0.03).mul(pick.x).add(vec3(0.82, 0.82, 0.78).mul(pick.y)).add(vec3(0.9, 0.48, 0.64).mul(pick.z));
-
-/** World xz to texture uv over the whole world. */
-export const worldUv = (xz: V2): V2 => xz.add(WORLD_HALF).div(WORLD_HALF * 2);
-
-/** snow, rain, sun, desert */
-export const climateA = (xz: V2): V4 => texture(worldTextures().climate[0], worldUv(xz));
-/** marsh, forest, dry, grass */
-export const climateB = (xz: V2): V4 => texture(worldTextures().climate[1], worldUv(xz));
-/** metres to the nearest trail centreline (up to 25.5) */
-export const trailDist = (xz: V2): F => texture(worldTextures().trail, worldUv(xz)).r.mul(25.5);
-/** Baked ground layer weights: LAYERS 0-3, 4-7, 8-11. */
-export const groundWeights = (xz: V2): V4[] => worldTextures().ground.map((t) => texture(t, worldUv(xz)));
-
-/** Baked terrain light at a world xz: (cast shadow, sky occlusion). */
-export const terrainLight = (tex: THREE.Texture, xz: V2): V2 => texture(tex, worldUv(xz)).rg;
-
 const NODE_CLASS: Record<string, new () => THREE.NodeMaterial> = {
   MeshStandardMaterial: THREE.MeshStandardNodeMaterial,
   MeshPhysicalMaterial: THREE.MeshPhysicalNodeMaterial,
