@@ -1,5 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { normalLocal, positionLocal } from 'three/tsl';
+import { materialColor, normalLocal, positionLocal, uniform, vec3, vec4 } from 'three/tsl';
+
+/** Scales the cartoon self-light with the scene's light: 1 by day, low at night so white fur doesn't glow. */
+export const toonFill = uniform(1);
+/** Scales the cartoon colours, so pure white sits with the realistic scenery instead of glaring. */
+export const toonLevel = uniform(1);
 
 let ramp: THREE.DataTexture | null = null;
 /** Three-step light ramp for cel shading: shadow, mid, lit. */
@@ -33,9 +38,10 @@ export function applyToon(root: THREE.Object3D, outline = 0.006) {
     const src = m.material as THREE.MeshStandardMaterial;
     const toon = new THREE.MeshToonNodeMaterial({ color: src.color, map: src.map ?? null, gradientMap: toonRamp() });
     toon.name = src.name;
+    toon.colorNode = src.map ? materialColor.mul(vec4(vec3(toonLevel), 1)) : materialColor.mul(toonLevel);
     // flat cartoon colours: no self-shadow speckle, and a little self-light so the ground bounce
     // and shadow side never muddy the white fur
-    toon.emissive = src.color.clone().multiplyScalar(0.3);
+    toon.emissiveNode = uniform(src.color.clone().multiplyScalar(0.3)).mul(toonFill);
     m.material = toon;
     m.receiveShadow = false;
     if (src.name.includes('ink') || src.name.includes('noOutline')) continue;

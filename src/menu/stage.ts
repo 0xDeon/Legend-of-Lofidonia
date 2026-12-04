@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { toonFill, toonLevel } from '../characters/toon';
 
 
 function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
@@ -176,6 +177,8 @@ function buildMotes(): THREE.Points {
 }
 
 export function buildStage(scene: THREE.Scene) {
+  toonFill.value = 1;
+  toonLevel.value = 1;
   scene.fog = new THREE.Fog('#0d1230', 9, 22);
   scene.add(buildFloor());
   const { group: platform, spinA, spinB } = buildPlatform();

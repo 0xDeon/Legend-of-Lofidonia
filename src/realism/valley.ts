@@ -16,6 +16,7 @@ import { loadSky, SKIES } from './sky';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
 import { hazeFog, translucent } from './atmosphere';
+import { toonFill, toonLevel } from '../characters/toon';
 import { ALPINE, DEADWOOD, DESERT, MARSH } from './biomes';
 import type { TreeModel } from './forest';
 import { createGroundCover } from './cover';
@@ -56,11 +57,11 @@ export type Mood = 'day' | 'golden' | 'night';
  * Per-mood light, after the realism page: a photographed sky (its sun or moon sets the light's
  * direction and colour), how much the sky fills the shade, and the haze.
  */
-const MOODS: Record<Mood, { sky: string; sun: number; color?: [number, number, number]; warm?: number; env: number; bg: number; fill: number; haze: { aerial: number; ground: number; mist: number; mistHeight: number } }> = {
-  day: { sky: SKIES.day, sun: 3.2, color: [1, 0.96, 0.9], env: 0.7, bg: 1, fill: 0.3, haze: { aerial: 0.0008, ground: 0.0015, mist: 0.002, mistHeight: 2 } },
-  golden: { sky: SKIES.golden, sun: 5.2, warm: 0.35, env: 0.38, bg: 0.48, fill: 0.22, haze: { aerial: 0.0016, ground: 0.004, mist: 0.009, mistHeight: 2.6 } },
+const MOODS: Record<Mood, { sky: string; sun: number; color?: [number, number, number]; warm?: number; env: number; bg: number; fill: number; toon: number; toonLevel: number; haze: { aerial: number; ground: number; mist: number; mistHeight: number } }> = {
+  day: { sky: SKIES.day, sun: 3.2, color: [1, 0.96, 0.9], env: 0.7, bg: 1, fill: 0.3, toon: 1, toonLevel: 0.78, haze: { aerial: 0.0008, ground: 0.0015, mist: 0.002, mistHeight: 2 } },
+  golden: { sky: SKIES.golden, sun: 5.2, warm: 0.35, env: 0.38, bg: 0.48, fill: 0.22, toon: 0.7, toonLevel: 0.78, haze: { aerial: 0.0016, ground: 0.004, mist: 0.009, mistHeight: 2.6 } },
   // moonlight: a cool, dim key light from the moon in the photograph, the starry sky as fill
-  night: { sky: 'rogland_clear_night', sun: 0.9, color: [0.62, 0.72, 1], env: 2.2, bg: 0.35, fill: 0.04, haze: { aerial: 0.0012, ground: 0.003, mist: 0.006, mistHeight: 2.2 } },
+  night: { sky: 'rogland_clear_night', sun: 0.9, color: [0.62, 0.72, 1], env: 2.2, bg: 0.35, fill: 0.04, toon: 0.1, toonLevel: 0.55, haze: { aerial: 0.0012, ground: 0.003, mist: 0.006, mistHeight: 2.2 } },
 };
 
 /** ?sky=day|golden|night picks the time of day; otherwise each visit opens at a random one. */
@@ -85,6 +86,8 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   scene.environmentIntensity = M.env;
   scene.backgroundIntensity = M.bg;
   forestFill.value = M.fill;
+  toonFill.value = M.toon;
+  toonLevel.value = M.toonLevel;
   scene.fog = null;
 
   const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.8, 0.55), M.sun);
