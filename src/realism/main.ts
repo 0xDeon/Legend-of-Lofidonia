@@ -97,7 +97,7 @@ function buildGround() {
     ground = mix(ground, vec3(...f.ground), m);
   }
   const petals = smoothstep(GROVE.r, GROVE.r - 10, length(wp.sub(vec2(GROVE.x, GROVE.z)))).mul(smoothstep(-0.2, 0.5, mx_noise_float(vec3(wp.mul(0.4), 6.0))));
-  ground = mix(ground, vec3(0.72, 0.42, 0.5), petals.mul(0.8));
+  ground = mix(ground, vec3(0.5, 0.32, 0.34), petals.mul(0.35));
   mat.colorNode = ground;
   void near.n;
   mat.roughnessNode = mix(texture(near.a, uvNear).g, float(0.95), k);
@@ -300,6 +300,9 @@ async function main() {
       return fbm(x * 0.06 + 40, z * 0.06, 2) > 0.15 ? { x, z, s: 1.4 + r() * 0.8 } : null;
     }, 23, 0.6, false),
   );
+  // the hero cherry: ahead and to the left of the hero camera, its crown framing the top left of the shot
+  const fwd = new THREE.Vector3(sunDir.x, 0, sunDir.z).normalize();
+  const heroTree = { x: -fwd.x * 9 + fwd.x * 6.5 + fwd.z * 5.2, z: -fwd.z * 9 + fwd.z * 6.5 - fwd.x * 5.2, yaw: 0.6 };
   // forest: a clearing in the middle, a few lone trees in it, woods thickening outward; trees kept
   // at least ~5 m apart so you can walk between them
   const spots: { x: number; z: number }[] = [];
@@ -316,9 +319,10 @@ async function main() {
     // glades for the flower fields and the cherry grove
     if (FIELDS.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (f.r + 5) ** 2)) continue;
     if ((GROVE.x - x) ** 2 + (GROVE.z - z) ** 2 < (GROVE.r + 4) ** 2) continue;
+    if ((heroTree.x - x) ** 2 + (heroTree.z - z) ** 2 < 10 * 10) continue;
     spots.push({ x, z });
   }
-  const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU });
+  const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU, renderer: q.get('impostors') === '0' ? undefined : renderer });
   add('forest', forest.group);
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push }));
   for (const f of fields) add('fields', f.group);
@@ -326,7 +330,7 @@ async function main() {
   const dappleCover = Number(q.get('dapple') ?? (FOREST || GOLD ? 0 : 0.55));
   const dapple = dappleCover > 0 ? createDapple({ windDir, coverage: dappleCover }) : null;
   if (dapple) add('dapple', dapple);
-  const grove = createCherryGrove({ heightAt, windDir, sunDir: sunDirU, sunColor: sunColU });
+  const grove = createCherryGrove({ heightAt, windDir, sunDir: sunDirU, sunColor: sunColU, renderer: q.get('impostors') === '0' ? undefined : renderer, hero: q.get('hero') === '0' ? undefined : heroTree });
   add('grove', grove.group);
   if (FOREST) {
     // light shafts where the sun gets through: between trees at the clearing's edge and in the woods

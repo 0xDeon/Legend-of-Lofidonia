@@ -40,6 +40,8 @@ export function createMeadow(opts: {
   scale?: number;
   /** Places where the grass is kept short (flower fields, the cherry lawn): `k` scales blade length. */
   lawns?: { x: number; z: number; r: number; k: number }[];
+  /** 0..1 chance a blade grows at world xz (default 1 everywhere). */
+  density?: (xz: THREE.Node<'vec2'>) => THREE.Node<'float'>;
 }) {
   const k = opts.scale ?? 1;
   const layers: Layer[] = [
@@ -95,7 +97,7 @@ function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0]) {
   const inner = l.from === 0 ? float(1) : step(float(l.from - band / 2).add(h2.mul(band)), dist);
   const outer = step(dist, float(l.to - band / 2).add(h3.mul(band)));
   const thin = l.to > 60 ? smoothstep(l.to, l.to * 0.6, dist) : float(1);
-  const alive = step(h1, dens.mul(thin)).mul(inner).mul(outer);
+  const alive = step(h1, dens.mul(thin).mul(o.density ? o.density(xz) : float(1))).mul(inner).mul(outer);
 
   // blade size and stance: some stand, many arch over, a few lie nearly flat
   let short = float(1) as unknown as ReturnType<typeof length>;
