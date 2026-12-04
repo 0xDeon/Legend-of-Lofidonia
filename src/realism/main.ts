@@ -256,22 +256,23 @@ async function main() {
   const heroTree = { x: -fwd.x * 9 + fwd.x * 6.5 + fwd.z * 5.2, z: -fwd.z * 9 + fwd.z * 6.5 - fwd.x * 5.2, yaw: 0.6 };
   // forest: a clearing in the middle, a few lone trees in it, woods thickening outward; trees kept
   // at least ~5 m apart so you can walk between them
-  const spots: { x: number; z: number }[] = [];
+  const spots: { x: number; z: number; h?: number }[] = [];
   const fr = rng(808);
   const CLEAR = 24;
-  for (let tries = 0; spots.length < Number(q.get('trees') ?? 320) && tries < 90000; tries++) {
+  for (let tries = 0; spots.length < Number(q.get('trees') ?? 280) && tries < 90000; tries++) {
     const a = fr() * Math.PI * 2;
     const d = 10 + Math.sqrt(fr()) * 170;
     const x = Math.cos(a) * d;
     const z = Math.sin(a) * d;
-    const want = d < CLEAR ? 0.02 : THREE.MathUtils.smoothstep(d, CLEAR, CLEAR + 40) * (0.45 + 0.55 * THREE.MathUtils.smoothstep(fbm(x * 0.02 + 9, z * 0.02, 3), -0.4, 0.3));
+    const want = d < CLEAR ? 0.02 : THREE.MathUtils.smoothstep(d, CLEAR, CLEAR + 40) * (0.3 + 0.7 * THREE.MathUtils.smoothstep(fbm(x * 0.02 + 9, z * 0.02, 3), -0.25, 0.3));
     if (fr() > want) continue;
     if (spots.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 4.8 * 4.8)) continue;
     // glades for the flower fields and the cherry grove
     if (FIELDS.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (f.r + 5) ** 2)) continue;
     if ((GROVE.x - x) ** 2 + (GROVE.z - z) ** 2 < (GROVE.r + 4) ** 2) continue;
     if ((heroTree.x - x) ** 2 + (heroTree.z - z) ** 2 < 10 * 10) continue;
-    spots.push({ x, z });
+    // woods of mixed age: a third are young trees, well under the old ones
+    spots.push(fr() < 0.33 ? { x, z, h: 6 + fr() * 6 } : { x, z });
   }
   // ?treeset=desert|alpine|marsh|deadwood: try the game's biome tree sets in place of the woods
   const SETS = { desert: DESERT, alpine: ALPINE, marsh: MARSH, deadwood: DEADWOOD } as const;
@@ -318,6 +319,7 @@ async function main() {
     }, 31, 0.35),
   );
   if (q.has('cover')) add('cover', await createGroundCover({ heightTex, extent: EXT, windDir, base: ASSETS, kinds: q.get('cover') === 'wild' ? WILDFLOWERS : q.get('cover') === 'pebbles' ? PEBBLES : q.get('cover') ? DEFAULT_COVER.filter((k) => q.get('cover')!.split(',').includes(k.id)) : undefined }));
+  const sunFlat0 = new THREE.Vector3(sunDir.x, 0, sunDir.z).normalize();
   // scanned rocks: scattered boulders, mossy stones round the tree trunks
   const rr = rng(9);
   const rockSpots: RockSpot[] = [];
@@ -327,6 +329,20 @@ async function main() {
     rockSpots.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: 0.4 + rr() * rr() * 2.6, model: i % 7 });
   }
   for (const t of trees.slice(0, 30)) rockSpots.push({ x: t.x + (rr() - 0.5) * 3, z: t.z + (rr() - 0.5) * 3, s: 0.3 + rr() * 0.6, model: 1 + Math.floor(rr() * 6) });
+  // foreground framing for the hero shot: a mossy boulder low on the right, ferns either side
+  const right = new THREE.Vector3(-sunFlat0.z, 0, sunFlat0.x);
+  const camAt = sunFlat0.clone().multiplyScalar(-9);
+  const frame = (f: number, r: number) => camAt.clone().add(sunFlat0.clone().multiplyScalar(f)).add(right.clone().multiplyScalar(r));
+  const fr0 = frame(4.2, 2.9);
+  rockSpots.push({ x: fr0.x, z: fr0.z, s: 2.6, model: 3, yaw: 1.1 });
+  const fr1 = frame(6.5, -3.2);
+  rockSpots.push({ x: fr1.x, z: fr1.z, s: 0.9, model: 5 });
+  add('ferns',
+    scatter(ferns, 14, (r) => {
+      const p = r() < 0.6 ? frame(2.6 + r() * 1.6, 1.2 + r() * 1.8) : frame(3 + r() * 2.5, -2 - r() * 1.8);
+      return { x: p.x, z: p.z, s: 1.1 + r() * 0.6 };
+    }, 47, 0.35),
+  );
   const rocks = await createRocks({ spots: rockSpots, heightAt, base: ASSETS });
   add('rocks', rocks.group);
 
