@@ -3,6 +3,7 @@ import { EMOTES } from '../data/roster';
 import { gamepad } from '../game/gamepad';
 import type { Skin, Species, Stats } from '../data/types';
 import { CHAPTERS } from '../data/chapters';
+import { graphicsPanel } from './graphicsPanel';
 
 export type Tab = 'home' | 'chapters' | 'character' | 'party' | 'store' | 'online' | 'options';
 
@@ -171,6 +172,8 @@ export function createMenuUI(
     <p class="version">Lophidonia v0.1</p>
   `;
   root.appendChild(el);
+  const gfx = graphicsPanel();
+  el.querySelector('[data-panel="options"] .panel-title')?.after(gfx.el);
 
   const q = <T extends Element>(s: string) => el.querySelector(s) as T;
   const homeName = q<HTMLElement>('.home-name');
@@ -209,6 +212,7 @@ export function createMenuUI(
   });
 
   function onKey(e: KeyboardEvent) {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     const k = e.key.toLowerCase();
     if (k === 'q' || k === 'e') {
       const i = order.indexOf(tab);
@@ -298,6 +302,7 @@ export function createMenuUI(
       badgeEl.textContent = String(n);
     },
     dispose() {
+      gfx.dispose();
       window.removeEventListener('keydown', onKey);
       offPad();
       el.remove();

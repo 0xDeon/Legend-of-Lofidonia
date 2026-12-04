@@ -1,14 +1,16 @@
 import * as THREE from 'three/webgpu';
 import { abs, atan, attribute, cameraPosition, cos, cross, float, floor, fract, length, min, mix, normalize, positionGeometry, select, sin, smoothstep, step, varying, vec2, vec3 } from 'three/tsl';
 import { rng } from './noise';
-import { skin, wrapped, type Shared } from './grass';
+import { flowerScale, skin, wrapped, type Shared } from './grass';
+import { quality } from '../engine/quality';
 import { BLOSSOM } from './blossomField';
 import { blossomAt, gNoise, type F, type V2, type V3 } from './nodes';
 import { wind } from './wind';
 import { WATER_LEVEL } from './worldgen';
 
-const COUNT = 90_000;
-const PATCH = 44; // metres of flowers carried around the player
+// sized from the quality settings when the field is built (reference: 90k flowers over a 44 m patch)
+let COUNT = 90_000;
+let PATCH = 44; // metres of flowers carried around the player
 const PETALS = 6;
 const STAMENS = 6;
 // a rounded petal: base, widest a third of the way out, narrowing to the tip
@@ -22,6 +24,9 @@ const PETAL_TRIS = [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4];
  * glowing where the sun shines through. Like the grass, one patch of flowers travels with the player.
  */
 export function createBlossom(sh: Shared) {
+  const qs = quality();
+  PATCH = Math.round(qs.flowerRange);
+  COUNT = Math.round(90_000 * qs.flowerDensity * (PATCH / 44) ** 2);
   const vertsPer = 4 + PETALS * PETAL.length + STAMENS * 4;
   const pos = new Float32Array(COUNT * vertsPer * 3);
   const part = new Float32Array(COUNT * vertsPer);
@@ -81,7 +86,7 @@ export function createBlossom(sh: Shared) {
   // far flowers grow a little so a field still reads as a sheet of colour
   const far = smoothstep(10.0, PATCH * 0.5, dist);
   const stemH = lily.mul(mix(0.42, 0.66, r1)).add(white.mul(mix(0.34, 0.54, r1))).add(pink.mul(mix(0.55, 0.85, r1))).mul(alive);
-  const L = lily.mul(0.085).add(white.mul(0.055)).add(pink.mul(0.07)).mul(r2.mul(0.3).add(0.85)).mul(far.mul(0.7).add(1)).mul(alive);
+  const L = lily.mul(0.085).add(white.mul(0.055)).add(pink.mul(0.07)).mul(r2.mul(0.3).add(0.85)).mul(far.mul(0.7).add(1)).mul(alive).mul(flowerScale);
   // wind: the same rolling gusts as the grass, and the player parts them
   const drift = wind.dir.mul(wind.time);
   const wave = gNoise(root.xz.sub(drift.mul(5.0)).mul(0.045)).mul(0.65).add(gNoise(root.xz.sub(drift.mul(8.0)).mul(0.16)).mul(0.35));

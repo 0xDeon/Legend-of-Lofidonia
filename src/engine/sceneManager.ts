@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createPost, type Post } from './post';
+import { onQualityChange, quality } from './quality';
 
 export interface GameView {
   scene: THREE.Scene;
@@ -14,21 +15,23 @@ export type App = { setView(v: GameView): void; prepare(): Promise<void> };
 
 export function createApp(container: HTMLElement): App {
   // post-processing (occlusion, bloom, grading) unless turned off with ?post=0
-  const usePost = new URLSearchParams(location.search).get('post') !== '0';
+  const usePost = new URLSearchParams(location.search).get('post') !== '0' && quality().post;
   // WebGPU where the browser has it, WebGL 2 otherwise (?webgl=1 forces it)
   const forceWebGL = new URLSearchParams(location.search).get('webgl') === '1';
-  const MSAA = 4;
-  const renderer = new THREE.WebGPURenderer({ antialias: true, samples: MSAA, alpha: true, powerPreference: 'high-performance', forceWebGL });
+  const MSAA = quality().msaa;
+  const renderer = new THREE.WebGPURenderer({ antialias: MSAA > 1, samples: MSAA, alpha: true, powerPreference: 'high-performance', forceWebGL });
   const ready = renderer.init().catch(() => {
     container.innerHTML =
       '<p class="no-webgl">Lophidonia needs WebGPU or WebGL 2. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
     throw new Error('no GPU backend');
   });
   // Dynamic resolution: start sharp, drop render scale when frames run long, climb back when there is headroom.
-  const maxRatio = Math.max(Math.min(Math.max(window.devicePixelRatio, 1) * 1.25, 2), Math.max(1, window.devicePixelRatio));
-  // never render below the screen's native resolution (that is what made the picture look soft)
-  const minRatio = Math.max(1, window.devicePixelRatio);
-  let ratio = Math.min(maxRatio, Math.max(window.devicePixelRatio, 1));
+  // the top of the range is the quality setting's render scale; the floor is the screen's native
+  // resolution (below it the picture goes soft), unless the render scale itself is set below native
+  const dpr = Math.max(1, window.devicePixelRatio);
+  let maxRatio = Math.max(0.5, dpr * quality().renderScale);
+  let minRatio = Math.min(dpr, maxRatio);
+  let ratio = Math.min(maxRatio, dpr);
   renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -86,6 +89,14 @@ export function createApp(container: HTMLElement): App {
   let samples: number[] = [];
   let calm = 0;
   let ceiling = maxRatio;
+  onQualityChange((q) => {
+    maxRatio = Math.max(0.5, dpr * q.renderScale);
+    minRatio = Math.min(dpr, maxRatio);
+    ceiling = maxRatio;
+    ratio = Math.min(maxRatio, Math.max(minRatio, ratio));
+    renderer.setPixelRatio(ratio);
+    post?.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight, ratio);
+  });
   let raisedAt = -100;
   let warmUntil = 0;
   let refresh = 1000 / 60;

@@ -1,6 +1,7 @@
 import './style.css';
 import { audio, music } from './engine/audio';
-import { createApp } from './engine/sceneManager';
+import { createApp, type App } from './engine/sceneManager';
+import { initQuality } from './engine/quality';
 import { loader, nextPaint } from './engine/loader';
 import { createGameView } from './game/GameScene';
 import { loadWorld } from './world/terrain';
@@ -9,7 +10,7 @@ import { createMenuView } from './menu/MenuScene';
 import type { Selection } from './data/types';
 import type { SessionStart } from './net/client';
 
-const app = createApp(document.getElementById('app')!);
+let app: App;
 
 // Interface sounds for every button, menu and HUD alike.
 const ui = document.getElementById('ui')!;
@@ -64,6 +65,10 @@ function startGame(sel: Selection, session?: SessionStart) {
 
 const devQuery = new URLSearchParams(location.search);
 const devPlay = import.meta.env.DEV ? devQuery.get('play') : null;
-// ?companions=rhea,odo brings companions along on a dev start
-if (devPlay !== null) startGame({ speciesId: devPlay || 'lofi', skinId: 'original', companions: devQuery.get('companions')?.split(',').filter(Boolean) ?? [] });
-else showMenu();
+// the graphics settings (or, on a first visit, a guess from the GPU) decide how the renderer is made
+void initQuality().then(() => {
+  app = createApp(document.getElementById('app')!);
+  // ?companions=rhea,odo brings companions along on a dev start
+  if (devPlay !== null) startGame({ speciesId: devPlay || 'lofi', skinId: 'original', companions: devQuery.get('companions')?.split(',').filter(Boolean) ?? [] });
+  else showMenu();
+});

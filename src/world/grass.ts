@@ -4,14 +4,19 @@ import {
 } from 'three/tsl';
 import { rng } from './noise';
 import { wind } from './wind';
+import { onQualityChange, quality } from '../engine/quality';
 import { blossomAt, blossomTint, gNoise, type F, type V2, type V3, type V4 } from './nodes';
 
 /** Slots for spots where grass lies flat (small animals). */
 export const CLEARINGS = 32;
-const BLADES = 420_000;
-const FLOWERS = 26_000;
-const PATCH = 80; // metres of grass carried around the player
-const FLOWER_PATCH = 56;
+// sized from the quality settings when the grass is built (reference: 420k blades over an 80 m patch)
+let BLADES = 420_000;
+let FLOWERS = 26_000;
+let PATCH = 80; // metres of grass carried around the player
+let FLOWER_PATCH = 56;
+/** Flower head size, relative (quality setting, applies at once). */
+export const flowerScale = uniform(1);
+onQualityChange((q) => (flowerScale.value = q.flowerSize));
 const TEX = 1024; // bake resolution for height and grass maps
 
 /**
@@ -31,6 +36,12 @@ export function createGrass(
   /** Wider curved blades, rolling gusts, tall fields, grass pushed aside underfoot. */
   meadow = false,
 ) {
+  const qs = quality();
+  PATCH = Math.round(qs.grassRange);
+  BLADES = Math.round(420_000 * qs.grassDensity * (PATCH / 80) ** 2);
+  FLOWER_PATCH = Math.round(qs.flowerRange * (56 / 44));
+  FLOWERS = Math.round(26_000 * qs.flowerDensity * (FLOWER_PATCH / 56) ** 2);
+  flowerScale.value = qs.flowerSize;
   // bake maps
   const hData = new Float32Array(TEX * TEX);
   const gData = new Uint8Array(TEX * TEX * 4);
@@ -374,7 +385,7 @@ function buildFlowers(sh: Shared) {
   const hardy = dry.greaterThan(0.5).and(kind0.equal(2).or(kind0.equal(4)).or(kind0.equal(5)));
   const kind = select(hardy, select(kind0.equal(5), float(6), float(1)), kind0);
   const stemH = S.w.mul(0.32).add(0.22).mul(alive);
-  const headR = S.x.mul(0.03).add(0.035).mul(alive).mul(select(kind.equal(3), float(1.35), float(1)));
+  const headR = S.x.mul(0.03).add(0.035).mul(alive).mul(flowerScale).mul(select(kind.equal(3), float(1.35), float(1)));
   const root = vec3(centre.x, sh.heightAt(centre).sub(0.02), centre.y);
   const { side, face } = facing(root, S.y.sub(0.5).mul(0.6));
   const sway = windBend(root.xz, S.y).mul(0.6);

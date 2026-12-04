@@ -22,6 +22,7 @@ import { createCampfire } from './campfire';
 import { createNightSky } from './sky';
 import { createTerrainLight } from './terrainLight';
 import { fbm, noise2, rng } from './noise';
+import { quality } from '../engine/quality';
 import type { Climate } from './worldgen';
 import { HUB_HEIGHT, HUB_RADIUS, WATER_LEVEL, WORLD_HALF, climateAt, heightAt, slopeAt, trailDistanceAt } from './terrain';
 import { placeSignposts } from './signposts';
@@ -131,9 +132,21 @@ function buildWater(): THREE.Mesh {
 
 type Placed = { x: number; z: number; h: number; s: number; rot: number };
 
-function scatter(seed: number, count: number, ok: (x: number, z: number, h: number, slope: number) => boolean, clear = HUB_RADIUS + 6): Placed[] {
+/** Big trees already placed, bucketed by 8 m cell, so trees of every kind keep the quality setting's gap. */
+const treeCells = new Map<string, Placed[]>();
+function tooClose(x: number, z: number, gap: number) {
+  const ci = Math.floor(x / 8);
+  const cj = Math.floor(z / 8);
+  for (let j = cj - 1; j <= cj + 1; j++)
+    for (let i = ci - 1; i <= ci + 1; i++) for (const p of treeCells.get(`${i},${j}`) ?? []) if ((p.x - x) ** 2 + (p.z - z) ** 2 < gap * gap) return true;
+  return false;
+}
+
+function scatter(seed: number, count: number, ok: (x: number, z: number, h: number, slope: number) => boolean, clear = HUB_RADIUS + 6, tree = false): Placed[] {
   const r = rng(seed);
   const out: Placed[] = [];
+  const gap = quality().treeSpacing;
+  count = Math.round(count * quality().propDensity);
   let tries = 0;
   while (out.length < count && tries++ < count * 30) {
     const x = (r() * 2 - 1) * (WORLD_HALF - 8);
@@ -143,7 +156,15 @@ function scatter(seed: number, count: number, ok: (x: number, z: number, h: numb
     if (Math.hypot(x - BLOSSOM.x, z - BLOSSOM.z) < BLOSSOM.r * 0.95 && fract(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) > 0.03) continue;
     const h = heightAt(x, z);
     if (!ok(x, z, h, slopeAt(x, z))) continue;
-    out.push({ x, z, h, s: 0.75 + r() * 0.6, rot: r() * Math.PI * 2 });
+    if (tree && tooClose(x, z, gap)) continue;
+    const p = { x, z, h, s: 0.75 + r() * 0.6, rot: r() * Math.PI * 2 };
+    out.push(p);
+    if (tree) {
+      const k = `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
+      const cell = treeCells.get(k);
+      if (cell) cell.push(p);
+      else treeCells.set(k, [p]);
+    }
   }
   return out;
 }
@@ -395,7 +416,7 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
         const c = climateAt(x, z);
         return spec.ok(x, z, h, s, c) && (thin === 0 || c.desert > 0.3 || (noise2(x * 3.7, z * 3.7) * 0.5 + 0.5) > c.dry * thin);
       };
-      const all = scatter(seed, spec.count, ok, spec.height[1] > 5 ? HUB_RADIUS + 22 : HUB_RADIUS + 6);
+      const all = scatter(seed, spec.count, ok, spec.height[1] > 5 ? HUB_RADIUS + 22 : HUB_RADIUS + 6, spec.height[1] > 5);
       const r = rng(seed * 3);
       const names = spec.names[0] === '*' ? [...near.keys()] : spec.names;
       names.forEach((name, ni) => {
@@ -431,6 +452,7 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
 }
 
 export function buildWorld(scene: THREE.Scene) {
+  treeCells.clear();
   const colliders = new Colliders();
 
   new HDRLoader().load('/world/sky.hdr', (hdr) => {
@@ -447,10 +469,15 @@ export function buildWorld(scene: THREE.Scene) {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff0d6', 2.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.setScalar(quality().shadowRes);
   const sc = sun.shadow.camera;
-  sc.left = sc.bottom = -36;
-  sc.right = sc.top = 36;
+  const shadowBox = (r: number) => {
+    sc.left = sc.bottom = -r;
+    sc.right = sc.top = r;
+    sc.updateProjectionMatrix();
+  };
+  let shadowR = quality().shadowRange;
+  shadowBox(shadowR);
   sc.near = 1;
   sc.far = 180;
   sun.shadow.bias = -0.0005;
@@ -507,6 +534,7 @@ export function buildWorld(scene: THREE.Scene) {
     env: weather.env,
     forceWeather: weather.force,
     update(t: number, focus: THREE.Vector3, dt = 1 / 60, camera?: THREE.Camera) {
+      if (quality().shadowRange !== shadowR) shadowBox((shadowR = quality().shadowRange));
       if (camera) {
         // the hero's chest, seen from the camera, for the see-through foliage
         seeThroughFocus.value.set(focus.x, focus.y + 1.1, focus.z).applyMatrix4(camera.matrixWorldInverse);

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { clamp, dFdx, float, dFdy, dot, log2, materialColor, max, mix, normalViewGeometry, normalize, smoothstep, texture, textureSize, uv, vec2, vec4 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { asNodeMaterial } from './nodes';
+import { quality } from '../engine/quality';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { applyWind } from './wind';
@@ -187,7 +188,8 @@ export function scatterField(
     });
   }
   const pad = size * 0.71;
-  const lod = o.lod ?? Infinity;
+  // draw, detail and shadow distances follow the quality settings live
+  let lod = o.lod ?? Infinity;
 
   /** Fill a cell's near and far batches with every instance on the chosen side of the LOD line. */
   function split(c: LodCell, fx: number, fz: number) {
@@ -225,10 +227,14 @@ export function scatterField(
   return {
     group,
     update(f) {
+      const qs = quality();
+      lod = (o.lod ?? Infinity) * qs.detailDistance;
+      const far = o.far * qs.drawDistance;
+      const shadowFar = (o.shadow ?? 50) * qs.shadowDistance;
       for (const c of cells) {
         const d = Math.hypot(c.cx - f.x, c.cz - f.z);
-        const show = d - pad < o.far;
-        const shadow = d - pad < (o.shadow ?? 50);
+        const show = d - pad < far;
+        const shadow = d - pad < shadowFar;
         // per instance LOD: whole cell near, whole cell far, or split along the LOD distance
         let state: LodCell['state'] = 'near';
         if (c.far.length > 0) state = d + pad < lod ? 'near' : d - pad > lod ? 'far' : 'split';

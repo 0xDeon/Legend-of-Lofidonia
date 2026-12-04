@@ -7,6 +7,7 @@ import {
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { film } from 'three/examples/jsm/tsl/display/FilmNode.js';
+import { quality } from './quality';
 
 /**
  * The picture after the scene is drawn: the scene renders in HDR (multisampled) with normals beside
@@ -30,23 +31,28 @@ export function createPost(renderer: THREE.WebGPURenderer, samples: number): Pos
     debug: uniform(0),
   };
   const pipeline = new THREE.RenderPipeline(renderer);
-  let built: { scene: THREE.Scene; camera: THREE.Camera } | null = null;
+  let built: { scene: THREE.Scene; camera: THREE.Camera; key: string } | null = null;
+  const key = () => `${quality().ao}|${quality().bloom}`;
   let bloomNode: ReturnType<typeof bloom> | null = null;
 
   function build(scene: THREE.Scene, camera: THREE.Camera) {
-    built = { scene, camera };
+    built = { scene, camera, key: key() };
+    const q = quality();
     const scenePass = pass(scene, camera, { samples });
     scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView) }));
     const color = scenePass.getTextureNode('output');
     const depth = scenePass.getTextureNode('depth');
     const nrm = scenePass.getTextureNode('normal');
-    const aoPass = ao(depth, sample((uv) => unpackRGBToNormal(nrm.sample(uv))), camera);
-    aoPass.resolutionScale = 0.5;
-    aoPass.radius.value = 1.2;
-    const occ = aoPass.getTextureNode().sample(screenUV).r;
+    let occ: Node<'float'> = float(1);
+    if (q.ao) {
+      const aoPass = ao(depth, sample((uv) => unpackRGBToNormal(nrm.sample(uv))), camera);
+      aoPass.resolutionScale = 0.5;
+      aoPass.radius.value = 1.2;
+      occ = aoPass.getTextureNode().sample(screenUV).r;
+    }
     const lit = vec4(color.rgb.mul(mix(float(1), occ, u.ao)), color.a);
-    bloomNode = bloom(lit, settings.bloom, 0.35, 0.9);
-    const mapped = renderOutput(lit.add(bloomNode));
+    bloomNode = q.bloom ? bloom(lit, settings.bloom, 0.35, 0.9) : null;
+    const mapped = renderOutput(bloomNode ? lit.add(bloomNode) : lit);
     // grade in display space: saturation, contrast about mid grey, lift the shadows, gain the highlights
     const lum = dot(mapped.rgb, vec3(0.2126, 0.7152, 0.0722));
     let c = mix(vec3(lum), mapped.rgb, u.saturation);
@@ -66,7 +72,7 @@ export function createPost(renderer: THREE.WebGPURenderer, samples: number): Pos
       // the pipeline's passes follow the renderer's size and pixel ratio
     },
     render(scene, camera) {
-      if (!built || built.scene !== scene || built.camera !== camera) build(scene, camera);
+      if (!built || built.scene !== scene || built.camera !== camera || built.key !== key()) build(scene, camera);
       renderer.toneMappingExposure = settings.exposure;
       u.ao.value = settings.ao;
       u.contrast.value = settings.contrast;
