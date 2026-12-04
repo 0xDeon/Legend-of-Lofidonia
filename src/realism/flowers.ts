@@ -208,11 +208,15 @@ export function createFlowerField(opts: {
   sunDir: V3;
   sunColor: C3;
   push: V3;
+  /** Multiplier on how many plants the field holds. */
+  density?: number;
+  /** Distances (m) where plants drop to the middle and the far level (default 10, 30). */
+  bands?: [number, number];
 }) {
   const f = opts.field;
   const isLily = f.kind === 'lily';
   // lilies per m², rose bushes per m², inside the field's ragged edge and thick in clumps
-  const dens = isLily ? 6 : 2.6;
+  const dens = (isLily ? 6 : 2.6) * (opts.density ?? 1);
   const plants: number[] = [];
   const r = rng(707 + f.x);
   const area = Math.PI * f.r * f.r;
@@ -230,7 +234,7 @@ export function createFlowerField(opts: {
   }
   const N = plants.length / 4;
   // full plants up close, simpler ones in the middle distance, heads only far away
-  const BANDS = [10, 30, f.r + 90];
+  const BANDS = [...(opts.bands ?? [10, 30]), f.r + 90];
   const layers = [0, 1, 2].map((q) => layer(q, N, opts));
   const group = new THREE.Group();
   for (const l of layers) group.add(l.mesh);
