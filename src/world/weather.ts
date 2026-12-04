@@ -17,8 +17,8 @@ const P = (sun: string, sunI: number, sky: string, ground: string, hemiI: number
 });
 
 // Time-of-day presets, blended by sun height.
-const DAY = P('#fff0d6', 2.6, '#bcd6ff', '#4a5a32', 0.25, '#a9bfd6', 1, 0.9);
-const GOLD = P('#ffb27a', 2.3, '#f3c2a8', '#5a4a38', 0.55, '#dcae92', 0.8, 0.8);
+const DAY = P('#fff5e6', 3.2, '#bcd6ff', '#4a5a32', 0.05, '#a9bfd6', 1, 0.7);
+const GOLD = P('#ffb27a', 5.2, '#f3c2a8', '#5a4a38', 0.08, '#dcae92', 0.48, 0.38);
 // moonlight: cool silver, bright enough to read the land and glint on the lakes
 const NIGHT = P('#b2c4ff', 0.95, '#3a5088', '#1a1f2a', 0.4, '#111b2d', 0.07, 0.25);
 // Weather overlays.

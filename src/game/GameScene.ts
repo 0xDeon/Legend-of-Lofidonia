@@ -108,7 +108,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const devSpawn = devQ?.get('spawn')?.split(',').map(Number);
   if (devSpawn?.length === 2) player = initActor(devSpawn[0], heightAt(devSpawn[0], devSpawn[1]), devSpawn[1]);
   const devHour = devQ?.get('hour');
-  const timeShift = devHour ? (Number(devHour) - 0.33) * DAY_SECONDS : 0;
+  const hourAt = devHour ? (Number(devHour) - 0.33) * DAY_SECONDS : 0;
+  let timeShift = hourAt;
+  let hourPinned = !devHour;
   const devWx = devQ?.get('wx') as 'rain' | 'snow' | 'storm' | null | undefined;
   if (devWx) world.forceWeather(devWx);
   if (import.meta.env.DEV) Object.assign(window, { __env: world.env, __scene: scene, __ground: heightAt, __wildlife: world.wildlifeGroup });
@@ -1062,6 +1064,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         } catch {}
         toast('Game nearby: crouch (C) to sneak close, or use the bow (5). Animals freeze for a moment before they run.');
       }
+      // dev: hold the chosen hour until the world has finished loading
+      if (!hourPinned) {
+        timeShift = hourAt - t;
+        hourPinned = !!(window as unknown as { __ready?: boolean }).__ready;
+      }
+      if (import.meta.env.DEV) (window as unknown as { __t: number }).__t = t + timeShift;
       world.update(t + timeShift, focus, dt, camera);
       underwaterEl.classList.toggle('is-on', world.underwater);
       if (player.mode === 'swim' && !swimHinted) {

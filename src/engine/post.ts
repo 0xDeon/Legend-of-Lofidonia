@@ -25,7 +25,7 @@ export type Post = {
 export const postMood = { gold: uniform(0) };
 
 export function createPost(renderer: THREE.WebGPURenderer, samples: number): Post {
-  const settings = { debug: 0, exposure: 1.0, ao: 0.85, bloom: 0.18, contrast: 1.08, saturation: 1.1, vignette: 0.35 };
+  const settings = { debug: 0, exposure: 0.75, ao: 0.85, bloom: 0.18, contrast: 1.08, saturation: 1.1, vignette: 0.35 };
   const u = {
     ao: uniform(settings.ao),
     contrast: uniform(settings.contrast),
