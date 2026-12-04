@@ -5,10 +5,10 @@ export const BLOSSOM = { x: 130, z: 100, r: 78 };
  * Plots inside the Blossom Fields given over to the realism flower fields and the cherry grove; the
  * shader-drawn flowers stay out of them and the grass is kept short there. `ground` tints the soil.
  */
-export const BLOSSOM_PLOTS: { kind: 'lily' | 'whiteRose' | 'redRose' | 'cherry'; x: number; z: number; r: number; ground: [number, number, number] }[] = [
+export const BLOSSOM_PLOTS: { kind: 'lily' | 'whiteRose' | 'redRose' | 'spiderLily' | 'cherry'; x: number; z: number; r: number; ground: [number, number, number] }[] = [
   { kind: 'lily', x: 92, z: 128, r: 20, ground: [0.5, 0.52, 0.45] },
   { kind: 'whiteRose', x: 164, z: 66, r: 17, ground: [0.5, 0.48, 0.42] },
-  { kind: 'redRose', x: 166, z: 130, r: 17, ground: [0.28, 0.03, 0.03] },
+  { kind: 'spiderLily', x: 166, z: 130, r: 17, ground: [0.3, 0.04, 0.03] },
   { kind: 'cherry', x: 102, z: 62, r: 24, ground: [0.5, 0.45, 0.45] },
 ];
 

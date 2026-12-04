@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createFlowerField } from '../../realism/flowers';
+import { createFlowerField, type FlowerKind } from '../../realism/flowers';
 import { createCherryGrove } from '../../realism/cherry';
 import type { NatureInputs } from './nature';
 import { BLOSSOM, BLOSSOM_PLOTS } from '../blossomField';
@@ -41,7 +41,7 @@ export function createBlossomFields(heightAt: (x: number, z: number) => number, 
   const qs = quality();
   const fields = BLOSSOM_PLOTS.filter((p) => p.kind !== 'cherry').map((p) =>
     createFlowerField({
-      field: { kind: p.kind as 'lily' | 'whiteRose' | 'redRose', x: p.x, z: p.z, r: p.r, ground: p.ground },
+      field: { kind: p.kind as FlowerKind, x: p.x, z: p.z, r: p.r, ground: p.ground },
       heightTex,
       extent: WORLD_HALF,
       windDir: wind.dir,
