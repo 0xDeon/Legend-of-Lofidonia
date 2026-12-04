@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 /**
  * The farmhouse ships as one merged mesh with the windmill sails inside it. The sail triangles are

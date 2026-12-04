@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 /**
  * Loading screens. Progress comes from three.js's default loading manager, which every GLTF, texture

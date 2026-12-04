@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { audio } from '../../engine/audio';
 import { createBirds } from './birds';
 import { createButterflies } from './butterflies';
@@ -32,7 +32,18 @@ export function createWildlife(world: WildWorld, clearings: THREE.Vector3[] = []
   return {
     group,
     /** Hunting: strike, find, and gather animals. */
-    hunt: { hit: critters.hit, nearest: critters.nearest, gather: critters.gather },
+    hunt: {
+      hit: critters.hit,
+      nearest: critters.nearest,
+      gather: critters.gather,
+      // online sync: the host runs the animals, the others mirror them
+      setPlayers: critters.setPlayers,
+      setFollower: critters.setFollower,
+      snapshot: critters.snapshot,
+      apply: critters.apply,
+      hitAt: critters.hitAt.bind(critters),
+      gatheredAt: critters.gatheredAt,
+    },
     /** The player is sneaking (crouched, slow). */
     setSneaking(on: boolean) {
       frame.sneaking = on;

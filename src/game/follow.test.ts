@@ -1,4 +1,4 @@
-import { followTargets, stepFollower } from './follow';
+import { followTargets, MOUNTED_SPEED, MOUNTED_TELEPORT, stepFollower } from './follow';
 
 test('two followers stand behind the player on either side', () => {
   const [a, b] = followTargets({ x: 0, z: 0 }, 0, 2);
@@ -31,4 +31,21 @@ test('follower idles inside the stop radius', () => {
 test('follower teleports when left far behind', () => {
   const s = stepFollower({ x: 0, z: 0, yaw: 0, speed: 0 }, { x: 100, z: 0 }, 0.016, 8);
   expect(s.x).toBe(100);
+});
+
+test('mounted followers ride a horse length back and further apart', () => {
+  const [a, b, c] = followTargets({ x: 0, z: 0 }, 0, 3, true);
+  const [fa, fb] = followTargets({ x: 0, z: 0 }, 0, 2);
+  expect(a.z).toBeLessThan(fa.z - 1.5);
+  expect(Math.abs(a.x - b.x)).toBeGreaterThan(Math.abs(fa.x - fb.x) + 1);
+  expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual(3.5);
+  expect(a.z - c.z).toBeGreaterThanOrEqual(3);
+});
+
+test('a mounted follower keeps up with a gallop and only teleports past 40 m', () => {
+  let f = { x: 0, z: 0, yaw: 0, speed: 0 };
+  for (let i = 0; i < 120; i++) f = stepFollower(f, { x: 0, z: 30 + i * 0.2 }, 1 / 60, MOUNTED_SPEED, MOUNTED_TELEPORT);
+  expect(f.speed).toBeGreaterThan(11);
+  expect(stepFollower({ x: 0, z: 0, yaw: 0, speed: 0 }, { x: 0, z: 35 }, 0.016, MOUNTED_SPEED, MOUNTED_TELEPORT).z).toBeLessThan(1);
+  expect(stepFollower({ x: 0, z: 0, yaw: 0, speed: 0 }, { x: 0, z: 45 }, 0.016, MOUNTED_SPEED, MOUNTED_TELEPORT).z).toBe(45);
 });

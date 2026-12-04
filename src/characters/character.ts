@@ -1,5 +1,5 @@
-import * as THREE from 'three';
-import { createClimbRig, type ClimbFrame } from './climb';
+import * as THREE from 'three/webgpu';
+import { createClimbRig, reach, type ClimbFrame } from './climb';
 import { createAimRig, type AimFrame } from './archer';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -7,7 +7,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { Skin, Species } from '../data/types';
 import { addShellFur } from './fur';
 import { applyToon } from './toon';
-import { createSecondaryMotion, faceForward, gaitWeights, type Drive } from './motion';
+import { createSecondaryMotion, faceForward, gaitBlend, type Drive } from './motion';
 
 export type ClipKind =
   | 'idle' | 'walk' | 'run' | 'attack' | 'swim' | 'swimIdle' | 'crouch' | 'crawl' | 'roll' | 'jump' | 'punch' | 'fall';
@@ -48,6 +48,8 @@ export const ANIM_LIBRARY_URL = '/models/anim/ual.glb';
 export const EMOTE_LIBRARY_URL = '/models/anim/emotes.glb';
 export const MOVES_LIBRARY_URL = '/models/anim/moves.glb';
 export const COMBAT_LIBRARY_URL = '/models/anim/combat.glb';
+/** Mixamo climbing clips (tools/build_climb_anims.sh); optional, the IK climb runs alone without them. */
+export const CLIMB_LIBRARY_URL = '/models/anim/climb.glb';
 
 export const PLACEHOLDER_URL = '/models/placeholder.glb';
 
@@ -72,6 +74,23 @@ export function emoteClip(names: string[], emote: string): string | null {
  * drop per-bone translations (they encode the library body's bone lengths) and scale the
  * pelvis translation by the hip-height ratio.
  */
+/**
+ * Mixamo climbs carry the body up the wall in the hips track; the game moves the body itself, so take out
+ * the steady travel from first frame to last and keep only the sway and bob around it.
+ */
+export function inPlace(clip: THREE.AnimationClip): THREE.AnimationClip {
+  const t = clip.tracks.find((k) => k.name === 'pelvis.position');
+  if (!t || t.times.length < 2) return clip;
+  const c = t.clone();
+  const n = c.times.length;
+  const span = c.times[n - 1] - c.times[0] || 1;
+  for (let a = 0; a < 3; a++) {
+    const d = c.values[(n - 1) * 3 + a] - c.values[a];
+    for (let i = 0; i < n; i++) c.values[i * 3 + a] -= (d * (c.times[i] - c.times[0])) / span;
+  }
+  return new THREE.AnimationClip(clip.name, clip.duration, clip.tracks.map((k) => (k === t ? c : k)));
+}
+
 export function retargetClip(clip: THREE.AnimationClip, pelvisRatio: number): THREE.AnimationClip {
   const tracks = clip.tracks
     .filter((t) => t.name.endsWith('.quaternion') || t.name === 'pelvis.position')
@@ -129,6 +148,38 @@ function stridePhase(clip: THREE.AnimationClip, rig: THREE.Object3D | null): num
   phaseCache.set(clip, p);
   return p;
 }
+const speedCache = new WeakMap<THREE.AnimationClip, number>();
+/**
+ * How fast a gait clip's feet travel over the ground at normal playback, in library metres per second:
+ * twice the fore-aft swing of a foot relative to the hips, per cycle.
+ */
+function groundSpeed(clip: THREE.AnimationClip, rig: THREE.Object3D): number {
+  let v = speedCache.get(clip);
+  if (v !== undefined) return v;
+  const foot = rig.getObjectByName('foot_l');
+  const pelvis = rig.getObjectByName('pelvis');
+  v = 1;
+  if (foot && pelvis) {
+    const mixer = new THREE.AnimationMixer(rig);
+    mixer.clipAction(clip).play();
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < 32; i++) {
+      mixer.setTime((clip.duration * i) / 32);
+      rig.updateMatrixWorld(true);
+      const d = foot.getWorldPosition(a).z - pelvis.getWorldPosition(b).z;
+      lo = Math.min(lo, d);
+      hi = Math.max(hi, d);
+    }
+    mixer.stopAllAction();
+    mixer.uncacheRoot(rig);
+    v = Math.max(0.3, (2 * (hi - lo)) / clip.duration);
+  }
+  speedCache.set(clip, v);
+  return v;
+}
 const draco = new DRACOLoader();
 draco.setDecoderPath('/draco/');
 loader.setDRACOLoader(draco);
@@ -153,11 +204,14 @@ function tinted(src: THREE.Material, tint: THREE.Color): THREE.Material {
 
 export type Character = {
   root: THREE.Group;
+  /** standing height (m) */
+  height: number;
   isPlaceholder: boolean;
   play(kind: ClipKind, rate?: number): void;
   /** Play an emote once, then return to idle. Movement (walk/run) cancels it. */
   emote(name: string): boolean;
-  oneShot(name: string, rate?: number, lock?: boolean): number;
+  /** Play a clip once over the loops. `hold`: keep its last pose (a death) until `release`. */
+  oneShot(name: string, rate?: number, lock?: boolean, hold?: boolean): number;
   /** Continuous gait for a ground speed; walk/run reference speeds match the clips' natural pace. */
   locomote(speed: number, walkRef: number, runRef: number): void;
   /** Take-off: plays the hero's jump once on top of whatever comes next. */
@@ -174,6 +228,11 @@ export type Character = {
   setGrounding(on: boolean): void;
   /** Climbing: hands and feet grip the slope described by `frame` (null to stop). */
   setClimb(frame: ClimbFrame | null): void;
+  /**
+   * Riding: feet into the stirrups `l`/`r`, hands on the reins `handL`/`handR` (world space), torso leaning
+   * `lean` radians forward (into speed, and as the horse moves under it); null to stop.
+   */
+  setStirrups(s: Ride | null): void;
   /** Drawing a bow: arms posed along `frame.dir` (null to stop). */
   setAim(frame: AimFrame | null): void;
   /** Close a hand into a fist around a held weapon (the animation clips leave fingers open). */
@@ -187,6 +246,9 @@ export type Character = {
   update(dt: number): void;
   dispose(): void;
 };
+
+/** Riding pose targets (see Character.setStirrups). */
+export type Ride = { l: THREE.Vector3; r: THREE.Vector3; forward: THREE.Vector3; handL?: THREE.Vector3; handR?: THREE.Vector3; lean: number };
 
 export async function createCharacter(species: Species, skin: Skin): Promise<Character> {
   let gltf: GLTF;
@@ -246,16 +308,28 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   // Heroes built on the Universal Base Character ship without clips and share the animation library.
   let clips = gltf.animations;
   let phaseRig: THREE.Object3D | null = null;
+  // this body's hip height over the library body's: library foot speeds scale by it
+  let bodyScale = 1;
   if (!clips.length) {
     const lib = await load(ANIM_LIBRARY_URL);
     phaseRig = phaseRigShared ??= cloneSkinned(lib.scene);
+    const libThigh = lib.scene.getObjectByName('thigh_l');
+    const ownThigh = model.getObjectByName('thigh_l');
+    if (libThigh && ownThigh) {
+      lib.scene.updateMatrixWorld(true);
+      root.updateMatrixWorld(true);
+      const hl = libThigh.getWorldPosition(new THREE.Vector3()).y;
+      const ho = root.worldToLocal(ownThigh.getWorldPosition(new THREE.Vector3())).y;
+      if (hl > 0.1 && ho > 0.1) bodyScale = ho / hl;
+    }
     const libPelvis = lib.scene.getObjectByName('pelvis');
     const ownPelvis = gltf.scene.getObjectByName('pelvis');
     const ratio = libPelvis && ownPelvis ? ownPelvis.position.length() / libPelvis.position.length() : 1;
-    const [emotes, moves, combat] = await Promise.all([
+    const [emotes, moves, combat, climbLib] = await Promise.all([
       load(EMOTE_LIBRARY_URL).catch(() => null),
       load(MOVES_LIBRARY_URL).catch(() => null),
       load(COMBAT_LIBRARY_URL).catch(() => null),
+      load(CLIMB_LIBRARY_URL).catch(() => null),
     ]);
     const key = ratio.toFixed(3);
     let cached = retargetCache.get(key);
@@ -268,7 +342,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
         pelvis.parent.getWorldQuaternion(parentQ).premultiply(mq);
       }
       const restQ = pelvis ? pelvis.quaternion.clone() : new THREE.Quaternion();
-      cached = [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? []), ...(combat?.animations ?? [])].map((c) =>
+      cached = [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? []), ...(combat?.animations ?? []), ...(climbLib?.animations ?? []).map(inPlace)].map((c) =>
         faceForward(retargetClip(c, ratio), parentQ, restQ),
       );
       retargetCache.set(key, cached);
@@ -320,8 +394,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
 
   let overlayCancels = false;
+  let holdOverlay = false;
   function startOverlay(a: THREE.AnimationAction, rate: number, lock: boolean, fade = 0.08, cancelOnMove = false) {
     overlayCancels = cancelOnMove;
+    holdOverlay = false;
     if (prevOverlay && prevOverlay !== a) prevOverlay.stop();
     prevOverlay = null;
     if (overlay && overlay !== a) {
@@ -347,8 +423,29 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     emoteAction = null;
   }
 
+  let climbMove: THREE.AnimationAction | null = null;
+  let stirrups: Ride | null = null;
+  const kneePole = new THREE.Vector3();
+  const SIDE_AXIS = new THREE.Vector3(1, 0, 0);
+  const tq = new THREE.Quaternion();
+  const tp = new THREE.Quaternion();
+  const tm = new THREE.Quaternion();
+  /** Turn a bone about an axis in the model's own space (+x its right side), whatever the bone's axes. */
+  function turnInModel(b: THREE.Object3D | null, axis: THREE.Vector3, angle: number) {
+    if (!b?.parent || Math.abs(angle) < 1e-5) return;
+    model.getWorldQuaternion(tm);
+    b.parent.getWorldQuaternion(tp);
+    tp.premultiply(tm.invert());
+    tq.setFromAxisAngle(axis, angle);
+    b.quaternion.premultiply(tm.copy(tp).invert().multiply(tq).multiply(tp)).normalize();
+  }
+  const kneeSide = new THREE.Vector3();
+  const kneeTmp = new THREE.Vector3();
+  const climbUpAction = action('Climb_Up');
+  const climbHangAction = action('Climb_Hang') ?? climbUpAction;
+
   function play(kind: ClipKind, rate = 1) {
-    if (lockAction) return;
+    if (lockAction || climbMove) return;
     if (emoteAction) {
       if (kind === 'idle') return;
       endOverlay();
@@ -364,28 +461,46 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     setLoops([[a, 1]]);
   }
 
-  /** Continuous gait: idle, walk and run blended by speed with strides kept in step. */
+  /**
+   * Continuous gait: idle, walk, jog and run blended by speed. Each clip plays at the rate that makes its feet
+   * cover the ground as fast as the body moves (measured on the clip, scaled to this body), with every
+   * stride kept in step.
+   */
   function locomote(speed: number, walkRef: number, runRef: number) {
     if (lockAction) return;
-    const g = { idle: action(clipFor('idle')), walk: action(clipFor('walk')), run: action(clipFor('run')) };
-    const w = gaitWeights(speed, walkRef, runRef);
+    const idle = action(clipFor('idle'));
+    const moving: THREE.AnimationAction[] = [];
+    for (const a of [action(clipFor('walk')), names.includes('Jog_Fwd_Loop') ? action('Jog_Fwd_Loop') : null, action(clipFor('run'))])
+      if (a && !moving.includes(a)) moving.push(a);
+    const natural = moving.map((a, i) => (phaseRig ? groundSpeed(a.getClip(), phaseRig) * bodyScale : [walkRef, runRef][Math.min(i, 1)]));
+    // walk at its own pace, jog at the game's walk speed, sprint at its run speed
+    const refs = [0, Math.max(1, natural[0] * 1.2), walkRef, runRef].slice(0, moving.length + 1);
+    // the foot-swing measure misses the airborne part of a running stride, so it reads jog and sprint clips as
+    // slower than they are; take each running clip to be at least as fast as the speed it is blended in at
+    for (let i = 1; i < moving.length; i++) natural[i] = Math.max(natural[i], refs[i + 1]);
+    const w = gaitBlend(speed, refs);
+    const g = { idle, walk: moving[0] ?? null, run: moving[moving.length - 1] ?? null };
     const fresh = !gait || gait.walk !== g.walk || gait.run !== g.run;
     gait = g;
-    setLoops([[g.idle, w.idle], [g.walk, w.walk], [g.run, w.run]]);
-    if (g.walk && g.run) {
-      const wd = g.walk.getClip().duration;
-      const rd = g.run.getClip().duration;
-      if (fresh) {
-        const shift = stridePhase(g.run.getClip(), phaseRig) - stridePhase(g.walk.getClip(), phaseRig);
-        g.run.time = ((((g.walk.time / wd + shift) % 1) + 1) % 1) * rd;
-      }
-      // one shared stride phase: cycles per second blended from each clip's natural pace
-      const walkRate = THREE.MathUtils.clamp(speed / walkRef, 0.55, 1.5) / wd;
-      const runRate = THREE.MathUtils.clamp(speed / runRef, 0.75, 1.35) / rd;
-      const sum = w.walk + w.run || 1;
-      const phase = ((w.walk * walkRate + w.run * runRate) / sum) * stride;
-      g.walk.timeScale = phase * wd;
-      g.run.timeScale = phase * rd;
+    setLoops([[idle, w[0]], ...moving.map((a, i) => [a, w[i + 1]] as [THREE.AnimationAction, number])]);
+    if (moving.length) {
+      const lead = moving[0];
+      const ld = lead.getClip().duration;
+      if (fresh)
+        for (const a of moving.slice(1)) {
+          const shift = stridePhase(a.getClip(), phaseRig) - stridePhase(lead.getClip(), phaseRig);
+          a.time = ((((lead.time / ld + shift) % 1) + 1) % 1) * a.getClip().duration;
+        }
+      // one shared stride phase: cycles per second blended from each clip's ground-matched rate
+      let sum = 0;
+      let cps = 0;
+      moving.forEach((a, i) => {
+        const rate = THREE.MathUtils.clamp(speed / natural[i], 0.6, 1.8);
+        cps += w[i + 1] * (rate / a.getClip().duration);
+        sum += w[i + 1];
+      });
+      const phase = (sum > 1e-3 ? cps / sum : 1 / ld) * stride;
+      for (const a of moving) a.timeScale = phase * a.getClip().duration;
     }
     if (g.idle) g.idle.timeScale = 1;
     // stop an emote or fidget when we start moving
@@ -411,16 +526,17 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     return true;
   }
   /** Play a clip once over the loops. Locking clips (attacks, rolls, hits) hold locomotion until done. */
-  function oneShot(name: string, rate = 1, lock = true): number {
+  function oneShot(name: string, rate = 1, lock = true, hold = false): number {
     const a = action(name);
     if (!a) return 0;
     startOverlay(a, rate, lock);
+    holdOverlay = hold;
     emoteAction = null;
     return a.getClip().duration / rate;
   }
 
   mixer.addEventListener('finished', (e) => {
-    if (e.action === overlay) endOverlay();
+    if (e.action === overlay && !holdOverlay) endOverlay();
   });
 
   function blend(dt: number) {
@@ -548,6 +664,45 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   root.updateMatrixWorld(true);
   const restFoot = (feet.length ? lowestFoot() : 0) - (species.sink ?? 0);
   const baseY = model.position.y - (species.sink ?? 0);
+  // Foot planting: a foot on the ground keeps its rest orientation (sole flat on the floor), turned only to the
+  // heading the clip gives it, whatever pitch or roll the clip puts in the ankle and toes.
+  root.updateMatrixWorld(true);
+  const rootRestQ = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const heading = (foot: THREE.Object3D, ball: THREE.Object3D) => {
+    const d = root.worldToLocal(ball.getWorldPosition(new THREE.Vector3())).sub(root.worldToLocal(foot.getWorldPosition(new THREE.Vector3())));
+    return Math.atan2(d.x, d.z);
+  };
+  const plant = (['l', 'r'] as const)
+    .map((s) => ({ foot: model.getObjectByName(`foot_${s}`), ball: model.getObjectByName(`ball_${s}`) }))
+    .filter((f): f is { foot: THREE.Object3D; ball: THREE.Object3D } => !!f.foot && !!f.ball)
+    .map((f) => ({
+      ...f,
+      restY: root.worldToLocal(f.foot.getWorldPosition(new THREE.Vector3())).y,
+      restHeading: heading(f.foot, f.ball),
+      restQ: rootRestQ.clone().multiply(f.foot.getWorldQuaternion(new THREE.Quaternion())),
+      toeRest: f.ball.quaternion.clone(),
+    }));
+  const UP_AXIS = new THREE.Vector3(0, 1, 0);
+  const pv = new THREE.Vector3();
+  const pq = new THREE.Quaternion();
+  const pr = new THREE.Quaternion();
+  const ps = new THREE.Quaternion();
+  function plantFeet() {
+    root.updateMatrixWorld(true);
+    root.getWorldQuaternion(pr);
+    for (const f of plant) {
+      const y = root.worldToLocal(f.foot.getWorldPosition(pv)).y;
+      const k = 1 - THREE.MathUtils.smoothstep(y - f.restY, 0.03, 0.12);
+      if (k <= 0) continue;
+      // target world rotation: root * yaw(heading change) * rest (in root space)
+      pq.setFromAxisAngle(UP_AXIS, heading(f.foot, f.ball) - f.restHeading).multiply(f.restQ).premultiply(pr);
+      f.foot.getWorldQuaternion(ps).slerp(pq, k);
+      f.foot.quaternion.copy(f.foot.parent!.getWorldQuaternion(pq).invert().multiply(ps));
+      f.foot.updateMatrixWorld(true);
+      f.ball.quaternion.slerp(f.toeRest, k);
+      f.ball.updateMatrixWorld(true);
+    }
+  }
   let lift = 0;
   let grounding = true;
   let flashT = 0;
@@ -645,6 +800,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
 
   return {
     root,
+    height: species.height,
     isPlaceholder,
     play,
     emote,
@@ -674,7 +830,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       gait = null;
     },
     release() {
-      if (!lockAction) return;
+      if (!lockAction && !holdOverlay) return;
+      holdOverlay = false;
       overlayFade = 0.1;
       endOverlay();
     },
@@ -691,9 +848,37 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       furT += dt;
       for (const f of furs) f.update(furT);
       mixer.update(dt);
+      drive.gait = 1 - overlayW;
       secondary?.apply(dt, drive);
-      if (climbFrame && climbRig) climbRig.apply(climbFrame);
+      if (climbFrame && climbRig) climbRig.apply(climbFrame, climbMove ? 0.6 : 1);
       else if (aimFrame && aimRig) aimRig.apply(aimFrame);
+      if (grounding && !climbFrame) plantFeet();
+      if (stirrups) {
+        // the torso leans over the horse's neck as it goes faster, and gives as the horse moves under it
+        root.updateMatrixWorld(true);
+        for (const n of ['spine_01', 'spine_02', 'spine_03']) turnInModel(model.getObjectByName(n) ?? null, SIDE_AXIS, stirrups.lean / 3);
+        root.updateMatrixWorld(true);
+        // hands on the reins, elbows down and a little out
+        if (stirrups.handL && stirrups.handR)
+          for (const side of ['l', 'r'] as const) {
+            const [ua, la, ha] = (['upperarm_', 'lowerarm_', 'hand_'] as const).map((n) => model.getObjectByName(n + side));
+            if (!ua || !la || !ha) continue;
+            const target = side === 'l' ? stirrups.handL : stirrups.handR;
+            ua.getWorldPosition(kneePole).addScaledVector(stirrups.forward, -0.3);
+            kneePole.y -= 0.6;
+            kneePole.add(kneeSide.copy(target).sub(ua.getWorldPosition(kneeTmp)).setY(0).normalize().multiplyScalar(0.25));
+            reach(ua, la, ha, target, kneePole);
+          }
+        // astride: each leg reaches its stirrup, the knee out and forward round the horse's side
+        for (const side of ['l', 'r'] as const) {
+          const [thigh, calf, foot] = (['thigh_', 'calf_', 'foot_'] as const).map((n) => model.getObjectByName(n + side));
+          if (!thigh || !calf || !foot) continue;
+          const target = side === 'l' ? stirrups.l : stirrups.r;
+          // the knee goes well out to the side (and a little forward) so the leg wraps the barrel
+          kneePole.copy(thigh.getWorldPosition(kneePole)).addScaledVector(stirrups.forward, 0.8).add(kneeSide.copy(target).sub(thigh.getWorldPosition(kneeTmp)).setY(0).normalize().multiplyScalar(1.0));
+          reach(thigh, calf, foot, target, kneePole);
+        }
+      }
 
       if (flashT > 0) {
         flashT = Math.max(0, flashT - dt);
@@ -717,8 +902,26 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     setGrounding(on: boolean) {
       grounding = on;
     },
+    setStirrups(st) {
+      stirrups = st;
+    },
     setClimb(frame) {
       climbFrame = frame;
+      if (!frame) {
+        climbMove = null;
+        return;
+      }
+      // with Mixamo clips the whole body climbs; the IK then only pulls hands and feet onto the rock
+      const moving = frame.effort > 0.4;
+      const a = moving ? climbUpAction : climbHangAction;
+      if (!a) return;
+      if (moving && climbUpAction) climbUpAction.time = frame.phase * climbUpAction.getClip().duration;
+      climbUpAction?.setEffectiveTimeScale(moving ? 0 : 1);
+      if (climbMove !== a) {
+        gait = null;
+        setLoops([[a, 1]]);
+        climbMove = a;
+      }
     },
     setAim(frame) {
       aimFrame = frame;

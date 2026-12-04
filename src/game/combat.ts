@@ -34,8 +34,11 @@ export function weaponHit(w: Weapon) {
 }
 
 export const ENEMY_TYPES = {
-  ghoul: { name: 'Hexed Goblin', hp: 45, damage: 9, speed: 4.2, reach: 1.9, windup: 0.55, cooldown: 1.4, aggro: 20 },
-  brute: { name: 'Rust Golem', hp: 110, damage: 18, speed: 2.8, reach: 2.4, windup: 0.85, cooldown: 2.2, aggro: 16 },
+  ghoul: { name: 'Hexed Goblin', hp: 45, damage: 9, speed: 3.3, reach: 1.9, windup: 0.55, cooldown: 1.4, aggro: 20 },
+  brute: { name: 'Rust Golem', hp: 110, damage: 18, speed: 2.2, reach: 2.4, windup: 0.85, cooldown: 2.2, aggro: 16 },
+  // story bosses
+  vexra: { name: 'Vexra', hp: 320, damage: 15, speed: 3.6, reach: 2.2, windup: 0.6, cooldown: 1.3, aggro: 30 },
+  malvoryn: { name: 'Malvoryn, Demon Lord', hp: 650, damage: 24, speed: 3, reach: 2.9, windup: 0.8, cooldown: 1.6, aggro: 40 },
 } as const;
 export type EnemyKind = keyof typeof ENEMY_TYPES;
 
@@ -52,11 +55,18 @@ export type Enemy = Health & {
   stateAt: number;
   speed: number;
   stagger: number;
+  /** Attacks started so far. */
+  swings: number;
+  /** The current (or last) swing can't be blocked: only dodged. */
+  heavy: boolean;
 };
+
+/** Heavy swings wind up this much longer, so the warning can be read. */
+export const HEAVY_WINDUP = 1.4;
 
 export function newEnemy(kind: EnemyKind, x: number, z: number, id: number): Enemy {
   const t = ENEMY_TYPES[kind];
-  return { id, kind, x, z, yaw: 0, homeX: x, homeZ: z, hp: t.hp, max: t.hp, dead: false, state: 'idle', stateAt: 0, speed: 0, stagger: 0 };
+  return { id, kind, x, z, yaw: 0, homeX: x, homeZ: z, hp: t.hp, max: t.hp, dead: false, state: 'idle', stateAt: 0, speed: 0, stagger: 0, swings: 0, heavy: false };
 }
 
 /** Advance one enemy. `strike` is true on the frame its attack lands (if the player is still in reach). */
@@ -67,7 +77,7 @@ export function stepEnemy(e: Enemy, player: { x: number; z: number }, dt: number
   const dz = player.z - e.z;
   const dist = Math.hypot(dx, dz);
   const toPlayer = Math.atan2(dx, dz);
-  let { state, stateAt, x, z, yaw } = e;
+  let { state, stateAt, x, z, yaw, swings, heavy } = e;
   let speed = 0;
   let strike = false;
   const stagger = Math.max(0, e.stagger - dt);
@@ -100,6 +110,8 @@ export function stepEnemy(e: Enemy, player: { x: number; z: number }, dt: number
       } else if (dist <= t.reach) {
         state = 'windup';
         stateAt = now;
+        heavy = e.kind !== 'ghoul' && swings % 3 === 2;
+        swings++;
       } else {
         speed = t.speed;
         x += (dx / dist) * speed * dt;
@@ -109,7 +121,7 @@ export function stepEnemy(e: Enemy, player: { x: number; z: number }, dt: number
     }
     case 'windup': {
       yaw = lerpAngle(yaw, toPlayer, Math.min(1, dt * 3));
-      if (now - stateAt >= t.windup) {
+      if (now - stateAt >= t.windup * (heavy ? HEAVY_WINDUP : 1)) {
         strike = inArc({ x, z, yaw }, player, t.reach + 0.6, 120);
         state = 'recover';
         stateAt = now;
@@ -124,5 +136,5 @@ export function stepEnemy(e: Enemy, player: { x: number; z: number }, dt: number
       break;
     }
   }
-  return { enemy: { ...e, x, z, yaw, state, stateAt, speed, stagger }, strike };
+  return { enemy: { ...e, x, z, yaw, state, stateAt, speed, stagger, swings, heavy }, strike };
 }

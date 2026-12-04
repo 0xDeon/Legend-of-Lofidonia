@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Arrow speed (m/s) at no draw and at full draw. */
@@ -14,6 +14,7 @@ const leather = new THREE.MeshStandardMaterial({ color: '#3b2518', roughness: 0.
 const steel = new THREE.MeshStandardMaterial({ color: '#b9bec4', roughness: 0.35, metalness: 0.85 });
 const feather = new THREE.MeshStandardMaterial({ color: '#d9d2c3', roughness: 0.9, side: THREE.DoubleSide });
 const featherRed = new THREE.MeshStandardMaterial({ color: '#a8322a', roughness: 0.9, side: THREE.DoubleSide });
+const tracer = new THREE.MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
 
 /** Bow tips and string rest point in bow space: grip at the origin, bow up +y, shooting along +z. */
 const TIP = new THREE.Vector3(0, 0.68, -0.08);
@@ -32,7 +33,7 @@ function bowGeometry() {
     ]);
   const limbs: THREE.BufferGeometry[] = [];
   for (const s of [1, -1]) {
-    const g = new THREE.TubeGeometry(limb(s), 24, 0.016, 6);
+    const g = new THREE.TubeGeometry(limb(s), 24, 0.024, 8);
     // taper toward the tips: shrink each ring by how far along the limb it is
     const p = g.attributes.position;
     const c = limb(s);
@@ -53,9 +54,13 @@ function bowGeometry() {
 /** An arrow along +z, its nock at the origin: shaft, steel broadhead, three fletches. */
 function arrowObject() {
   const g = new THREE.Group();
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.72, 5).rotateX(Math.PI / 2).translate(0, 0, 0.36), darkWood);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.72, 6).rotateX(Math.PI / 2).translate(0, 0, 0.36), darkWood);
   const head = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.07, 4).rotateX(Math.PI / 2).translate(0, 0, 0.755), steel);
   g.add(shaft, head);
+  // a faint golden streak behind it while it flies, so a shot can be followed by eye
+  const trail = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.018, 2.4, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, -1.2), tracer);
+  trail.name = 'trail';
+  g.add(trail);
   const vane = new THREE.Shape();
   vane.moveTo(0, 0);
   vane.lineTo(0.11, 0);
@@ -70,6 +75,10 @@ function arrowObject() {
   g.traverse((o) => (o.castShadow = true));
   return g;
 }
+
+export type ArrowEvent = 'loose' | 'flesh' | 'wood' | 'ground';
+/** Set by the game's audio so the bow stays free of the audio engine (and testable in node). */
+export const bowSounds: { on: ((e: ArrowEvent, at: THREE.Vector3) => void) | null } = { on: null };
 
 type Flight = { obj: THREE.Group; pos: THREE.Vector3; vel: THREE.Vector3; flying: boolean; stuckAt: number; damage: number };
 
@@ -158,12 +167,21 @@ export function createBow(scene: THREE.Scene) {
       f.flying = true;
       f.damage = damage;
       f.obj.visible = true;
+      f.obj.getObjectByName('trail')!.visible = true;
+      bowSounds.on?.('loose', from);
     },
     /**
      * Fly every loosed arrow. `strike(from, to, damage)` checks the stretch it covered this frame
-     * for a target and returns true if it hit one (the arrow is spent).
+     * for a target and returns true if it hit one (the arrow is spent). `solid(x, y, z)`, if given,
+     * says whether a point is inside a tree trunk or post, where the arrow sticks.
      */
-    update(t: number, dt: number, heightAt: (x: number, z: number) => number, strike: (from: THREE.Vector3, to: THREE.Vector3, damage: number) => boolean) {
+    update(
+      t: number,
+      dt: number,
+      heightAt: (x: number, z: number) => number,
+      strike: (from: THREE.Vector3, to: THREE.Vector3, damage: number) => boolean,
+      solid?: (x: number, y: number, z: number) => boolean,
+    ) {
       const from = new THREE.Vector3();
       for (const f of flights) {
         if (!f.obj.visible) continue;
@@ -180,6 +198,14 @@ export function createBow(scene: THREE.Scene) {
           if (strike(from, f.pos, f.damage)) {
             f.flying = false;
             f.obj.visible = false;
+            bowSounds.on?.('flesh', f.pos);
+            break;
+          }
+          if (solid?.(f.pos.x, f.pos.y, f.pos.z)) {
+            f.flying = false;
+            f.stuckAt = t;
+            f.obj.getObjectByName('trail')!.visible = false;
+            bowSounds.on?.('wood', f.pos);
             break;
           }
           const ground = heightAt(f.pos.x, f.pos.z);
@@ -189,6 +215,8 @@ export function createBow(scene: THREE.Scene) {
             f.pos.addScaledVector(f.vel.clone().normalize(), 0.12);
             f.flying = false;
             f.stuckAt = t;
+            f.obj.getObjectByName('trail')!.visible = false;
+            bowSounds.on?.('ground', f.pos);
           }
         }
         if (Math.hypot(f.pos.x, f.pos.z) > 2000) f.obj.visible = false;

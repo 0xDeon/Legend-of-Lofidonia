@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { SpotIndex, type WildFrame, type WildWorld } from './common';
 import { createCritters } from './critters';
 
@@ -64,4 +64,48 @@ test('a wounded animal runs off, away from the player', () => {
   expect(now).not.toBeNull();
   expect(Math.hypot(prey.x - start.x, prey.z - start.z)).toBeGreaterThan(1);
   expect(prey.x).toBeLessThan(start.x);
+});
+
+test('an animal that notices you freezes and stares first, then bolts: a quick strike lands in that window', () => {
+  const { critters, frame, run } = setup();
+  run(60);
+  const prey = critters.nearest(0, 0, 100)! as unknown as { x: number; z: number; kind: string };
+  // walk up openly to 2.5 m: inside every small animal's notice distance
+  const start = { x: prey.x, z: prey.z };
+  frame.focus.set(prey.x + 2.5, 0, prey.z);
+  run(0.2);
+  expect(Math.hypot(prey.x - start.x, prey.z - start.z)).toBeLessThan(0.3);
+  const hit = critters.hit((a) => a === (prey as unknown), 999, frame.t, { x: prey.x + 2.5, z: prey.z });
+  expect(hit.struck).toBe(1);
+});
+
+test('left alone, the startled animal runs once the stare is over', () => {
+  const { critters, frame, run } = setup();
+  run(60);
+  const prey = critters.nearest(0, 0, 100)!;
+  const start = { x: prey.x, z: prey.z };
+  frame.focus.set(prey.x + 2.5, 0, prey.z);
+  run(2);
+  expect(Math.hypot(prey.x - start.x, prey.z - start.z)).toBeGreaterThan(2);
+});
+
+test('online: a follower mirrors the host’s animals, and its blows go to the host', () => {
+  const host = setup();
+  const guest = setup();
+  host.run(60);
+  const hits: number[] = [];
+  guest.critters.setFollower({ hit: (i) => hits.push(i), gather: () => {} });
+  guest.critters.apply(host.critters.snapshot(), host.frame.t);
+  guest.run(0.3);
+  const prey = host.critters.nearest(0, 0, 100)!;
+  const mirror = guest.critters.nearest(prey.x, prey.z, 0.5);
+  expect(mirror).not.toBeNull();
+  // the guest strikes: nothing dies there, the blow is sent to the host
+  const r = guest.critters.hit((a) => Math.hypot(a.x - prey.x, a.z - prey.z) < 0.5, 999, guest.frame.t, { x: prey.x + 1, z: prey.z });
+  expect(r.killed).toEqual([]);
+  expect(hits).toHaveLength(1);
+  // the host applies it; the next update shows the animal dead on the guest too
+  expect(host.critters.hitAt(hits[0], 999, host.frame.t, { x: prey.x + 1, z: prey.z }).killed).toHaveLength(1);
+  guest.critters.apply(host.critters.snapshot(), host.frame.t);
+  expect(guest.critters.nearest(prey.x, prey.z, 0.5)).toBeNull(); // dead animals are not 'nearest'
 });

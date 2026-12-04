@@ -1,9 +1,9 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /** Which clip plays for each thing an animal does. Names are matched after any "Armature|" prefix. */
-export type ClipSet = { idle: string[]; walk: string; run: string; eat?: string; die?: string };
+export type ClipSet = { idle: string[]; walk: string; run: string; trot?: string; eat?: string; die?: string };
 
 type Spec = {
   url: string;
@@ -32,12 +32,51 @@ const cache = new Map<string, Promise<GLTF>>();
 
 const clipName = (c: THREE.AnimationClip) => c.name.replace(/^.*\|/, '').trim().toLowerCase();
 
+/** A clip with the travel taken out of it, and how far its root went per loop (in that node's units). */
+type InPlace = { clip: THREE.AnimationClip; node: string | null; travel: number };
+const inPlaceCache = new WeakMap<GLTF, InPlace[]>();
+
+/**
+ * Some models walk forward inside their clips (root motion). The game moves the animal itself, so that
+ * travel would carry the body ahead and snap it back every loop. Take the steady first-to-last drift out of
+ * any position track that has one, keeping the bob and sway, and remember how far it went.
+ */
+export function inPlaceClips(clips: THREE.AnimationClip[]): InPlace[] {
+  return clips.map((clip) => {
+    let node: string | null = null;
+    let travel = 0;
+    const tracks = clip.tracks.map((t) => {
+      if (!t.name.endsWith('.position') || t.times.length < 2) return t;
+      const n = t.times.length;
+      const d = [0, 1, 2].map((a) => t.values[(n - 1) * 3 + a] - t.values[a]);
+      const len = Math.hypot(d[0], d[1], d[2]);
+      // a still clip's tiny float noise is not travel
+      const span = Math.max(...[0, 1, 2].map((a) => Math.abs(t.values[a]))) + 1e-6;
+      if (len < 1e-3 * Math.max(1, span) || len < travel) return t;
+      travel = len;
+      node = t.name.slice(0, -'.position'.length);
+      const c = t.clone();
+      const t0 = c.times[0];
+      const T = c.times[n - 1] - t0 || 1;
+      for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) c.values[i * 3 + a] -= (d[a] * (c.times[i] - t0)) / T;
+      return c;
+    });
+    return { clip: travel > 0 ? new THREE.AnimationClip(clip.name, clip.duration, tracks) : clip, node, travel };
+  });
+}
+
 /** One placed, animated animal. */
 export type AnimalRig = {
   object: THREE.Object3D;
   /** Cross-fade to an activity; walk/run take a playback rate. */
-  play(what: 'idle' | 'walk' | 'run' | 'eat' | 'die', rate?: number): void;
-  update(dt: number): void;
+  play(what: 'idle' | 'walk' | 'trot' | 'run' | 'eat' | 'die', rate?: number): void;
+  /**
+   * Advance the animation. With `dist` (metres from the player) far animals animate at a lower rate,
+   * and past a distance set by their size they are neither posed nor drawn (unless `cull` is false).
+   */
+  update(dt: number, dist?: number, cull?: boolean): void;
+  /** Ground speed (m/s) a gait clip shows at rate 1, if the model walked forward in it; else null. */
+  speedOf(what: 'walk' | 'trot' | 'run' | 'idle' | 'eat' | 'die'): number | null;
 };
 
 /** Load (once) and clone an animal, scaled to metres, standing on y=0 and facing +z. */
@@ -65,7 +104,21 @@ export async function makeAnimal(name: AnimalName): Promise<AnimalRig> {
   object.add(turn);
 
   const mixer = new THREE.AnimationMixer(model);
-  const find = (n: string) => gltf.animations.find((c) => clipName(c) === n.toLowerCase()) ?? gltf.animations[0];
+  let clips = inPlaceCache.get(gltf);
+  if (!clips) inPlaceCache.set(gltf, (clips = inPlaceClips(gltf.animations)));
+  const list = clips;
+  const pick = (n: string) => list.find((c) => clipName(c.clip) === n.toLowerCase()) ?? list[0];
+  const find = (n: string) => pick(n).clip;
+  object.updateMatrixWorld(true);
+  const ws = new THREE.Vector3();
+  /** Metres per second the clip's feet cover at rate 1 (from the travel taken out of it), or null. */
+  const naturalSpeed = (n: string): number | null => {
+    const c = pick(n);
+    if (!c.node || !c.travel) return null;
+    const bone = model.getObjectByName(c.node);
+    const scale = bone?.parent ? bone.parent.getWorldScale(ws).x : object.scale.x;
+    return (c.travel * scale) / Math.max(0.05, c.clip.duration);
+  };
   const actions = new Map<string, THREE.AnimationAction>();
   const action = (n: string) => {
     let a = actions.get(n);
@@ -74,9 +127,16 @@ export async function makeAnimal(name: AnimalName): Promise<AnimalRig> {
   };
   let current: THREE.AnimationAction | null = null;
   let currentKey = '';
+  let pending = 0;
+  let tick = Math.floor(Math.random() * 4);
   mixer.timeScale = 0.9 + Math.random() * 0.2;
   return {
     object,
+    speedOf(what) {
+      const c = spec.clips;
+      const key = what === 'idle' ? c.idle[0] : what === 'eat' ? (c.eat ?? c.idle[0]) : what === 'trot' ? (c.trot ?? c.walk) : what === 'die' ? (c.die ?? c.idle[0]) : c[what];
+      return naturalSpeed(key);
+    },
     play(what, rate = 1) {
       const c = spec.clips;
       if (what === 'idle' && c.idle.includes(currentKey)) return;
@@ -92,7 +152,7 @@ export async function makeAnimal(name: AnimalName): Promise<AnimalRig> {
         currentKey = 'die';
         return;
       }
-      const key = what === 'idle' ? c.idle[Math.floor(Math.random() * c.idle.length)] : what === 'eat' ? (c.eat ?? c.idle[0]) : c[what];
+      const key = what === 'idle' ? c.idle[Math.floor(Math.random() * c.idle.length)] : what === 'eat' ? (c.eat ?? c.idle[0]) : what === 'trot' ? (c.trot ?? c.walk) : c[what];
       const next = action(key);
       next.timeScale = rate;
       if (key === currentKey) return;
@@ -101,8 +161,15 @@ export async function makeAnimal(name: AnimalName): Promise<AnimalRig> {
       if (current && current !== next) current.crossFadeTo(next, 0.25, false);
       current = next;
     },
-    update(dt) {
-      mixer.update(dt);
+    update(dt, dist = 0, cull = true) {
+      pending = Math.min(1, pending + dt);
+      const shown = !cull || dist < Math.max(45, spec.size * 70);
+      turn.visible = shown;
+      if (!shown) return;
+      const every = dist < 25 ? 1 : dist < 60 ? 2 : 4;
+      if (++tick % every) return;
+      mixer.update(pending);
+      pending = 0;
     },
   };
 }

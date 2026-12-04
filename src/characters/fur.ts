@@ -1,4 +1,6 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { Discard, Fn, If, Loop, cos, dot, float, floor, fract, length, mix, normalLocal, positionGeometry, positionLocal, sin, smoothstep, uniform, varying, vec2, vec3, vec4 } from 'three/tsl';
+import type { F, V3 } from '../world/nodes';
 
 export type FurOptions = {
   /** Number of shells stacked above the skin. */
@@ -13,6 +15,8 @@ export type FurOptions = {
   tipColor?: string;
 };
 
+const furHash = (p: V3): F => fract(sin(dot(p, vec3(127.1, 311.7, 74.7))).mul(43758.5453));
+
 /**
  * Shell fur: the furry surface is drawn again N times, each copy pushed out along the normal and
  * showing a thinner cross-section of the same strands, so together they read as soft, fluffy fur.
@@ -20,69 +24,45 @@ export type FurOptions = {
  */
 export function addShellFur(skinned: THREE.SkinnedMesh, o: FurOptions = {}) {
   const layers = o.layers ?? 26;
-  const shared = {
-    uLength: { value: o.length ?? 0.1 },
-    uDensity: { value: o.density ?? 170 },
-    uDroop: { value: o.droop ?? 0.7 },
-    uRoot: { value: new THREE.Color(o.rootColor ?? '#9eaccc') },
-    uTip: { value: new THREE.Color(o.tipColor ?? '#ffffff') },
-    uTime: { value: 0 },
-  };
+  const uLength = uniform(o.length ?? 0.1);
+  const uDensity = uniform(o.density ?? 170);
+  const uDroop = uniform(o.droop ?? 0.7);
+  const uRoot = uniform(new THREE.Color(o.rootColor ?? '#9eaccc'));
+  const uTip = uniform(new THREE.Color(o.tipColor ?? '#ffffff'));
+  const uTime = uniform(0);
+  const vFurBase = varying(positionGeometry, 'vFurBase');
   const shells: THREE.SkinnedMesh[] = [];
   for (let i = 1; i <= layers; i++) {
-    const t = i / layers;
-    const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0 });
-    mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, shared, { uLayer: { value: t } });
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-uniform float uLayer, uLength, uDroop, uTime;
-varying vec3 vFurBase;`,
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-vFurBase = position;
-vec3 furN = normalize(objectNormal);
-transformed += furN * uLength * uLayer;
-transformed.y -= uLength * uDroop * uLayer * uLayer;
-transformed.xz += vec2(sin(uTime * 1.7 + position.y * 9.0), cos(uTime * 1.3 + position.x * 7.0)) * uLength * 0.12 * uLayer * uLayer;`,
-        );
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-uniform float uLayer, uDensity;
-uniform vec3 uRoot, uTip;
-varying vec3 vFurBase;
-float furHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }`,
-        )
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-{
-  // nearest strand among neighbouring cells, so strands are round and evenly spread
-  vec3 p = vFurBase * uDensity;
-  vec3 c = floor(p);
-  float best = 9.0;
-  float rnd = 0.0;
-  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
-    vec3 cell = c + vec3(x, y, z);
-    vec3 jitter = vec3(furHash(cell), furHash(cell + 17.0), furHash(cell + 31.0));
-    float d = length(cell + jitter - p);
-    if (d < best) { best = d; rnd = furHash(cell + 7.0); }
-  }
-  float len = 0.55 + rnd * 0.45;
-  if (uLayer > len) discard;
-  float h = uLayer / len;
-  if (best > (1.0 - h) * 0.85 + 0.08) discard;
-  diffuseColor.rgb = mix(uRoot, uTip, smoothstep(0.0, 0.9, uLayer)) * (0.9 + rnd * 0.15);
-}`,
-        );
-    };
-    mat.customProgramCacheKey = () => 'shellfur';
+    const uLayer = uniform(i / layers);
+    const mat = new THREE.MeshStandardNodeMaterial({ color: '#ffffff', roughness: 1, metalness: 0 });
+    const ll = uLength.mul(uLayer).mul(uLayer);
+    const sway = vec2(sin(uTime.mul(1.7).add(positionGeometry.y.mul(9))), cos(uTime.mul(1.3).add(positionGeometry.x.mul(7)))).mul(ll).mul(0.12);
+    mat.positionNode = positionLocal
+      .add(normalLocal.normalize().mul(uLength).mul(uLayer))
+      .add(vec3(sway.x, ll.mul(uDroop).negate(), sway.y));
+    mat.colorNode = Fn(() => {
+      const p = vFurBase.mul(uDensity);
+      const c = floor(p);
+      const best = float(9).toVar();
+      const rnd = float(0).toVar();
+      const range = { type: 'int' as const, start: -1, end: 1, condition: '<=' };
+      Loop(range, range, ({ i, j }) => {
+        for (const z of [-1, 0, 1]) {
+          const cell = c.add(vec3(float(i), float(j), z));
+          const jitter = vec3(furHash(cell), furHash(cell.add(17)), furHash(cell.add(31)));
+          const d = length(cell.add(jitter).sub(p));
+          If(d.lessThan(best), () => {
+            best.assign(d);
+            rnd.assign(furHash(cell.add(7)));
+          });
+        }
+      });
+      const len = rnd.mul(0.45).add(0.55);
+      Discard(uLayer.greaterThan(len));
+      const h = uLayer.div(len);
+      Discard(best.greaterThan(float(1).sub(h).mul(0.85).add(0.08)));
+      return vec4(mix(uRoot, uTip, smoothstep(0, 0.9, uLayer)).mul(rnd.mul(0.15).add(0.9)), 1);
+    })();
     const shell = new THREE.SkinnedMesh(skinned.geometry, mat);
     shell.bind(skinned.skeleton, skinned.bindMatrix);
     shell.position.copy(skinned.position);
@@ -97,7 +77,7 @@ float furHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 437
   }
   return {
     update(t: number) {
-      shared.uTime.value = t;
+      uTime.value = t;
     },
     dispose() {
       for (const s of shells) {
