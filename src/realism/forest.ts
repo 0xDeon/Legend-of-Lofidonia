@@ -10,8 +10,11 @@ const mkV2 = () => uniform(new THREE.Vector2());
 const mkV3 = () => uniform(new THREE.Vector3());
 const mkC3 = () => uniform(new THREE.Color());
 
+/** One tree model: an EZ-Tree preset and seed, a height range, and optional changes to its options. */
+export type TreeModel = { preset: string; seed: number; height: [number, number]; tweak?: (o: Tree['options']) => void };
+
 /** The handful of tree models the whole forest is built from (EZ-Tree presets, different seeds). */
-const MODELS: { preset: string; seed: number; height: [number, number] }[] = [
+const DEFAULT_MODELS: TreeModel[] = [
   { preset: 'Oak Large', seed: 23399, height: [19, 25] },
   { preset: 'Oak Large', seed: 7811, height: [18, 24] },
   { preset: 'Ash Large', seed: 29919, height: [20, 26] },
@@ -29,10 +32,11 @@ const BANDS = [45, 110];
  * Builds one EZ-Tree model and records where each branch level's triangles end in the index
  * buffer. EZ-Tree builds branches breadth-first, so "trunk + first limbs" is a prefix of it.
  */
-function buildTree(m: { preset: string; seed: number }, segments?: number[]) {
+function buildTree(m: TreeModel, segments?: number[]) {
   const tree = new Tree();
   tree.loadPreset(m.preset);
   tree.options.seed = m.seed;
+  m.tweak?.(tree.options);
   if (segments) segments.forEach((v, i) => ((tree.options.branch.segments as unknown as Record<number, number>)[i] = v));
   const t = tree as unknown as { generateBranch: (b: { level: number }) => void; branches: { indices: number[] } };
   const orig = t.generateBranch.bind(tree);
@@ -101,9 +105,17 @@ export function createForest(opts: {
   windDir: ReturnType<typeof mkV2>;
   sunDir: ReturnType<typeof mkV3>;
   sunColor: ReturnType<typeof mkC3>;
+  /** Other tree models (default: the mixed oak, ash and pine woods). */
+  models?: TreeModel[];
+  /** Replaces the leaf texture and its tint range (dark → light), e.g. for blossom. */
+  leaves?: { map: THREE.Texture; lo: THREE.Color; hi: THREE.Color };
+  /** Bark colour multiplier. */
+  barkTint?: THREE.Color;
+  seed?: number;
 }) {
   const group = new THREE.Group();
-  const r = rng(404);
+  const r = rng(opts.seed ?? 404);
+  const MODELS = opts.models ?? DEFAULT_MODELS;
   const per: Spot[][] = MODELS.map(() => []);
   for (const s of opts.spots) per[Math.floor(r() * MODELS.length)].push(s);
   type Lod = { meshes: THREE.InstancedMesh[]; verts: number };
@@ -117,7 +129,7 @@ export function createForest(opts: {
     const modelH = box.max.y - box.min.y;
     const bark = tree.branchesMesh.material as THREE.MeshPhongMaterial;
     const leaf = tree.leavesMesh.material as THREE.MeshPhongMaterial;
-    const barkMat = new THREE.MeshStandardNodeMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: (bark as unknown as { roughnessMap: THREE.Texture | null }).roughnessMap, color: bark.color, metalness: 0 });
+    const barkMat = new THREE.MeshStandardNodeMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: (bark as unknown as { roughnessMap: THREE.Texture | null }).roughnessMap, color: opts.barkTint ? bark.color.clone().multiply(opts.barkTint) : bark.color, metalness: 0 });
     const leafMat = leafMaterial(leaf, modelH, opts);
     const fullBark = tree.branchesMesh.geometry as unknown as THREE.BufferGeometry;
     const fullLeaves = tree.leavesMesh.geometry as unknown as THREE.BufferGeometry;
@@ -191,14 +203,14 @@ export function createForest(opts: {
   };
 }
 
-function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: { windDir: ReturnType<typeof mkV2>; sunDir: ReturnType<typeof mkV3>; sunColor: ReturnType<typeof mkC3> }) {
+function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: { windDir: ReturnType<typeof mkV2>; sunDir: ReturnType<typeof mkV3>; sunColor: ReturnType<typeof mkC3>; leaves?: { map: THREE.Texture; lo: THREE.Color; hi: THREE.Color } }) {
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, metalness: 0, roughness: 0.75 });
   m.alphaTest = src.alphaTest || 0.5;
-  const tex = texture(src.map!, uv());
-  const tint = src.color;
+  const tex = texture(o.leaves?.map ?? src.map!, uv());
+  const tint = o.leaves ? new THREE.Color(1, 1, 1) : src.color;
   // deeper, less yellow leaves than the library default, varied across the forest
   const vary = mx_noise_float(vec3(positionWorld.xz.mul(0.02), 4.0)).mul(0.5).add(0.5);
-  const col = tex.rgb.mul(vec3(tint.r, tint.g, tint.b)).mul(mix(vec3(0.62, 0.72, 0.5), vec3(0.85, 0.9, 0.62), vary));
+  const col = tex.rgb.mul(vec3(tint.r, tint.g, tint.b)).mul((o.leaves ? mix(vec3(o.leaves.lo.r, o.leaves.lo.g, o.leaves.lo.b), vec3(o.leaves.hi.r, o.leaves.hi.g, o.leaves.hi.b), vary) : mix(vec3(0.62, 0.72, 0.5), vec3(0.85, 0.9, 0.62), vary)));
   m.colorNode = vec4(col, tex.a);
   // sway: the crown rocks slowly, each leaf flutters; both grow toward the top of the tree
   const h = positionGeometry.y.div(modelH).clamp(0, 1);

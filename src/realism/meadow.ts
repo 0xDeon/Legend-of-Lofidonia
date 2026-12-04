@@ -38,6 +38,8 @@ export function createMeadow(opts: {
   sunColor: C3;
   push: V3;
   scale?: number;
+  /** Places where the grass is kept short (flower fields, the cherry lawn): `k` scales blade length. */
+  lawns?: { x: number; z: number; r: number; k: number }[];
 }) {
   const k = opts.scale ?? 1;
   const layers: Layer[] = [
@@ -95,7 +97,9 @@ function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0]) {
   const alive = step(h1, dens.mul(thin)).mul(inner).mul(outer);
 
   // blade size and stance: some stand, many arch over, a few lie nearly flat
-  const L = float(0.42).add(pow(S.z, 1.4).mul(0.75)).mul(mix(0.65, 1.15, dens)).mul(alive);
+  let short = float(1) as unknown as ReturnType<typeof length>;
+  for (const w of o.lawns ?? []) short = short.mul(mix(1.0, w.k, smoothstep(w.r, w.r - 6, length(xz.sub(vec2(w.x, w.z))))));
+  const L = float(0.42).add(pow(S.z, 1.4).mul(0.75)).mul(mix(0.65, 1.15, dens)).mul(alive).mul(short);
   const W = float(0.011).add(S.w.mul(0.012)).mul(float(1).add(dist.div(l.to).mul(l.widen - 1)));
   const yaw = h2.mul(6.2832);
   const face = vec2(sin(yaw), cos(yaw));

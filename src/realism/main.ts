@@ -14,6 +14,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { fbm, rng } from '../world/noise';
 import { createMeadow } from './meadow';
 import { createForest } from './forest';
+import { createFlowerField, FIELDS } from './flowers';
+import { createCherryGrove, GROVE } from './cherry';
 import { createDust, createShafts } from './atmosphere';
 
 /**
@@ -72,13 +74,21 @@ function buildGround() {
   const uvNear = wp.mul(0.33);
   const uvFar = wp.mul(0.045);
   // near: forest floor under the grass; far: a meadow seen from above, so the land reads as grass where the clumps end
-  const k = smoothstep(60.0, 90.0, length(wp));
+  const k = smoothstep(60.0, 90.0, length(wp.sub(cameraPosition.xz)));
   const macro = mx_noise_float(vec3(wp.mul(0.03), 0.0)).mul(0.5).add(0.5);
   // under the grass the soil is dark: shaded, damp, littered with dead blades
   const dNear = texture(near.d, uvNear).rgb.mul(vec3(0.32, 0.34, 0.2));
   // two scales of the aerial scan, pulled toward one meadow colour, so no tile repeats across the hills
   const dFar = mix(texture(far.d, uvFar).rgb.add(texture(far.d, wp.mul(0.0113).add(0.37)).rgb).mul(0.5), vec3(0.2, 0.2, 0.09), 0.45).mul(vec3(0.85, 0.95, 0.75));
-  mat.colorNode = mix(dNear, dFar, k).mul(mix(0.78, 1.1, macro));
+  let ground = mix(dNear, dFar, k).mul(mix(0.78, 1.1, macro));
+  // the flower fields read as a wash of their colour from afar; fallen petals carpet the cherry grove
+  for (const f of FIELDS) {
+    const m = smoothstep(f.r + 2, f.r - 8, length(wp.sub(vec2(f.x, f.z)))).mul(k.mul(0.55));
+    ground = mix(ground, vec3(...f.ground), m);
+  }
+  const petals = smoothstep(GROVE.r, GROVE.r - 10, length(wp.sub(vec2(GROVE.x, GROVE.z)))).mul(smoothstep(-0.2, 0.5, mx_noise_float(vec3(wp.mul(0.4), 6.0))));
+  ground = mix(ground, vec3(0.72, 0.42, 0.5), petals.mul(0.8));
+  mat.colorNode = ground;
   void near.n;
   mat.roughnessNode = mix(texture(near.a, uvNear).g, float(0.95), k);
   mat.metalness = 0;
@@ -235,7 +245,7 @@ async function main() {
   heightTex.magFilter = heightTex.minFilter = THREE.LinearFilter;
   heightTex.needsUpdate = true;
   const push = uniform(new THREE.Vector3());
-  scene.add(createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: Number(q.get('n') ?? 1) }));
+  scene.add(createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: Number(q.get('n') ?? 1), lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }] }));
   // flowers in drifts, ferns and rocks where the land rises
   const flowers = [...(await parts('celandine_01')), ...(await parts('dandelion_01'))].filter((p) => p.geo.attributes.position.count <= 5000);
   scene.add(
@@ -258,10 +268,17 @@ async function main() {
     const want = d < CLEAR ? 0.02 : THREE.MathUtils.smoothstep(d, CLEAR, CLEAR + 40) * (0.45 + 0.55 * THREE.MathUtils.smoothstep(fbm(x * 0.02 + 9, z * 0.02, 3), -0.4, 0.3));
     if (fr() > want) continue;
     if (spots.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 4.8 * 4.8)) continue;
+    // glades for the flower fields and the cherry grove
+    if (FIELDS.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (f.r + 5) ** 2)) continue;
+    if ((GROVE.x - x) ** 2 + (GROVE.z - z) ** 2 < (GROVE.r + 4) ** 2) continue;
     spots.push({ x, z });
   }
   const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU });
   scene.add(forest.group);
+  const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push }));
+  for (const f of fields) scene.add(f.group);
+  const grove = createCherryGrove({ heightAt, windDir, sunDir: sunDirU, sunColor: sunColU });
+  scene.add(grove.group);
   if (FOREST) {
     // light shafts where the sun gets through: between trees at the clearing's edge and in the woods
     const shaftR = rng(19);
@@ -335,6 +352,18 @@ async function main() {
       const look = s.clone().multiplyScalar(12);
       controls.target.set(look.x, heightAt(look.x, look.z) + 0.2, look.z);
     },
+    // at the edge of a field (or the grove), looking across it toward the sun so the petals glow
+    ...Object.fromEntries(
+      [...FIELDS.map((f) => [f.kind, f] as const), ['cherry', { x: GROVE.x, z: GROVE.z, r: GROVE.r }] as const].map(([name, f]) => [
+        name,
+        () => {
+          const at = new THREE.Vector3(f.x, 0, f.z).addScaledVector(sunFlat, q.has('close') ? -2.2 : -(f.r - 6));
+          camera.position.set(at.x, heightAt(at.x, at.z) + (name === 'cherry' ? 1.7 : 1.3), at.z);
+          const look = new THREE.Vector3(f.x, 0, f.z).addScaledVector(sunFlat, q.has('close') ? 0 : 6);
+          controls.target.set(look.x, heightAt(look.x, look.z) + (name === 'cherry' ? 3 : 0.5), look.z);
+        },
+      ]),
+    ),
     high: () => {
       camera.position.set(-sunFlat.x * 30, heightAt(-sunFlat.x * 30, -sunFlat.z * 30) + 9, -sunFlat.z * 30);
       controls.target.set(0, 1, 0);
@@ -380,6 +409,8 @@ async function main() {
     controls.update();
     push.value.copy(controls.target);
     forest.update(camera.position);
+    grove.update(camera.position);
+    for (const f of fields) f.update(camera.position);
     sun.target.position.copy(controls.target);
     sun.position.copy(controls.target).addScaledVector(sunDir, 150);
     post.render();
@@ -397,6 +428,8 @@ async function main() {
     renderer.setSize(innerWidth, innerHeight);
   });
   forest.update(camera.position);
+  grove.update(camera.position);
+  for (const f of fields) f.update(camera.position);
   console.warn(`forest: ${spots.length} trees, ${(forest.fullVerts / 1e6).toFixed(1)}M verts at full detail, ${(forest.verts / 1e6).toFixed(1)}M with LOD`);
   (window as unknown as { __ready: boolean }).__ready = true;
 }
