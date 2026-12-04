@@ -8,7 +8,7 @@ import { current, initialState } from '../picker/pickerState';
 import { buildHub } from '../world/hub';
 import { placeName } from '../world/valleyMap';
 import { HUB_HEIGHT, WATER_LEVEL, heightAt } from '../world/terrain';
-import { VALLEY_BOUND, VALLEY_SPAWN, buildValleyWorld } from '../realism/valley';
+import { VALLEY_BOUND, VALLEY_SPAWN, buildValleyWorld, pickMood } from '../realism/valley';
 import { followTargets, MOUNTED_SPEED, MOUNTED_TELEPORT, stepFollower, type Follower } from './follow';
 import { createInput } from './input';
 import { gamepad, padLabel, type PadKind } from './gamepad';
@@ -64,7 +64,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const { species, skin } = current(initialState(HEROES, sel), HEROES);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
-  const valley = buildValleyWorld(scene, heightAt, buildHub);
+  const valley = buildValleyWorld(scene, heightAt, buildHub, pickMood());
   const world = valley;
   const stables = createStables(scene, heightAt, world.colliders);
   /** The horse being ridden, if any. */
@@ -73,8 +73,13 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let lastHorse: Horse | null = null;
   const canvas = document.querySelector('#app canvas') as HTMLCanvasElement;
   const cam = createThirdPersonCamera(camera, canvas, heightAt);
-  // the valley opens looking into the low sun, the meadow backlit
-  void valley.skyReady.then(() => cam.face(Math.atan2(-valley.sunDir.x, -valley.sunDir.z), 1));
+  // at golden hour the valley opens looking into the low sun, the meadow backlit; by day and by night
+  // the light comes over the shoulder, so the trees and flowers ahead are lit
+  if (!new URLSearchParams(location.search).has('yaw'))
+    void valley.skyReady.then(() => {
+      const into = Math.atan2(-valley.sunDir.x, -valley.sunDir.z);
+      cam.face(valley.mood === 'golden' ? into : into + Math.PI, 1);
+    });
   const input = createInput();
   // Emote wheel: B opens it; click or press 1-9/0 to play; B or Esc closes. Moving cancels an emote.
   const wheel = document.createElement('div');

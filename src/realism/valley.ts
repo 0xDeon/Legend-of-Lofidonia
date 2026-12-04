@@ -9,7 +9,7 @@ import type { Env } from '../world/env';
 import { quality } from '../engine/quality';
 import { postMood } from '../engine/post';
 import { createMeadow } from './meadow';
-import { createForest } from './forest';
+import { createForest, forestFill } from './forest';
 import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
 import { loadSky, SKIES } from './sky';
@@ -44,21 +44,45 @@ export const VALLEY_SPAWN = (() => {
   return { x: f.x - f.r * 0.55, z: f.z - f.r * 0.35 };
 })();
 
+/** Time of day the valley is shown at. */
+export type Mood = 'day' | 'golden' | 'night';
+
+/**
+ * Per-mood light, after the realism page: a photographed sky (its sun or moon sets the light's
+ * direction and colour), how much the sky fills the shade, and the haze.
+ */
+const MOODS: Record<Mood, { sky: string; sun: number; color?: [number, number, number]; warm?: number; env: number; bg: number; fill: number; haze: { aerial: number; ground: number; mist: number; mistHeight: number } }> = {
+  day: { sky: SKIES.day, sun: 3.2, color: [1, 0.96, 0.9], env: 0.7, bg: 1, fill: 0.3, haze: { aerial: 0.0008, ground: 0.0015, mist: 0.002, mistHeight: 2 } },
+  golden: { sky: SKIES.golden, sun: 5.2, warm: 0.35, env: 0.38, bg: 0.48, fill: 0.22, haze: { aerial: 0.0016, ground: 0.004, mist: 0.009, mistHeight: 2.6 } },
+  // moonlight: a cool, dim key light from the moon in the photograph, the starry sky as fill
+  night: { sky: 'rogland_clear_night', sun: 0.9, color: [0.62, 0.72, 1], env: 2.2, bg: 0.35, fill: 0.04, haze: { aerial: 0.0012, ground: 0.003, mist: 0.006, mistHeight: 2.2 } },
+};
+
+/** ?sky=day|golden|night picks the time of day; otherwise each visit opens at a random one. */
+export function pickMood(): Mood {
+  const want = new URLSearchParams(location.search).get('sky');
+  if (want === 'day' || want === 'golden' || want === 'night') return want;
+  const all: Mood[] = ['day', 'golden', 'night'];
+  return all[Math.floor(Math.random() * all.length)];
+}
+
 type Hub = { group: THREE.Group; update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number): void };
 
-export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: number) => number, buildHub: (c: Colliders) => Hub) {
+export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: number) => number, buildHub: (c: Colliders) => Hub, mood: Mood = 'day') {
+  const M = MOODS[mood];
   const colliders = new Colliders();
   const windDir = uniform(new THREE.Vector2(0.8, 0.6).normalize());
   const sunDirU = uniform(new THREE.Vector3(0.3, 0.2, 0.9).normalize());
   const sunColU = uniform(new THREE.Color(1, 0.8, 0.55));
   const push = uniform(new THREE.Vector3());
-  const env: Env = { night: 0, gold: 1, rain: 0, snow: 0, storm: 0, wind: 0.3, wet: 0, flash: 0, overcast: 0, sand: 0 };
-  postMood.gold.value = 1;
-  scene.environmentIntensity = 0.38;
-  scene.backgroundIntensity = 0.48;
+  const env: Env = { night: mood === 'night' ? 1 : 0, gold: mood === 'golden' ? 1 : 0, rain: 0, snow: 0, storm: 0, wind: 0.3, wet: 0, flash: 0, overcast: 0, sand: 0 };
+  postMood.gold.value = env.gold;
+  scene.environmentIntensity = M.env;
+  scene.backgroundIntensity = M.bg;
+  forestFill.value = M.fill;
   scene.fog = null;
 
-  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.8, 0.55), 5.2);
+  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.8, 0.55), M.sun);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(Math.max(2048, quality().shadowRes));
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
@@ -149,14 +173,16 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   });
   void ferns(scene, heightAt, windDir, spots);
 
-  // the photographed golden-hour sky lights everything; haze takes its colour
-  const skyReady = loadSky(SKIES.golden, { base: ASSETS, minSunY: 0.07 }).then(({ hdr, sunDir, sunColor }) => {
+  // the photographed sky lights everything; haze takes its colour
+  const skyReady = loadSky(M.sky, { base: ASSETS, minSunY: mood === 'day' ? 0.35 : 0.07 }).then(({ hdr, sunDir, sunColor }) => {
     scene.background = hdr;
     scene.environment = hdr;
     sunDirU.value.copy(sunDir);
-    sun.color.copy(sunColor).lerp(new THREE.Color(1, 0.72, 0.45), 0.35);
-    sunColU.value.copy(sun.color);
-    scene.fogNode = hazeFog({ sky: hdr, sunDir: sunDirU, sunColor: sunColU, heightTex, extent: EXT, aerial: 0.0016, ground: 0.004, falloff: 0.09, mist: 0.009, mistHeight: 2.6, brightness: scene.backgroundIntensity });
+    if (M.color) sun.color.setRGB(...M.color);
+    else sun.color.copy(sunColor).lerp(new THREE.Color(1, 0.72, 0.45), M.warm ?? 0);
+    // the light the plants' translucency reads: dimmed with the key light, so leaves never glow by moonlight
+    sunColU.value.copy(sun.color).multiplyScalar(Math.min(1, M.sun / 3.2));
+    scene.fogNode = hazeFog({ sky: hdr, sunDir: sunDirU, sunColor: sunColU, heightTex, extent: EXT, falloff: 0.09, ...M.haze, brightness: scene.backgroundIntensity });
   });
 
   const wildlife = createWildlife({ heightAt, meadow: () => 1, snow: () => 0, waterLevel: -100 }, []);
@@ -169,6 +195,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     colliders,
     /** Resolves once the sky (and so the sun's direction) has loaded. */
     skyReady,
+    mood,
     sunDir: sunDirU.value,
     underwater: false,
     wildlifeGroup: wildlife.group,
@@ -177,13 +204,13 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     env,
     forceWeather: (_: 'rain' | 'snow' | 'storm') => {},
     update(t: number, focus: THREE.Vector3, dt = 1 / 60, camera?: THREE.Camera) {
-      postMood.gold.value = 1;
+      postMood.gold.value = env.gold;
       push.value.copy(focus);
       if (camera) for (const u of updaters) u.update(camera.position);
       sun.target.position.copy(focus);
       sun.position.copy(focus).addScaledVector(sunDirU.value, 150);
       windNow.copy(windDir.value).multiplyScalar(0.6 + env.wind * 2.2);
-      hub.update(t, dt, windNow, camera as THREE.PerspectiveCamera | undefined, 0);
+      hub.update(t, dt, windNow, camera as THREE.PerspectiveCamera | undefined, env.night);
       wildlife.update(t, dt, focus, env, windNow, camera as THREE.PerspectiveCamera | undefined);
     },
   };

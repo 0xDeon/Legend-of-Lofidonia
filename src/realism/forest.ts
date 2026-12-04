@@ -305,6 +305,9 @@ export function createForest(opts: {
   };
 }
 
+/** Skylight scattered into the crowns (0..~0.3): high by day, near zero at night. */
+export const forestFill = uniform(0.25);
+
 type LeafOpts = { windDir: ReturnType<typeof mkV2>; sunColor: ReturnType<typeof mkC3>; snow?: THREE.Node<'float'>; leaves?: { map: THREE.Texture; lo: THREE.Color; hi: THREE.Color } };
 
 /** Leaves (or blossom cards): sway, colour varied across the forest, darker low in the crown and seen from below. */
@@ -326,8 +329,8 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
   const col = tex.rgb.mul(vec3(tint.r, tint.g, tint.b)).mul(mix(vec3(range[0].r, range[0].g, range[0].b), vec3(range[1].r, range[1].g, range[1].b), vary));
   // the bottom of the crown sits in its own shade, and a leaf seen from below is darker
   const h = positionGeometry.y.div(modelH).clamp(0, 1);
-  const low = mix(0.5, 1.0, smoothstep(0.25, 0.75, h));
-  const under = mix(1.0, 0.72, smoothstep(0.1, -0.6, normalWorld.y));
+  const low = mix(0.72, 1.0, smoothstep(0.25, 0.75, h));
+  const under = mix(1.0, 0.86, smoothstep(0.1, -0.6, normalWorld.y));
   const lit = col.mul(low).mul(under);
   m.colorNode = vec4(o.snow ? mix(lit, vec3(0.9, 0.93, 0.97), smoothstep(0.15, 0.6, normalWorld.y).mul(o.snow)) : lit, alpha);
   // sway: the crown rocks slowly, each leaf flutters; both grow toward the top of the tree
@@ -354,7 +357,9 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
   if (DBG.get('nn') !== '0') m.normalNode = normalViewGeometry.mul(faceDirection);
   // light coming through the canopy: a floor of transmitted sun- and skylight, so shaded leaves
   // under a crown stay leaf-coloured rather than black
-  m.emissiveNode = col.mul(low).mul(o.sunColor).mul(0.12);
+  // plus skylight scattered into the crown (forestFill, set per time of day), so the shaded side of a
+  // crown reads as green leaves, not a black mass
+  m.emissiveNode = col.mul(low).mul(o.sunColor.mul(0.12).add(vec3(0.78, 0.88, 1.0).mul(forestFill)));
   // sunlight through the leaves
   translucent(m, 0.45, 4, 0.2);
   // unlit copy for baking impostors
