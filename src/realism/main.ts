@@ -12,7 +12,7 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { fbm, rng } from '../world/noise';
-import { createBlades } from './blades';
+import { createMeadow } from './meadow';
 
 /**
  * Realism slice: one small meadow valley at golden hour, built only from scanned (Poly Haven, CC0)
@@ -21,14 +21,14 @@ import { createBlades } from './blades';
  */
 
 const q = new URLSearchParams(location.search);
+/** ?sky=day: clear midday sky (to compare with Grassworks); default is golden hour. */
+const DAY = q.get('sky') === 'day';
 const ASSETS = '/realism';
-const GRASS_N = Number(q.get('n') ?? 600000);
-const GRASS_R = 42;
 
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMapping = q.get('tm') === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = Number(q.get('exp') ?? 0.75);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -68,9 +68,10 @@ function buildGround() {
   const uvNear = wp.mul(0.33);
   const uvFar = wp.mul(0.045);
   // near: forest floor under the grass; far: a meadow seen from above, so the land reads as grass where the clumps end
-  const k = smoothstep(26.0, 48.0, length(wp));
+  const k = smoothstep(60.0, 90.0, length(wp));
   const macro = mx_noise_float(vec3(wp.mul(0.03), 0.0)).mul(0.5).add(0.5);
-  const dNear = texture(near.d, uvNear).rgb.mul(vec3(0.8, 0.85, 0.7));
+  // under the grass the soil is dark: shaded, damp, littered with dead blades
+  const dNear = texture(near.d, uvNear).rgb.mul(vec3(0.32, 0.34, 0.2));
   // two scales of the aerial scan, pulled toward one meadow colour, so no tile repeats across the hills
   const dFar = mix(texture(far.d, uvFar).rgb.add(texture(far.d, wp.mul(0.0113).add(0.37)).rgb).mul(0.5), vec3(0.2, 0.2, 0.09), 0.45).mul(vec3(0.85, 0.95, 0.75));
   mat.colorNode = mix(dNear, dFar, k).mul(mix(0.78, 1.1, macro));
@@ -85,7 +86,7 @@ function buildGround() {
 // ---------------------------------------------------------------- sky and sun
 async function loadSky() {
   const loader = new HDRLoader().setDataType(THREE.FloatType);
-  const hdr = await loader.loadAsync(`${ASSETS}/grasslands_sunset.hdr`);
+  const hdr = await loader.loadAsync(`${ASSETS}/${DAY ? 'kloofendal_48d_partly_cloudy_puresky' : 'grasslands_sunset'}.hdr`);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   // the sun is the brightest texel: aim the light from there, so shadows agree with the sky
   const { data, width, height } = hdr.image as { data: Float32Array; width: number; height: number };
@@ -200,12 +201,12 @@ async function main() {
   const { hdr, sunDir } = await loadSky();
   scene.background = hdr;
   scene.environment = hdr;
-  scene.environmentIntensity = Number(q.get('env') ?? 0.9);
+  scene.environmentIntensity = Number(q.get('env') ?? 0.7);
   scene.backgroundIntensity = 1;
   sunDirU.value.copy(sunDir);
-  scene.fog = new THREE.FogExp2(new THREE.Color(0.78, 0.66, 0.52), Number(q.get('fog') ?? 0.0022));
+  scene.fog = new THREE.FogExp2(DAY ? new THREE.Color(0.72, 0.8, 0.9) : new THREE.Color(0.78, 0.66, 0.52), Number(q.get('fog') ?? (DAY ? 0.0012 : 0.0022)));
 
-  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.78, 0.55), Number(q.get('sun') ?? 3.2));
+  const sun = new THREE.DirectionalLight(DAY ? new THREE.Color(1, 0.96, 0.9) : new THREE.Color(1, 0.78, 0.55), Number(q.get('sun') ?? 3.2));
   sun.position.copy(sunDir).multiplyScalar(120);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
@@ -220,10 +221,17 @@ async function main() {
 
   scene.add(buildGround());
 
-  // grass: individual blades, thick in the meadow with thinner, shorter patches
-  const patchy = (x: number, z: number) => THREE.MathUtils.smoothstep(fbm(x * 0.07 + 7, z * 0.07, 3) * 0.6 + fbm(x * 0.35, z * 0.35, 2) * 0.4, -0.45, 0.2);
-  const blades = createBlades({ count: GRASS_N, radius: GRASS_R, heightAt, density: (x, z) => 0.35 + patchy(x, z) * 0.65, windDir, sunDir: sunDirU, sunColor: sunColU });
-  scene.add(blades.mesh);
+  // grass: Grassworks-style meadow following the camera; height comes from a baked map
+  const EXT = 350;
+  const HN = 512;
+  const hd = new Uint16Array(HN * HN);
+  for (let j = 0; j < HN; j++)
+    for (let i = 0; i < HN; i++) hd[j * HN + i] = THREE.DataUtils.toHalfFloat(heightAt(-EXT + ((i + 0.5) / HN) * EXT * 2, -EXT + ((j + 0.5) / HN) * EXT * 2));
+  const heightTex = new THREE.DataTexture(hd, HN, HN, THREE.RedFormat, THREE.HalfFloatType);
+  heightTex.magFilter = heightTex.minFilter = THREE.LinearFilter;
+  heightTex.needsUpdate = true;
+  const push = uniform(new THREE.Vector3());
+  scene.add(createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: Number(q.get('n') ?? 1) }));
   // flowers in drifts, ferns and rocks where the land rises
   const flowers = [...(await parts('celandine_01')), ...(await parts('dandelion_01'))].filter((p) => p.geo.attributes.position.count <= 5000);
   scene.add(
@@ -291,6 +299,13 @@ async function main() {
       camera.position.set(at.x, heightAt(at.x, at.z) + 1.6, at.z);
       controls.target.set(s.x * 20, heightAt(s.x * 20, s.z * 20) + 1, s.z * 20);
     },
+    // knee height in the grass, like the Grassworks video
+    low: () => {
+      const s = new THREE.Vector3(-sunFlat.z, 0, sunFlat.x);
+      camera.position.set(0, heightAt(0, 0) + 0.75, 0);
+      const look = s.clone().multiplyScalar(12);
+      controls.target.set(look.x, heightAt(look.x, look.z) + 0.2, look.z);
+    },
     high: () => {
       camera.position.set(-sunFlat.x * 30, heightAt(-sunFlat.x * 30, -sunFlat.z * 30) + 9, -sunFlat.z * 30);
       controls.target.set(0, 1, 0);
@@ -318,7 +333,9 @@ async function main() {
     // grade after tone mapping: a little warmth in the highlights, cooler shadows, gentle vignette
     const mapped = renderOutput(focused);
     const lum = dot(mapped.rgb, vec3(0.2126, 0.7152, 0.0722));
-    const graded = mix(mapped.rgb.mul(vec3(0.96, 1.0, 1.05)), mapped.rgb.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.2, 0.8, lum));
+    const split = mix(mapped.rgb.mul(vec3(0.96, 1.0, 1.05)), mapped.rgb.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.2, 0.8, lum));
+    // a touch more saturation, as Grassworks and neon-zenith grade
+    const graded = mix(vec3(dot(split, vec3(0.2126, 0.7152, 0.0722))), split, 1.12);
     const vig = smoothstep(1.15, 0.35, length(screenUV.sub(0.5).mul(vec2(1.0, 0.8))));
     final = film(vec4(graded.mul(mix(0.8, 1.0, vig)), 1.0), float(0.06));
     post.outputColorTransform = false;
@@ -329,11 +346,12 @@ async function main() {
   let last = performance.now();
   renderer.setAnimationLoop(() => {
     controls.update();
+    push.value.copy(controls.target);
     post.render();
     frames++;
     const now = performance.now();
     if (now - last > 1000) {
-      hud.textContent = `${frames} fps  ${(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2'}  grass ${GRASS_N}`;
+      hud.textContent = `${frames} fps  ${(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2'}`;
       frames = 0;
       last = now;
     }
