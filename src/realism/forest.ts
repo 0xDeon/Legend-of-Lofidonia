@@ -22,12 +22,78 @@ const MODELS: { preset: string; seed: number; height: [number, number] }[] = [
 
 type Spot = { x: number; z: number };
 
+/** Distance bands (m) for the three detail levels. */
+const BANDS = [45, 110];
+
+/**
+ * Builds one EZ-Tree model and records where each branch level's triangles end in the index
+ * buffer. EZ-Tree builds branches breadth-first, so "trunk + first limbs" is a prefix of it.
+ */
+function buildTree(m: { preset: string; seed: number }, segments?: number[]) {
+  const tree = new Tree();
+  tree.loadPreset(m.preset);
+  tree.options.seed = m.seed;
+  if (segments) segments.forEach((v, i) => ((tree.options.branch.segments as unknown as Record<number, number>)[i] = v));
+  const t = tree as unknown as { generateBranch: (b: { level: number }) => void; branches: { indices: number[] } };
+  const orig = t.generateBranch.bind(tree);
+  const levelEnd: number[] = [];
+  t.generateBranch = (b) => {
+    orig(b);
+    levelEnd[b.level] = t.branches.indices.length;
+  };
+  tree.generate();
+  tree.updateMatrixWorld(true);
+  return { tree, levelEnd };
+}
+
+/**
+ * Thins a leaf cloud for distance: keeps one leaf in `keep` and grows it about its stem so the
+ * crown keeps its coverage. EZ-Tree leaves are double quads (8 vertices each) laid out in order.
+ */
+function thinLeaves(src: THREE.BufferGeometry, keep: number, grow: number) {
+  const pos = src.attributes.position.array as Float32Array;
+  const nor = src.attributes.normal.array as Float32Array;
+  const uvA = src.attributes.uv.array as Float32Array;
+  const out = Math.floor(pos.length / 24 / keep);
+  const P = new Float32Array(out * 24);
+  const N = new Float32Array(out * 24);
+  const U = new Float32Array(out * 16);
+  const I: number[] = [];
+  for (let o = 0; o < out; o++) {
+    const l = o * keep;
+    const bx = (pos[l * 24 + 3] + pos[l * 24 + 6]) / 2;
+    const by = (pos[l * 24 + 4] + pos[l * 24 + 7]) / 2;
+    const bz = (pos[l * 24 + 5] + pos[l * 24 + 8]) / 2;
+    for (let v = 0; v < 8; v++) {
+      const si = l * 24 + v * 3;
+      const di = o * 24 + v * 3;
+      P[di] = bx + (pos[si] - bx) * grow;
+      P[di + 1] = by + (pos[si + 1] - by) * grow;
+      P[di + 2] = bz + (pos[si + 2] - bz) * grow;
+      N.set(nor.subarray(si, si + 3), di);
+      U.set(uvA.subarray(l * 16 + v * 2, l * 16 + v * 2 + 2), o * 16 + v * 2);
+    }
+    const b = o * 8;
+    I.push(b, b + 1, b + 2, b, b + 2, b + 3, b + 4, b + 5, b + 6, b + 4, b + 6, b + 7);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  g.setIndex(I);
+  return g;
+}
+
 /**
  * A forest from six EZ-Tree models instanced hundreds of times, as in the forest scene the user
  * pointed at. EZ-Tree builds the geometry and supplies its CC0 bark and leaf textures; the materials
  * are our own node materials, because EZ-Tree's wind is an onBeforeCompile hook that WebGPU ignores.
  * Leaves sway (more at the tips of the crown), are lit through from behind, and everything casts
  * shadows so the canopy throws dappled light on the grass.
+ *
+ * Three detail levels per model: full up close; coarser bark and a third of the leaves (grown to
+ * cover) in the middle distance; trunk, main limbs and an eighth of the leaves far away.
+ * `update(cameraPosition)` re-sorts the trees into levels as the camera moves.
  */
 export function createForest(opts: {
   heightAt: (x: number, z: number) => number;
@@ -40,40 +106,89 @@ export function createForest(opts: {
   const r = rng(404);
   const per: Spot[][] = MODELS.map(() => []);
   for (const s of opts.spots) per[Math.floor(r() * MODELS.length)].push(s);
-  let verts = 0;
+  type Lod = { meshes: THREE.InstancedMesh[]; verts: number };
+  const models: { mats: THREE.Matrix4[]; pos: THREE.Vector3[]; lods: Lod[] }[] = [];
+  let fullVerts = 0;
   MODELS.forEach((m, i) => {
     if (!per[i].length) return;
-    const tree = new Tree();
-    tree.loadPreset(m.preset);
-    tree.options.seed = m.seed;
-    tree.generate();
-    tree.updateMatrixWorld(true);
+    const n = per[i].length;
+    const { tree } = buildTree(m);
     const box = new THREE.Box3().setFromObject(tree);
     const modelH = box.max.y - box.min.y;
     const bark = tree.branchesMesh.material as THREE.MeshPhongMaterial;
     const leaf = tree.leavesMesh.material as THREE.MeshPhongMaterial;
     const barkMat = new THREE.MeshStandardNodeMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: (bark as unknown as { roughnessMap: THREE.Texture | null }).roughnessMap, color: bark.color, metalness: 0 });
     const leafMat = leafMaterial(leaf, modelH, opts);
-    const meshes = [
-      new THREE.InstancedMesh(tree.branchesMesh.geometry as unknown as THREE.BufferGeometry, barkMat, per[i].length),
-      new THREE.InstancedMesh(tree.leavesMesh.geometry as unknown as THREE.BufferGeometry, leafMat, per[i].length),
+    const fullBark = tree.branchesMesh.geometry as unknown as THREE.BufferGeometry;
+    const fullLeaves = tree.leavesMesh.geometry as unknown as THREE.BufferGeometry;
+    const mid = buildTree(m, [4, 3, 3, 3]);
+    const midBark = mid.tree.branchesMesh.geometry as unknown as THREE.BufferGeometry;
+    const farBark = midBark.clone();
+    farBark.setIndex(Array.from(midBark.index!.array as ArrayLike<number>).slice(0, mid.levelEnd[1] ?? midBark.index!.count));
+    const geos: [THREE.BufferGeometry, THREE.BufferGeometry][] = [
+      [fullBark, fullLeaves],
+      [midBark, thinLeaves(fullLeaves, 3, 1.55)],
+      [farBark, thinLeaves(fullLeaves, 8, 2.4)],
     ];
-    verts += (tree.branchesMesh.geometry.attributes.position.count + tree.leavesMesh.geometry.attributes.position.count) * per[i].length;
-    const m4 = new THREE.Matrix4();
+    const lods: Lod[] = geos.map(([b, l], level) => {
+      const meshes = [new THREE.InstancedMesh(b, barkMat, n), new THREE.InstancedMesh(l, leafMat, n)];
+      for (const mesh of meshes) {
+        mesh.castShadow = level < 2;
+        mesh.receiveShadow = true;
+        mesh.count = 0;
+        mesh.frustumCulled = false;
+        group.add(mesh);
+      }
+      // the far bark draws only a prefix of its index buffer, so count drawn triangles' vertices
+      const bv = level === 2 ? Math.round(b.attributes.position.count * (b.index!.count / midBark.index!.count)) : b.attributes.position.count;
+      return { meshes, verts: bv + l.attributes.position.count };
+    });
+    fullVerts += lods[0].verts * n;
+    const mats: THREE.Matrix4[] = [];
+    const pos: THREE.Vector3[] = [];
     const qq = new THREE.Quaternion();
-    per[i].forEach((s, n) => {
+    for (const s of per[i]) {
       const h = m.height[0] + r() * (m.height[1] - m.height[0]);
       const k = h / modelH;
       qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * Math.PI * 2);
-      m4.compose(new THREE.Vector3(s.x, opts.heightAt(s.x, s.z) - 0.15, s.z), qq, new THREE.Vector3(k, k * (0.92 + r() * 0.16), k));
-      for (const mesh of meshes) mesh.setMatrixAt(n, m4);
-    });
-    for (const mesh of meshes) {
-      mesh.castShadow = mesh.receiveShadow = true;
-      group.add(mesh);
+      const p = new THREE.Vector3(s.x, opts.heightAt(s.x, s.z) - 0.15, s.z);
+      mats.push(new THREE.Matrix4().compose(p, qq, new THREE.Vector3(k, k * (0.92 + r() * 0.16), k)));
+      pos.push(p);
     }
+    models.push({ mats, pos, lods });
   });
-  return { group, verts };
+
+  const last = new THREE.Vector3(1e9, 0, 0);
+  let verts = 0;
+  function update(cam: THREE.Vector3) {
+    if (last.distanceToSquared(cam) < 9) return;
+    last.copy(cam);
+    verts = 0;
+    for (const md of models) {
+      const counts = [0, 0, 0];
+      md.pos.forEach((p, i) => {
+        const d = Math.hypot(p.x - cam.x, p.z - cam.z);
+        const level = d < BANDS[0] ? 0 : d < BANDS[1] ? 1 : 2;
+        for (const mesh of md.lods[level].meshes) mesh.setMatrixAt(counts[level], md.mats[i]);
+        counts[level]++;
+      });
+      md.lods.forEach((lod, level) => {
+        verts += lod.verts * counts[level];
+        for (const mesh of lod.meshes) {
+          mesh.count = counts[level];
+          mesh.instanceMatrix.needsUpdate = true;
+        }
+      });
+    }
+  }
+  return {
+    group,
+    update,
+    fullVerts,
+    get verts() {
+      return verts;
+    },
+  };
 }
 
 function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: { windDir: ReturnType<typeof mkV2>; sunDir: ReturnType<typeof mkV3>; sunColor: ReturnType<typeof mkC3> }) {

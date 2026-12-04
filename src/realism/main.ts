@@ -262,7 +262,6 @@ async function main() {
   }
   const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU });
   scene.add(forest.group);
-  console.warn(`forest: ${spots.length} trees, ${(forest.verts / 1e6).toFixed(1)}M verts`);
   if (FOREST) {
     // light shafts where the sun gets through: between trees at the clearing's edge and in the woods
     const shaftR = rng(19);
@@ -380,13 +379,14 @@ async function main() {
   renderer.setAnimationLoop(() => {
     controls.update();
     push.value.copy(controls.target);
+    forest.update(camera.position);
     sun.target.position.copy(controls.target);
     sun.position.copy(controls.target).addScaledVector(sunDir, 150);
     post.render();
     frames++;
     const now = performance.now();
     if (now - last > 1000) {
-      hud.textContent = `${frames} fps  ${(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2'}`;
+      hud.textContent = `${frames} fps  ${(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2'}  trees ${(forest.verts / 1e6).toFixed(1)}M verts`;
       frames = 0;
       last = now;
     }
@@ -396,6 +396,8 @@ async function main() {
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
   });
+  forest.update(camera.position);
+  console.warn(`forest: ${spots.length} trees, ${(forest.fullVerts / 1e6).toFixed(1)}M verts at full detail, ${(forest.verts / 1e6).toFixed(1)}M with LOD`);
   (window as unknown as { __ready: boolean }).__ready = true;
 }
 
