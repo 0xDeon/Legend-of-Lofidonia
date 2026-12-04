@@ -190,9 +190,9 @@ export function createCherryGrove(opts: {
     sunDir: opts.sunDir,
     sunColor: opts.sunColor,
     models: CHERRY,
-    leaves: { map: blossomTexture(), lo: new THREE.Color(0.9, 0.84, 0.87), hi: new THREE.Color(1.05, 1.0, 1.02) },
+    leaves: { map: blossomTexture(), lo: new THREE.Color(1.0, 0.82, 0.8), hi: new THREE.Color(1.1, 1.0, 0.95) },
     // white-pink to deeper pink, tree by tree
-    tint: (rr) => new THREE.Color(1.04, 1.0, 1.02).lerp(new THREE.Color(1.0, 0.6, 0.74), Math.pow(rr(), 1.4)),
+    tint: (rr) => new THREE.Color(1.06, 1.0, 0.98).lerp(new THREE.Color(1.05, 0.62, 0.7), Math.pow(rr(), 1.4)),
     barkTint: new THREE.Color(0.3, 0.24, 0.23),
     moss: true,
     lean: 0.12,

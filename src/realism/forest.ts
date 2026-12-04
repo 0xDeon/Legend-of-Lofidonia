@@ -325,7 +325,13 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
   const th = (DBG.get('flip') === '0' ? float(0) : float(1)).mul(sin(time.mul(card.w.mul(2.2).add(1.4)).add(card.w.mul(60.0))).mul(mix(0.25, 0.6, h)));
   const rel = positionGeometry.sub(card.xyz);
   const flipped = rel.mul(cos(th)).add(cross(k, rel).mul(sin(th))).add(k.mul(dot(k, rel)).mul(float(1).sub(cos(th)))).add(card.xyz);
-  m.positionNode = flipped.add(vec3(o.windDir.x.mul(amt), flutter.mul(0.5).mul(h), o.windDir.y.mul(amt)));
+  // the flip is in model space, so it goes in before the instance transform (positionNode runs after it)
+  const setupPosition = m.setupPosition.bind(m);
+  m.setupPosition = (builder) => {
+    positionLocal.assign(flipped);
+    return setupPosition(builder);
+  };
+  m.positionNode = positionLocal.add(vec3(o.windDir.x.mul(amt), flutter.mul(0.5).mul(h), o.windDir.y.mul(amt)));
   // the crown-shaped normals hold on both sides of the card
   if (DBG.get('nn') !== '0') m.normalNode = normalViewGeometry;
   // sunlight through the leaves
