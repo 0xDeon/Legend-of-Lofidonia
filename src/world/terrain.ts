@@ -41,7 +41,14 @@ function lerp2(get: (k: number) => number, size: number, step: number, x: number
   return (get(k) * (1 - tx) + get(k + 1) * tx) * (1 - tz) + (get(k + size) * (1 - tx) + get(k + size + 1) * tx) * tz;
 }
 
+let heightOverride: ((x: number, z: number) => number) | null = null;
+/** Replace the land's height everywhere (the realism valley world), or null for the baked world. */
+export function setHeightOverride(fn: ((x: number, z: number) => number) | null) {
+  heightOverride = fn;
+}
+
 export function heightAt(x: number, z: number): number {
+  if (heightOverride) return heightOverride(x, z);
   const g = heights;
   if (!g) return exactHeight(x, z);
   return lerp2((k) => g[k], N, GEN.hStep, x, z);

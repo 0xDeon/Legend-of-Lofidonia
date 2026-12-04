@@ -184,7 +184,7 @@ function scatter(seed: number, count: number, ok: (x: number, z: number, h: numb
   return out;
 }
 
-function buildHub(colliders: Colliders) {
+export function buildHub(colliders: Colliders) {
   const g = new THREE.Group();
   const y = HUB_HEIGHT;
 
