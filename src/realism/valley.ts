@@ -89,13 +89,16 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
 
   const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.8, 0.55), M.sun);
   sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(Math.max(2048, quality().shadowRes));
+  // how much the graphics setting lets us draw (low suits built-in laptop graphics)
+  const Q = quality();
+  const props = Math.min(1, Q.propDensity);
+  sun.shadow.mapSize.setScalar(Q.shadowRes);
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
   sc.near = 1;
   sc.far = 600;
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
-  const csm = new CSMShadowNode(sun, { cascades: 3, maxFar: 140, mode: 'practical', lightMargin: 120 });
+  const csm = new CSMShadowNode(sun, { cascades: Q.shadowRes <= 1024 ? 1 : Q.ao ? 3 : 2, maxFar: 140 * Math.min(1, Q.shadowDistance), mode: 'practical', lightMargin: 120 });
   csm.fade = true;
   sun.shadow.shadowNode = csm;
   scene.add(sun, sun.target);
@@ -104,7 +107,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   const spots: { x: number; z: number; h?: number }[] = [];
   const fr = rng(808);
   const CLEAR = 30;
-  for (let tries = 0; spots.length < 280 && tries < 90000; tries++) {
+  for (let tries = 0; spots.length < Math.round(280 * props) && tries < 90000; tries++) {
     const a = fr() * Math.PI * 2;
     const d = 10 + Math.sqrt(fr()) * 170;
     const x = Math.cos(a) * d;
@@ -118,7 +121,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     if (bw.alpine + bw.desert + bw.marsh + bw.deadwood > 0.3) continue;
     spots.push(fr() < 0.33 ? { x, z, h: 6 + fr() * 6 } : { x, z });
   }
-  const biomeSpots = placeBiomes(heightAt);
+  const biomeSpots = placeBiomes(heightAt, props);
   // leaf litter where the trees stand thick: trees binned on a 10 m grid, neighbours counted in
   const cells = new Map<string, number>();
   for (const t of [...spots, ...biomeSpots.deadwood]) {
@@ -176,7 +179,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   heightTex.magFilter = heightTex.minFilter = THREE.LinearFilter;
   heightTex.needsUpdate = true;
 
-  const meadow = createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: 1, lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }, { x: 0, z: 0, r: 26, k: 0.5 }],
+  const meadow = createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: Math.max(0.4, Math.min(1, Q.grassDensity)), lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }, { x: 0, z: 0, r: 26, k: 0.5 }],
     // no grass on snow or sand; sparse in the dead woods and the marsh, so the water reads open
     density: (xz) => {
       const B = regions.sample(xz);
@@ -206,7 +209,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   water.position.set(-230, MARSH_WATER, 0);
   water.name = 'water';
   scene.add(water);
-  const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push }));
+  const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, density: Math.max(0.4, Math.min(1, Q.flowerDensity)) }));
   for (const f of fields) scene.add(Object.assign(f.group, { name: 'fields' }));
   const grove = createCherryGrove({ heightAt, windDir, sunDir: sunDirU, sunColor: sunColU });
   grove.group.name = 'grove';
@@ -215,7 +218,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   const updaters: { update(cam: THREE.Vector3): void }[] = [forest, ...biomeForests, grove, ...fields];
   const rr = rng(9);
   const rockSpots: RockSpot[] = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < Math.round(40 * props); i++) {
     const a = rr() * Math.PI * 2;
     const d = 34 + rr() * 110;
     rockSpots.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: 0.4 + rr() * rr() * 2.6, model: i % 7 });
@@ -223,7 +226,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   for (const t of spots.slice(0, 30)) rockSpots.push({ x: t.x + (rr() - 0.5) * 3, z: t.z + (rr() - 0.5) * 3, s: 0.3 + rr() * 0.6, model: 1 + Math.floor(rr() * 6) });
   // boulders in the desert, and snow-capped rocks on the mountains
   const snowRocks: RockSpot[] = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < Math.round(90 * props); i++) {
     const a = rr() * Math.PI * 2;
     const d = 160 + rr() * 130;
     const x = Math.cos(a) * d;
@@ -243,7 +246,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     scene.add(rocks.group);
     updaters.push(rocks);
   });
-  void ferns(scene, heightAt, windDir, spots);
+  if (Q.post) void ferns(scene, heightAt, windDir, spots);
   // scanned grass tufts, celandine, dandelions and ferns round the player, kept to the green land
   if (quality().grassDensity >= 0.75)
     void createGroundCover({
@@ -317,12 +320,13 @@ const SOFT: Record<BiomeName, number[]> = { desert: [5], alpine: [], marsh: [2, 
 const PLANT: Record<BiomeName, { n: number; gap: number }> = { desert: { n: 70, gap: 9 }, alpine: { n: 120, gap: 6 }, marsh: { n: 90, gap: 5 }, deadwood: { n: 80, gap: 6 } };
 
 /** Scatters each biome's trees through its sector of the ring, inside the play area. */
-function placeBiomes(heightAt: (x: number, z: number) => number) {
+function placeBiomes(heightAt: (x: number, z: number) => number, props = 1) {
   const r = rng(4242);
   const out = {} as Record<BiomeName, { x: number; z: number; model?: number }[]>;
   for (const name of Object.keys(PLANT) as BiomeName[]) {
     const list: { x: number; z: number; model?: number }[] = [];
-    const { n, gap } = PLANT[name];
+    const { gap } = PLANT[name];
+    const n = Math.round(PLANT[name].n * props);
     const models = BIOME_TREES[name].length;
     for (let tries = 0; list.length < n && tries < n * 200; tries++) {
       const a = r() * Math.PI * 2;
