@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
 import {
-  float, mix, mrt, normalView, output, pass, renderOutput, sample, screenUV, uniform, vec3, vec4,
+  bitAnd, float, floatBitsToUint, mix, mrt, normalView, output, pass, renderOutput, sample, screenUV, select, uint, uniform, vec3, vec4,
   packNormalToRGB, unpackRGBToNormal,
 } from 'three/tsl';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
@@ -23,6 +23,11 @@ export type Post = {
 
 /** How golden the light is (0 day, 1 sunset), set by the world each frame; drives bloom and grade. */
 export const postMood = { gold: uniform(0) };
+
+/** NaN or infinity? Checked on the bits: shader compilers may assume floats are finite and fold `x != x` away. */
+const finite = (v: Node<'float'>) => bitAnd(floatBitsToUint(v) as unknown as Node<'uint'>, uint(0x7f800000)).notEqual(uint(0x7f800000));
+/** A non-finite channel becomes 0, so one bad pixel cannot spread through the bloom blur and black out the frame. */
+const clean = (c: Node<'vec3'>) => vec3(select(finite(c.x), c.x, 0), select(finite(c.y), c.y, 0), select(finite(c.z), c.z, 0)).min(60000);
 
 export function createPost(renderer: THREE.WebGPURenderer, samples: number): Post {
   const settings = { debug: 0, exposure: 0.75, ao: 0.85, bloom: 0.18, contrast: 1.08, saturation: 1.1, vignette: 0.35 };
@@ -51,9 +56,10 @@ export function createPost(renderer: THREE.WebGPURenderer, samples: number): Pos
       const aoPass = ao(depth, sample((uv) => unpackRGBToNormal(nrm.sample(uv))), camera);
       aoPass.resolutionScale = 0.5;
       aoPass.radius.value = 1.2;
-      occ = aoPass.getTextureNode().sample(screenUV).r;
+      const o = aoPass.getTextureNode().sample(screenUV).r;
+      occ = select(finite(o), o, 1);
     }
-    const lit = vec4(color.rgb.mul(mix(float(1), occ, u.ao)), color.a);
+    const lit = vec4(clean(color.rgb as unknown as Node<'vec3'>).mul(mix(float(1), occ, u.ao)), color.a);
     // bloom and grade from the realism page, blended from its day look to its golden-hour look
     bloomNode = q.bloom ? bloom(lit, GRADE.day.bloom[0], GRADE.day.bloom[1], GRADE.day.bloom[2]) : null;
     const mapped = renderOutput(bloomNode ? lit.add(bloomNode) : lit) as unknown as Node<'vec4'>;
