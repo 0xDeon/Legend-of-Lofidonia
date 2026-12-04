@@ -5,6 +5,7 @@ import type { NatureInputs } from './nature';
 import { BLOSSOM, BLOSSOM_PLOTS } from '../blossomField';
 import { WORLD_HALF } from '../worldgen';
 import { wind } from '../wind';
+import { quality } from '../../engine/quality';
 
 const HN = 2048;
 
@@ -37,8 +38,20 @@ export function regionHeightTex(heightAt: (x: number, z: number) => number, area
 export function createBlossomFields(heightAt: (x: number, z: number) => number, heightTex: THREE.Texture, inputs: NatureInputs) {
   const { sunDir, sunColor, push } = inputs;
   const group = new THREE.Group();
+  const qs = quality();
   const fields = BLOSSOM_PLOTS.filter((p) => p.kind !== 'cherry').map((p) =>
-    createFlowerField({ field: { kind: p.kind as 'lily' | 'whiteRose' | 'redRose', x: p.x, z: p.z, r: p.r, ground: p.ground }, heightTex, extent: WORLD_HALF, windDir: wind.dir, sunDir, sunColor, push }),
+    createFlowerField({
+      field: { kind: p.kind as 'lily' | 'whiteRose' | 'redRose', x: p.x, z: p.z, r: p.r, ground: p.ground },
+      heightTex,
+      extent: WORLD_HALF,
+      windDir: wind.dir,
+      sunDir,
+      sunColor,
+      push,
+      density: qs.flowerDensity,
+      // detail distances follow the flower range setting (44 m is the high preset)
+      bands: [10 * (qs.flowerRange / 44), 30 * (qs.flowerRange / 44)],
+    }),
   );
   for (const f of fields) group.add(f.group);
   const plot = BLOSSOM_PLOTS.find((p) => p.kind === 'cherry')!;

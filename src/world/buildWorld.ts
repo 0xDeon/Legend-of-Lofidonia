@@ -471,6 +471,7 @@ async function addVegetation(
         const spots = all.map((p) => ({ x: p.x, z: p.z, s: spec.height[0] + r() * (spec.height[1] - spec.height[0]), yaw: p.rot, model: rs.model }));
         const qs = quality();
         const rocks = await createRocks({ spots, heightAt, far: spec.far * qs.drawDistance, bands: [Math.min(25, spec.far * 0.15) * qs.detailDistance, Math.min(70, spec.far * 0.4) * qs.detailDistance], snow: rs.snow ? float(1) : undefined });
+        rocks.group.name = `rocks:${spec.pack}`;
         scene.add(rocks.group);
         realism.forests.push(rocks);
         if (spec.collide) for (const p of spots) colliders.add(p.x, p.z, spec.collide * p.s);
@@ -485,6 +486,7 @@ async function addVegetation(
         forest.group.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) for (const m of ([] as THREE.Material[]).concat((o as THREE.Mesh).material)) seeThrough(m);
         });
+        forest.group.name = `forest:${spec.pack}`;
         scene.add(forest.group);
         realism.forests.push(forest);
         if (spec.height[1] > 5) {
@@ -577,8 +579,9 @@ export function buildWorld(scene: THREE.Scene) {
   const grass = createGrass(WORLD_HALF, heightAt, grassAt, landLight.texture, clearings, newGrass, !realGrass);
   const meadow = createWorldMeadow(heightAt, grass.grassTex, nature.inputs);
   if (realGrass) {
+    meadow.mesh.name = 'meadow';
     scene.add(meadow.mesh);
-    void createWorldCover(meadow.heightTex, meadow.density).then((g) => g && scene.add(g));
+    void createWorldCover(meadow.heightTex, meadow.density).then((g) => g && scene.add(Object.assign(g, { name: 'cover' })));
   }
   const wildlife = createWildlife({
     heightAt,
@@ -591,6 +594,7 @@ export function buildWorld(scene: THREE.Scene) {
   const blossom = createBlossom(grass.uniforms);
   const blossomFields = createBlossomFields(heightAt, meadow.heightTex, nature.inputs);
   const haze = devQ.get('fog') === 'old' ? null : createHaze(scene, fog, nature.inputs, meadow.heightTex);
+  blossomFields.group.name = 'blossom';
   scene.add(blossomFields.group);
   for (const t of blossomFields.trees) colliders.add(t.x, t.z, 0.4);
   scene.add(blossom.mesh);
