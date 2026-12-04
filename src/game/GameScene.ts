@@ -25,6 +25,7 @@ import { createStory } from '../story/story';
 import { createStables, horseGait, makeHorse, seatRider, STABLES, unseatRider, type Horse, type HorseBody } from './stables';
 import type { HorseRig } from './horseRig';
 import { createGameAudio } from './gameAudio';
+import { createHorseAudio } from './horseAudio';
 import { audio } from '../engine/audio';
 import { createCombatFx } from './combatFx';
 import { mounts } from './weaponMounts';
@@ -68,6 +69,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const valley = buildValleyWorld(scene, heightAt, buildHub, pickMood());
   const world = valley;
   const stables = createStables(scene, heightAt, world.colliders);
+  const horseSounds = createHorseAudio(heightAt);
   /** The horse being ridden, if any. */
   let riding: Horse | null = null;
   /** The horse last ridden: the one that comes when you whistle. */
@@ -219,6 +221,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   /** J, or hold d-pad down: whistle, and your horse runs over to stand beside you. */
   function whistle() {
     if (!hero || deadUntil || riding) return;
+    horseSounds.whistle();
     const h = stables.call(player, lastHorse);
     if (!h) return;
     lastHorse = h;
@@ -295,7 +298,6 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     const dir = target.clone().setY(target.y + fall).sub(nock).normalize();
     bow.fire(nock.addScaledVector(dir, 0.35), dir, speed, ARROW_DAMAGE * (0.4 + 0.6 * power));
     if (import.meta.env.DEV) (window as unknown as { __shots: number }).__shots = ((window as unknown as { __shots?: number }).__shots ?? 0) + 1;
-    audio.play('swing', { rate: 1.7, volume: 0.7 });
     cam.shake(0.18 + 0.2 * power);
     draw = 0;
     lastShot = now;
@@ -313,7 +315,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     attackEnd = 0;
     pending = [];
     hero.oneShot(running ? 'Move_RunRoll' : 'Move_Roll', running ? 2.4 : 1.5);
-    sounds.update(player, world.env, 0, now);
+    sounds.update(player, world.env, 0, now, !!riding);
   }
 
   const onAction = (e: KeyboardEvent) => {
@@ -971,7 +973,6 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         scoreGame(shot.killed);
         const struck = shot.struck;
         if (struck) {
-          audio.play('punch', { volume: 0.5 });
           hitMark();
           return true;
         }
@@ -985,6 +986,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           landed(1);
         }
         return foe;
+      }, (x, y, z) => {
+        // trees and other solid things: the arrow sticks in them
+        if (y > heightAt(x, z) + 6) return false;
+        const r = world.colliders.resolve(x, z, 0.05);
+        return r.x !== x || r.z !== z;
       });
       enemies.update(t < stopUntil ? dt * 0.05 : dt, t, focus, camera, (dmg, from, user) => {
         if (user) net.send({ t: 'relay', data: { k: 'hurt', user, dmg, fx: from.x, fz: from.z, heavy: from.heavy } });
@@ -1079,7 +1085,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       fx.update(dt, t);
       cam.update(focus, dt, player.speed / RUN_SPEED);
       audio.listen(camera, focus);
-      sounds.update(player, world.env, dt, t);
+      sounds.update(player, world.env, dt, t, !!riding);
       // sneaking (crouched, slow) lets you get close to game
       world.setSneaking(player.mode === 'crouch' && player.speed < 2.6);
       // the first time game is close, say how to hunt it
@@ -1129,6 +1135,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       );
       waypoints.update(t, player, camera);
       stables.update(dt, t, riding ? { horse: riding, x: player.x, z: player.z, yaw: player.yaw, speed: player.speed, y: player.y, vy: player.vy, grounded: player.grounded, drag: dragAt(player.x, player.z) } : null, player);
+      horseSounds.update(stables.horses, dt, t);
       ridePrompt.hidden = !!riding || !hero || !stables.nearestFree(player.x, player.z, 3.2);
       // prompts name the button for whatever the player is holding
       const actKey = gamepad.kind ? padLabel(gamepad.kind, 'down') : null;
