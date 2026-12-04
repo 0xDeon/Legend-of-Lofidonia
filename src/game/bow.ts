@@ -76,6 +76,10 @@ function arrowObject() {
   return g;
 }
 
+export type ArrowEvent = 'loose' | 'flesh' | 'wood' | 'ground';
+/** Set by the game's audio so the bow stays free of the audio engine (and testable in node). */
+export const bowSounds: { on: ((e: ArrowEvent, at: THREE.Vector3) => void) | null } = { on: null };
+
 type Flight = { obj: THREE.Group; pos: THREE.Vector3; vel: THREE.Vector3; flying: boolean; stuckAt: number; damage: number };
 
 /**
@@ -164,12 +168,20 @@ export function createBow(scene: THREE.Scene) {
       f.damage = damage;
       f.obj.visible = true;
       f.obj.getObjectByName('trail')!.visible = true;
+      bowSounds.on?.('loose', from);
     },
     /**
      * Fly every loosed arrow. `strike(from, to, damage)` checks the stretch it covered this frame
-     * for a target and returns true if it hit one (the arrow is spent).
+     * for a target and returns true if it hit one (the arrow is spent). `solid(x, y, z)`, if given,
+     * says whether a point is inside a tree trunk or post, where the arrow sticks.
      */
-    update(t: number, dt: number, heightAt: (x: number, z: number) => number, strike: (from: THREE.Vector3, to: THREE.Vector3, damage: number) => boolean) {
+    update(
+      t: number,
+      dt: number,
+      heightAt: (x: number, z: number) => number,
+      strike: (from: THREE.Vector3, to: THREE.Vector3, damage: number) => boolean,
+      solid?: (x: number, y: number, z: number) => boolean,
+    ) {
       const from = new THREE.Vector3();
       for (const f of flights) {
         if (!f.obj.visible) continue;
@@ -186,6 +198,14 @@ export function createBow(scene: THREE.Scene) {
           if (strike(from, f.pos, f.damage)) {
             f.flying = false;
             f.obj.visible = false;
+            bowSounds.on?.('flesh', f.pos);
+            break;
+          }
+          if (solid?.(f.pos.x, f.pos.y, f.pos.z)) {
+            f.flying = false;
+            f.stuckAt = t;
+            f.obj.getObjectByName('trail')!.visible = false;
+            bowSounds.on?.('wood', f.pos);
             break;
           }
           const ground = heightAt(f.pos.x, f.pos.z);
@@ -196,6 +216,7 @@ export function createBow(scene: THREE.Scene) {
             f.flying = false;
             f.stuckAt = t;
             f.obj.getObjectByName('trail')!.visible = false;
+            bowSounds.on?.('ground', f.pos);
           }
         }
         if (Math.hypot(f.pos.x, f.pos.z) > 2000) f.obj.visible = false;

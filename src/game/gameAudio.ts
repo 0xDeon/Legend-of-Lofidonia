@@ -3,6 +3,8 @@ import { audio, type LoopHandle } from '../engine/audio';
 import type { Env } from '../world/env';
 import { HUB_RADIUS, WATER_LEVEL, heightAt } from '../world/terrain';
 import type { ActorState } from './actor';
+import type { EnemyKind } from './combat';
+import { bowSounds } from './bow';
 import { biomeAt } from '../realism/regions';
 
 const STRIDE_WALK = 1.25;
@@ -25,12 +27,20 @@ function waterAround(x: number, z: number) {
   return n / 24;
 }
 
+/** Each enemy kind's voice: the wind-up cry, the cry when struck, and the death. */
+const VOICES: Record<EnemyKind, { windup: string; hurt: string | null; die: string; heavyRate: number }> = {
+  ghoul: { windup: 'goblin_grunt', hurt: 'goblin_hurt', die: 'goblin_die', heavyRate: 0.75 },
+  brute: { windup: 'golem_roar', hurt: null, die: 'golem_roar', heavyRate: 0.75 },
+  vexra: { windup: 'vexra_attack', hurt: 'vexra_hurt', die: 'vexra_die', heavyRate: 0.9 },
+  malvoryn: { windup: 'malvoryn_attack', hurt: 'malvoryn_hurt', die: 'malvoryn_die', heavyRate: 0.85 },
+};
+
 /**
  * Every gameplay sound for the hero and the world around them: footsteps by surface, jumps and
  * landings, swimming, weather and time-of-day ambience, the village campfire.
  */
 export function createGameAudio(voice: 'm' | 'f') {
-  audio.preload('step_grass', 'step_snow', 'step_stone', 'land', 'swing', 'punch', 'clang', 'splash', 'stroke', `grunt_${voice}`, `hurt_${voice}`, 'goblin_hurt', 'goblin_grunt', 'draw', 'cloth');
+  audio.preload('step_grass', 'step_snow', 'step_stone', 'land', 'swing', 'punch', 'clang', 'splash', 'stroke', `grunt_${voice}`, `hurt_${voice}`, 'goblin_hurt', 'goblin_grunt', 'draw', 'cloth', 'bow_loose', 'arrow_flesh', 'arrow_wood', 'arrow_ground');
   const loops: Record<string, LoopHandle> = {
     birds: audio.loop('amb_birds'),
     forest: audio.loop('amb_forest'),
@@ -50,6 +60,7 @@ export function createGameAudio(voice: 'm' | 'f') {
   let water = 0;
   let nextHowl = 40;
   const at = new THREE.Vector3();
+  bowSounds.on = (e, where) => audio.play(e === 'loose' ? 'bow_loose' : `arrow_${e}`, { at: where.clone() });
 
   return {
     voice,
@@ -124,14 +135,15 @@ export function createGameAudio(voice: 'm' | 'f') {
       audio.play('swing', { rate: heavy ? 0.8 : 1.05 });
       if (Math.random() < 0.45) audio.play(`grunt_${voice}`, { volume: 0.6 });
     },
-    hit(kind: 'ghoul' | 'brute', where: THREE.Vector3, died: boolean) {
-      if (kind === 'brute') audio.play('clang', { at: where });
-      else audio.play('punch', { at: where });
-      if (kind === 'ghoul') audio.play(died ? 'goblin_die' : 'goblin_hurt', { at: where });
-      else if (died) audio.play('golem_roar', { at: where, rate: 0.5 });
+    hit(kind: EnemyKind, where: THREE.Vector3, died: boolean) {
+      const v = VOICES[kind];
+      audio.play(kind === 'brute' ? 'clang' : 'punch', { at: where });
+      const cry = died ? v.die : v.hurt;
+      if (cry) audio.play(cry, { at: where, rate: died && kind === 'brute' ? 0.5 : undefined });
     },
-    enemyWindup(kind: 'ghoul' | 'brute', where: THREE.Vector3, heavy = false) {
-      audio.play(kind === 'ghoul' ? 'goblin_grunt' : 'golem_roar', { at: where, rate: heavy ? 0.75 : 1 });
+    enemyWindup(kind: EnemyKind, where: THREE.Vector3, heavy = false) {
+      const v = VOICES[kind];
+      audio.play(v.windup, { at: where, rate: heavy ? v.heavyRate : 1 });
       // a heavy swing rings out a low warning
       if (heavy) audio.play('clang', { at: where, rate: 0.45, volume: 0.8 });
     },
@@ -143,6 +155,7 @@ export function createGameAudio(voice: 'm' | 'f') {
       audio.play('draw');
     },
     dispose() {
+      bowSounds.on = null;
       for (const l of Object.values(loops)) l.stop(0.6);
     },
   };

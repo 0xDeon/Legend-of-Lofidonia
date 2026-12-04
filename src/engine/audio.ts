@@ -394,6 +394,16 @@ audio.register('goblin_grunt', S(5, 'sfx', { volume: 0.7, rate: [1.05, 1.3], far
 audio.register('goblin_hurt', S(5, 'sfx', { volume: 0.75, rate: [1.05, 1.3], far: 45 }));
 audio.register('goblin_die', S(2, 'sfx', { volume: 0.8, rate: [1.05, 1.25], far: 50 }));
 audio.register('golem_roar', S(3, 'sfx', { volume: 0.9, rate: [0.6, 0.75], far: 70, antiSpam: 2 }));
+audio.register('vexra_attack', S(2, 'sfx', { volume: 0.85, rate: [0.95, 1.08], far: 55, antiSpam: 0.6 }));
+audio.register('vexra_hurt', S(2, 'sfx', { volume: 0.8, rate: [0.95, 1.08], far: 55, antiSpam: 0.3 }));
+audio.register('vexra_die', S(1, 'sfx', { volume: 0.95, far: 70 }));
+audio.register('malvoryn_attack', S(2, 'sfx', { volume: 1, rate: [0.9, 1.02], far: 90, antiSpam: 0.8 }));
+audio.register('malvoryn_hurt', S(2, 'sfx', { volume: 0.9, rate: [0.9, 1.05], far: 80, antiSpam: 0.35 }));
+audio.register('malvoryn_die', S(1, 'sfx', { volume: 1, far: 120 }));
+audio.register('bow_loose', S(3, 'sfx', { volume: 0.75, rate: [0.94, 1.08] }));
+audio.register('arrow_flesh', S(3, 'sfx', { volume: 0.8, rate: [0.9, 1.1], far: 45 }));
+audio.register('arrow_wood', S(3, 'sfx', { volume: 0.8, rate: [0.92, 1.1], far: 50 }));
+audio.register('arrow_ground', S(3, 'sfx', { volume: 0.6, rate: [0.9, 1.1], near: 4, far: 35 }));
 audio.register('wolf', S(1, 'ambient', { volume: 0.5, rate: [0.8, 0.95], near: 30, far: 200 }));
 audio.register('ui_hover', S(2, 'ui', { volume: 0.35, antiSpam: 0.05 }));
 audio.register('ui_click', S(3, 'ui', { volume: 0.6 }));

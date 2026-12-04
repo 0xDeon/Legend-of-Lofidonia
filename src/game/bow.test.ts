@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createBow, segmentNear } from './bow';
+import { bowSounds, createBow, segmentNear } from './bow';
 
 const flat = () => 0;
 
@@ -34,4 +34,14 @@ test('a fast arrow cannot skip past a small target between frames', () => {
   const a = new THREE.Vector3(0, 0.2, 10);
   const b = new THREE.Vector3(0, 0.15, 11.1);
   expect(segmentNear(a, b, { x: 0.1, z: 10.5 }).dist).toBeLessThan(0.25);
+});
+
+test('an arrow sticks in a trunk and says what it hit', () => {
+  const heard: string[] = [];
+  bowSounds.on = (e) => heard.push(e);
+  const bow = createBow(new THREE.Scene());
+  bow.fire(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 0, 1), 40, 30);
+  for (let i = 0; i < 300; i++) bow.update(i / 60, 1 / 60, flat, () => false, (x, _y, z) => Math.hypot(x, z - 10) < 0.3);
+  bowSounds.on = null;
+  expect(heard).toEqual(['loose', 'wood']);
 });
