@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Tree } from '@dgreenheck/ez-tree';
 import {
-  attribute, cos, cross, dot, float, fwidth, length, log2, max, mix, mx_noise_float, normalViewGeometry, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec3, vec4,
+  attribute, cos, cross, dot, float, fwidth, length, log2, max, mix, mx_noise_float, faceDirection, normalViewGeometry, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../world/noise';
 import { translucent } from './atmosphere';
@@ -305,7 +305,7 @@ export function createForest(opts: {
   };
 }
 
-type LeafOpts = { windDir: ReturnType<typeof mkV2>; snow?: THREE.Node<'float'>; leaves?: { map: THREE.Texture; lo: THREE.Color; hi: THREE.Color } };
+type LeafOpts = { windDir: ReturnType<typeof mkV2>; sunColor: ReturnType<typeof mkC3>; snow?: THREE.Node<'float'>; leaves?: { map: THREE.Texture; lo: THREE.Color; hi: THREE.Color } };
 
 /** Leaves (or blossom cards): sway, colour varied across the forest, darker low in the crown and seen from below. */
 function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts) {
@@ -349,7 +349,12 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
   };
   m.positionNode = positionLocal.add(vec3(o.windDir.x.mul(amt), flutter.mul(0.5).mul(h), o.windDir.y.mul(amt)));
   // the crown-shaped normals hold on both sides of the card
-  if (DBG.get('nn') !== '0') m.normalNode = normalViewGeometry;
+  // the crown-shaped normals, turned to face the viewer on a card's back face (else a leaf seen from
+  // inside the crown is lit as if from behind and goes black)
+  if (DBG.get('nn') !== '0') m.normalNode = normalViewGeometry.mul(faceDirection);
+  // light coming through the canopy: a floor of transmitted sun- and skylight, so shaded leaves
+  // under a crown stay leaf-coloured rather than black
+  m.emissiveNode = col.mul(low).mul(o.sunColor).mul(0.12);
   // sunlight through the leaves
   translucent(m, 0.45, 4, 0.2);
   // unlit copy for baking impostors
