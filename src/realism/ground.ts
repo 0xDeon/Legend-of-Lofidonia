@@ -5,7 +5,7 @@ type F = THREE.Node<'float'>;
 type V3 = THREE.Node<'vec3'>;
 
 /** Per-pixel biome weights (0..1), applied in this order, each over the last. */
-export type GroundWeights = { mud?: F; sand?: F; snow?: F; rock?: F; trail?: F };
+export type GroundWeights = { mud?: F; sand?: F; shore?: F; snow?: F; rock?: F; trail?: F };
 
 const SETS = {
   near: 'forrest_ground_01',
@@ -15,6 +15,7 @@ const SETS = {
   snow: 'snow_02',
   rock: 'rock_face_03',
   trail: 'gravel_floor_02',
+  shore: 'ganges_river_pebbles',
 } as const;
 
 const cache = new Map<string, THREE.Texture>();
@@ -29,7 +30,7 @@ function tex(url: string, srgb: boolean) {
   }
   return t;
 }
-const BIOMES = ['mud', 'sand', 'snow', 'rock', 'trail'] as const;
+const BIOMES = ['mud', 'sand', 'shore', 'snow', 'rock', 'trail'] as const;
 const LAYER = 1024;
 
 /**
@@ -101,6 +102,7 @@ export function realismGround(o: { base?: string; weights?: GroundWeights; tint?
   const layers: Record<(typeof BIOMES)[number], { scale: number; mul: [number, number, number]; rough: number }> = {
     mud: { scale: 0.3, mul: [0.7, 0.7, 0.65], rough: 0.7 },
     sand: { scale: 0.25, mul: [1, 0.97, 0.9], rough: 0.9 },
+    shore: { scale: 0.35, mul: [0.75, 0.75, 0.72], rough: 0.55 },
     snow: { scale: 0.2, mul: [1, 1, 1], rough: 0.6 },
     rock: { scale: 0.15, mul: [0.8, 0.8, 0.78], rough: 0.85 },
     trail: { scale: 0.4, mul: [0.55, 0.52, 0.47], rough: 0.95 },

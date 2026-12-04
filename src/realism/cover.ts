@@ -7,7 +7,19 @@ import { translucent } from './atmosphere';
 
 type V2 = ReturnType<typeof vec2>;
 
-export type CoverKind = { id: string; /** plants per m² */ perM2: number; size: [number, number]; /** how far wind bends the tips */ flex: number };
+export type CoverKind = {
+  id: string;
+  /** plants per m² */
+  perM2: number;
+  /** multiplier on the scan's real size */
+  size: [number, number];
+  /** how far wind bends the tips */
+  flex: number;
+  /** skip pieces heavier than this many vertices */
+  maxVerts?: number;
+  /** 0 = spread evenly, 1 = only in tight patches */
+  clump?: number;
+};
 
 export const DEFAULT_COVER: CoverKind[] = [
   { id: 'grass_medium_01', perM2: 0.5, size: [0.8, 1.3], flex: 0.6 },
@@ -16,6 +28,20 @@ export const DEFAULT_COVER: CoverKind[] = [
   { id: 'dandelion_01', perM2: 0.15, size: [0.8, 1.2], flex: 0.5 },
   { id: 'fern_02', perM2: 0.05, size: [0.8, 1.5], flex: 0.3 },
 ];
+
+/** Wildflower patches: South African daisies, periwinkle and sorrel, in drifts with grass between. */
+export const WILDFLOWERS: CoverKind[] = [
+  { id: 'flower_gazania', perM2: 0.25, size: [1.6, 2.4], flex: 0.5, maxVerts: 2600, clump: 0.45 },
+  { id: 'flower_ursinia', perM2: 0.25, size: [1.8, 2.6], flex: 0.5, maxVerts: 2000, clump: 0.45 },
+  { id: 'flower_empodium', perM2: 0.25, size: [1.6, 2.4], flex: 0.4, clump: 0.45 },
+  { id: 'periwinkle_plant', perM2: 0.05, size: [1.3, 1.8], flex: 0.3, maxVerts: 3100, clump: 0.6 },
+  { id: 'shrub_sorrel_01', perM2: 0.2, size: [3, 5], flex: 0.2, clump: 0.5 },
+  { id: 'celandine_01', perM2: 0.1, size: [1.2, 1.8], flex: 0.4, maxVerts: 2000, clump: 0.6 },
+  { id: 'dandelion_01', perM2: 0.08, size: [1.2, 1.8], flex: 0.5, maxVerts: 2000, clump: 0.5 },
+];
+
+/** Pebbles and small stones for shores and stream beds (pass a shore density; ~2M triangles in a 40 m box). */
+export const PEBBLES: CoverKind[] = [{ id: 'namaqualand_stones_01', perM2: 0.35, size: [0.8, 2], flex: 0, maxVerts: 5000, clump: 0.2 }];
 
 /**
  * Scanned ground cover (Poly Haven grass tufts, celandine, dandelion, ferns; CC0) in a square that
@@ -44,7 +70,8 @@ export async function createGroundCover(o: {
     const g = await new GLTFLoader().loadAsync(`${base}/${kind.id}/${kind.id}.gltf`);
     g.scene.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
-    g.scene.traverse((x) => (x as THREE.Mesh).isMesh && meshes.push(x as THREE.Mesh));
+    g.scene.traverse((x) => (x as THREE.Mesh).isMesh && (x as THREE.Mesh).geometry.attributes.position.count <= (kind.maxVerts ?? Infinity) && meshes.push(x as THREE.Mesh));
+    if (!meshes.length) continue;
     const n = Math.max(1, Math.round((kind.perM2 * BOX * BOX) / meshes.length));
     // one material per kind (a pipeline each compiles slowly), sized to the tallest piece
     const hRef = Math.max(...meshes.map((x) => new THREE.Box3().setFromObject(x).getSize(new THREE.Vector3()).y));
@@ -80,7 +107,8 @@ function plantMaterial(src: THREE.MeshStandardMaterial, hRef: number, kind: Cove
   const dens = o.density ? o.density(xz as unknown as V2) : float(1);
   const fade = smoothstep(BOX * 0.5, BOX * 0.36, length(rel));
   // clumps: plants gather where a slow noise is high
-  const clump = smoothstep(-0.25, 0.35, mx_noise_float(vec3(xz.mul(0.09), float(kind.perM2 * 50))));
+  const ck = kind.clump ?? 0.3;
+  const clump = smoothstep(ck * 0.4 - 0.3, ck * 0.4 + 0.05, mx_noise_float(vec3(xz.mul(0.09), float(kind.id.length * 7.3 + kind.perM2 * 50))));
   const alive = step(S.w, (dens as unknown as ReturnType<typeof float>).mul(clump));
   const size = mix(float(kind.size[0]), float(kind.size[1]), S.z).mul(alive).mul(fade);
   const yaw = S.z.mul(91.7);

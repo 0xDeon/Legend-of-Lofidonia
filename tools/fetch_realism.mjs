@@ -4,8 +4,8 @@ import { mkdirSync, existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const OUT = 'public/realism';
-const MODELS = { grass_medium_01: '1k', grass_medium_02: '1k', island_tree_01: '1k', boulder_01: '1k', rock_moss_set_01: '1k', celandine_01: '1k', dandelion_01: '1k', fern_02: '1k' };
-const TEXTURES = { forrest_ground_01: '2k', aerial_grass_rock: '2k', snow_02: '2k', coast_sand_01: '2k', brown_mud_leaves_01: '2k', rock_face_03: '2k', gravel_floor_02: '2k', forest_leaves_02: '2k' };
+const MODELS = { grass_medium_01: '1k', grass_medium_02: '1k', island_tree_01: '1k', boulder_01: '1k', rock_moss_set_01: '1k', celandine_01: '1k', dandelion_01: '1k', fern_02: '1k', flower_empodium: '1k', flower_gazania: '1k', flower_heliophila: '1k', flower_ursinia: '1k', periwinkle_plant: '1k', shrub_sorrel_01: '1k', namaqualand_stones_01: '1k', sand_rocks_small_01: '1k' };
+const TEXTURES = { forrest_ground_01: '2k', aerial_grass_rock: '2k', snow_02: '2k', coast_sand_01: '2k', brown_mud_leaves_01: '2k', rock_face_03: '2k', gravel_floor_02: '2k', forest_leaves_02: '2k', ganges_river_pebbles: '2k' };
 const HDRIS = { grasslands_sunset: '4k', kloofendal_48d_partly_cloudy_puresky: '4k', belfast_sunset_puresky: '4k' };
 const UA = { 'User-Agent': 'realism-slice-fetch' };
 

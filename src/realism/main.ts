@@ -18,7 +18,7 @@ import { realismGrade } from './grade';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
 import { ALPINE, DEADWOOD, DESERT, MARSH } from './biomes';
-import { createGroundCover, DEFAULT_COVER } from './cover';
+import { createGroundCover, DEFAULT_COVER, PEBBLES, WILDFLOWERS } from './cover';
 import { createDapple, createDust, createShafts, hazeFog, translucent } from './atmosphere';
 
 /**
@@ -75,7 +75,7 @@ function buildGround() {
   const wp = positionWorld.xz;
   // ?biomes: test the game's biome layers in bands across the valley
   const band = (c: number) => smoothstep(c - 12, c - 4, positionWorld.x).mul(smoothstep(c + 12, c + 4, positionWorld.x));
-  const weights = q.has('biomes') ? { mud: band(-60), sand: band(-20), snow: band(20), rock: band(60), trail: band(100) } : undefined;
+  const weights = q.has('biomes') ? { mud: band(-60), sand: band(-20), snow: band(20), rock: band(60), trail: band(100), shore: band(140) } : undefined;
   const mat = realismGround({
     base: ASSETS,
     weights,
@@ -317,7 +317,7 @@ async function main() {
       return { x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d, s: 1 + r() * 0.7 };
     }, 31, 0.35),
   );
-  if (q.has('cover')) add('cover', await createGroundCover({ heightTex, extent: EXT, windDir, base: ASSETS, kinds: q.get('cover') ? DEFAULT_COVER.filter((k) => q.get('cover')!.split(',').includes(k.id)) : undefined }));
+  if (q.has('cover')) add('cover', await createGroundCover({ heightTex, extent: EXT, windDir, base: ASSETS, kinds: q.get('cover') === 'wild' ? WILDFLOWERS : q.get('cover') === 'pebbles' ? PEBBLES : q.get('cover') ? DEFAULT_COVER.filter((k) => q.get('cover')!.split(',').includes(k.id)) : undefined }));
   // scanned rocks: scattered boulders, mossy stones round the tree trunks
   const rr = rng(9);
   const rockSpots: RockSpot[] = [];
