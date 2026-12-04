@@ -287,13 +287,19 @@ async function main() {
     // light shafts where the sun gets through: between trees at the clearing's edge and in the woods
     const shaftR = rng(19);
     const shaftSpots: { x: number; z: number; y: number }[] = [];
-    for (let tries = 0; shaftSpots.length < 26 && tries < 4000; tries++) {
+    // gaps in the canopy, each letting through a few thin, nearly parallel beams
+    for (let tries = 0; shaftSpots.length < 90 && tries < 4000; tries++) {
       const a = shaftR() * Math.PI * 2;
       const d = 12 + shaftR() * 50;
-      const x = Math.cos(a) * d;
-      const z = Math.sin(a) * d;
-      if (spots.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 3 * 3)) continue;
-      shaftSpots.push({ x, z, y: heightAt(x, z) - 1 });
+      const gx = Math.cos(a) * d;
+      const gz = Math.sin(a) * d;
+      if (spots.some((t) => (t.x - gx) ** 2 + (t.z - gz) ** 2 < 2.5 * 2.5)) continue;
+      const beams = 2 + Math.floor(shaftR() * 4);
+      for (let b = 0; b < beams; b++) {
+        const x = gx + (shaftR() - 0.5) * 2.2;
+        const z = gz + (shaftR() - 0.5) * 2.2;
+        shaftSpots.push({ x, z, y: heightAt(x, z) - 1 });
+      }
     }
     scene.add(createShafts({ spots: shaftSpots, sunDir }));
     scene.add(createDust({ count: 2500, box: 24, sunDir: sunDirU }));
