@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, color, dot, float, fract, length, mix, normalize, normalWorld, positionWorld, pow, sin, smoothstep, time,
+  abs, attribute, cameraPosition, color, dot, float, fract, length, mix, mx_noise_float, normalize, normalWorld, positionWorld, pow, sin, smoothstep, time,
   uniform, uv, vec3,
 } from 'three/tsl';
 import { rng } from '../world/noise';
 
 const mkV3 = () => uniform(new THREE.Vector3());
+const mkV2 = () => uniform(new THREE.Vector2());
 
 /**
  * Faked light shafts, as in the forest scene: soft additive beams leaning along the sun through gaps
@@ -66,4 +67,52 @@ export function createDust(opts: { count: number; box: number; sunDir: ReturnTyp
   pts.frustumCulled = false;
   void opts.sunDir;
   return pts;
+}
+
+/** Shared state of the sunlit patches: the canopy's height, how much shade it casts, and whether it is on. */
+export const dapple = { y: uniform(0), cut: uniform(0), on: uniform(0), wind: uniform(new THREE.Vector2(1, 0)) };
+
+/** The canopy's pattern at a point on its plane: below `cut` is leaf (shade), above is a gap (sun). */
+function canopy(xz: (typeof positionWorld)['xz']) {
+  const drift = dapple.wind.mul(time.mul(0.35));
+  const big = mx_noise_float(vec3(xz.mul(0.07).sub(drift.mul(0.07)), time.mul(0.02)));
+  const leafy = mx_noise_float(vec3(xz.mul(0.45).sub(drift.mul(0.45)), time.mul(0.15)));
+  return big.mul(0.75).add(leafy.mul(0.25));
+}
+
+/**
+ * How much sun reaches a world point through the canopy (1 = full sun). The direct light already
+ * gets this from the shadow map; materials use it for what the shadow map cannot reach, such as
+ * light glowing through blades, petals and leaves.
+ */
+export function sunLit(p: typeof positionWorld, sunDir: ReturnType<typeof mkV3>) {
+  // follow the sun ray up from the point to the canopy's plane
+  const up = dapple.y.sub(p.y).max(0.0).div(sunDir.y.max(0.05));
+  const at = p.xz.add(sunDir.xz.mul(up));
+  const lit = smoothstep(dapple.cut.sub(0.05), dapple.cut.add(0.05), canopy(at));
+  return mix(float(1), lit, dapple.on);
+}
+
+/**
+ * Sunlit patches: an invisible canopy that only casts shadows. It hangs a few metres up along the sun
+ * ray above the point you look at, and its holes (drifting noise, large gaps with leafy edges) let
+ * the real sun through, so grass, flowers, trunks and blossom all fall in and out of moving pools of
+ * light, with soft-edged shade between them. `coverage` is the fraction of ground in shade.
+ */
+export function createDapple(opts: { windDir: ReturnType<typeof mkV2>; coverage?: number; size?: number }) {
+  const S = opts.size ?? 110;
+  const geo = new THREE.PlaneGeometry(S, S).rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicNodeMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+  dapple.wind.value.copy(opts.windDir.value);
+  dapple.cut.value = ((opts.coverage ?? 0.5) - 0.5) * 0.9;
+  dapple.on.value = 1;
+  mat.maskShadowNode = canopy(positionWorld.xz).lessThan(dapple.cut);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = false;
+  mesh.frustumCulled = false;
+  mesh.onBeforeRender = () => {
+    dapple.y.value = mesh.position.y;
+  };
+  return mesh;
 }

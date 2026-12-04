@@ -5,6 +5,7 @@ import {
 } from 'three/tsl';
 import { rng } from '../world/noise';
 import { createForest, type TreeModel } from './forest';
+import { sunLit } from './atmosphere';
 
 const mkV2 = () => uniform(new THREE.Vector2());
 const mkV3 = () => uniform(new THREE.Vector3());
@@ -195,7 +196,7 @@ function fallingPetals(o: { windDir: ReturnType<typeof mkV2>; sunDir: ReturnType
   mat.roughness = 0.5;
   mat.metalness = 0;
   const view = normalize(positionWorld.sub(cameraPosition));
-  mat.emissiveNode = col.mul(o.sunColor).mul(pow(max(dot(view, o.sunDir), 0.0), 3.0).mul(0.9)).add(col.mul(0.04));
+  mat.emissiveNode = col.mul(o.sunColor).mul(pow(max(dot(view, o.sunDir), 0.0), 3.0).mul(0.9)).mul(sunLit(positionWorld, o.sunDir)).add(col.mul(0.04));
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   return mesh;

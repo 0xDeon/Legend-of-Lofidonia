@@ -4,6 +4,7 @@ import {
   positionWorld, pow, sin, smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../world/noise';
+import { sunLit } from './atmosphere';
 
 const mkV2 = () => uniform(new THREE.Vector2());
 const mkV3 = () => uniform(new THREE.Vector3());
@@ -159,7 +160,7 @@ function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0]) {
   // light through the blade when looking toward the sun
   const view = normalize(positionWorld.sub(cameraPosition));
   const through = pow(max(dot(view, o.sunDir), 0.0), 5.0);
-  mat.emissiveNode = varying(tipC).mul(o.sunColor).mul(through.mul(varying(t)).mul(0.9));
+  mat.emissiveNode = varying(tipC).mul(o.sunColor).mul(through.mul(varying(t)).mul(0.9)).mul(sunLit(positionWorld, o.sunDir));
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;

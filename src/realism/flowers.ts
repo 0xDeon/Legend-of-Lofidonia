@@ -4,6 +4,7 @@ import {
   positionWorld, pow, sign, sin, smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../world/noise';
+import { sunLit } from './atmosphere';
 
 const mkV2 = () => uniform(new THREE.Vector2());
 const mkV3 = () => uniform(new THREE.Vector3());
@@ -324,7 +325,7 @@ function layer(ring: Ring, li: number, o: Parameters<typeof createFlowerField>[0
   // light through petals and leaves when looking toward the sun
   const view = normalize(positionWorld.sub(cameraPosition));
   const through = pow(max(dot(view, o.sunDir), 0.0), 3.0);
-  mat.emissiveNode = colV.mul(o.sunColor).mul(through.mul(mix(0.35, 1.1, petalV)));
+  mat.emissiveNode = colV.mul(o.sunColor).mul(through.mul(mix(0.35, 1.1, petalV))).mul(sunLit(positionWorld, o.sunDir));
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;

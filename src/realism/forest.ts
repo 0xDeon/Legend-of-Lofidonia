@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { Tree } from '@dgreenheck/ez-tree';
 import {
-  cameraPosition, dot, float, max, mix, mx_noise_float, normalize, positionGeometry, positionLocal, positionWorld, pow, sin, texture,
+  cameraPosition, dot, max, mix, mx_noise_float, normalize, positionGeometry, positionLocal, positionWorld, pow, sin, texture,
   time, uniform, uv, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../world/noise';
+import { sunLit } from './atmosphere';
 
 const mkV2 = () => uniform(new THREE.Vector2());
 const mkV3 = () => uniform(new THREE.Vector3());
@@ -222,6 +223,6 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: { windDir
   // sunlight through the leaves
   const view = normalize(positionWorld.sub(cameraPosition));
   const through = pow(max(dot(view, o.sunDir), 0.0), 4.0);
-  m.emissiveNode = col.mul(o.sunColor).mul(through.mul(0.8).add(float(0)));
+  m.emissiveNode = col.mul(o.sunColor).mul(through.mul(0.8)).mul(sunLit(positionWorld, o.sunDir));
   return m;
 }

@@ -16,7 +16,7 @@ import { createMeadow } from './meadow';
 import { createForest } from './forest';
 import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
-import { createDust, createShafts } from './atmosphere';
+import { createDapple, createDust, createShafts, sunLit } from './atmosphere';
 
 /**
  * Realism slice: one small meadow valley at golden hour, built only from scanned (Poly Haven, CC0)
@@ -156,7 +156,7 @@ function plantMaterial(src: THREE.MeshStandardMaterial, heightRef: number, flex:
   // sunlight through the leaves when looking toward the sun
   const view = normalize(positionWorld.sub(cameraPosition));
   const through = pow(max(dot(view, sunDirU), 0.0), 5.0);
-  m.emissiveNode = t.rgb.mul(sunColU).mul(through.mul(h.mul(0.8).add(0.2)).mul(0.9));
+  m.emissiveNode = t.rgb.mul(sunColU).mul(through.mul(h.mul(0.8).add(0.2)).mul(0.9)).mul(sunLit(positionWorld, sunDirU));
   return m;
 }
 
@@ -277,6 +277,10 @@ async function main() {
   scene.add(forest.group);
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push }));
   for (const f of fields) scene.add(f.group);
+  // sunlit patches everywhere outside the woods' own canopy (?dapple=0 turns them off, a number sets shade cover)
+  const dappleCover = Number(q.get('dapple') ?? (FOREST ? 0 : 0.55));
+  const dapple = dappleCover > 0 ? createDapple({ windDir, coverage: dappleCover }) : null;
+  if (dapple) scene.add(dapple);
   const grove = createCherryGrove({ heightAt, windDir, sunDir: sunDirU, sunColor: sunColU });
   scene.add(grove.group);
   if (FOREST) {
@@ -412,6 +416,8 @@ async function main() {
     grove.update(camera.position);
     for (const f of fields) f.update(camera.position);
     sun.target.position.copy(controls.target);
+    // the canopy hangs 7 m up along the sun ray, so its pools of light land where you look
+    dapple?.position.copy(controls.target).addScaledVector(sunDir, 7 / Math.max(sunDir.y, 0.05));
     sun.position.copy(controls.target).addScaledVector(sunDir, 150);
     post.render();
     frames++;
