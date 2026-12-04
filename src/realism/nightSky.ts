@@ -40,14 +40,14 @@ export function createNightSky(scene: THREE.Scene, moonDir: THREE.Vector3) {
 
   const p = uv().sub(0.5).mul(2);
   const r = length(p);
-  const discMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+  const discMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide });
   const maria = mx_noise_float(vec3(p.mul(2.2), 1.7)).mul(0.6).add(mx_noise_float(vec3(p.mul(6.5), 4.2)).mul(0.25));
   const limb = float(1).sub(r.mul(r)).max(0).pow(0.3);
   discMat.colorNode = vec3(1.0, 0.97, 0.9).mul(mix(0.68, 1.0, smoothstep(0.1, -0.4, maria))).mul(limb.mul(0.4).add(0.6)).mul(3.2);
   discMat.opacityNode = smoothstep(1.0, 0.93, r);
   const disc = new THREE.Mesh(new THREE.PlaneGeometry(MOON_R * 2, MOON_R * 2), discMat);
 
-  const haloMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+  const haloMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   const fall = float(1).sub(r).max(0);
   haloMat.colorNode = vec3(0.55, 0.68, 1.0);
   haloMat.opacityNode = fall.pow(3).mul(0.22).add(fall.pow(12).mul(0.6));

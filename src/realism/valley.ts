@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { cameraViewMatrix, float, length, max, mix, mx_noise_float, mx_noise_vec3, normalWorldGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { cameraViewMatrix, dot, float, positionViewDirection, pow, reflector, length, max, mix, mx_noise_float, mx_noise_vec3, normalWorldGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CSMShadowNode } from 'three/examples/jsm/csm/CSMShadowNode.js';
 import { fbm, rng } from '../world/noise';
@@ -77,6 +77,16 @@ export function pickMood(): Mood {
 type Hub = { group: THREE.Group; update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number): void };
 
 export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: number) => number, buildHub: (c: Colliders) => Hub, mood: Mood = 'day') {
+  /**
+   * The water's mirror sees only layer 0: the grass, flowers and cover (too fine to matter in it) and
+   * whatever stands far from the marsh go on layer 1, which only the player's camera draws.
+   */
+  const mirrorless: THREE.Object3D[] = [];
+  function unmirrored<T extends THREE.Object3D>(o: T) {
+    mirrorless.push(o);
+    o.traverse((c) => c.layers.set(1));
+    return o;
+  }
   const M = MOODS[mood];
   const colliders = new Colliders();
   const windDir = uniform(new THREE.Vector2(0.8, 0.6).normalize());
@@ -192,17 +202,20 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     },
   });
   meadow.name = 'grass';
+  unmirrored(meadow);
   scene.add(meadow);
 
   for (const t of spots) colliders.add(t.x, t.z, 0.5);
   const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU });
   forest.group.name = 'forest';
   scene.add(forest.group);
+  unmirrored(forest.group);
   // the biomes' own trees: saguaros and palms, snowy pines, moss-hung cypresses and reeds, dead wood
   const biomeForests = (Object.keys(BIOME_TREES) as BiomeName[]).map((name) => {
     const f = createForest({ heightAt, spots: biomeSpots[name], models: BIOME_TREES[name], windDir, sunDir: sunDirU, sunColor: sunColU, snow: name === 'alpine' ? float(1) : undefined });
     f.group.name = `forest-${name}`;
     scene.add(f.group);
+    if (name !== 'marsh') unmirrored(f.group);
     for (const t of biomeSpots[name]) if (!SOFT[name].includes(t.model ?? -1)) colliders.add(t.x, t.z, 0.5);
     return f;
   });
@@ -212,30 +225,67 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   const splashes = createSplashes();
   if (import.meta.env.DEV) Object.assign(window, { __ripples: ripples });
   scene.add(splashes.mesh);
-  const waterMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, metalness: 0, roughness: 0.04 });
-  waterMat.colorNode = vec3(0.025, 0.04, 0.035);
-  {
-    const rUV = positionWorld.xz.sub(ripples.centre).div(ripples.extent * 2).add(0.5);
-    const e = 1 / 256;
-    const cellM = (ripples.extent * 2) / 256;
-    const rh = (o: [number, number]) => texture(ripples.texture, rUV.add(vec2(...o))).r;
-    const ring = vec2(rh([e, 0]).sub(rh([-e, 0])), rh([0, e]).sub(rh([0, -e]))).div(2 * cellM);
-    const wind1 = mx_noise_vec3(vec3(positionWorld.xz.mul(0.6).add(time.mul(vec2(0.25, 0.1))), time.mul(0.3))).xy;
-    const wind2 = mx_noise_vec3(vec3(positionWorld.xz.mul(2.1).sub(time.mul(vec2(0.15, 0.3))), time.mul(0.5))).xy;
-    const slope = ring.add(wind1.mul(0.03)).add(wind2.mul(0.015));
-    const nWorld = vec3(slope.x.negate(), 1, slope.y.negate()).normalize();
-    waterMat.normalNode = cameraViewMatrix.mul(vec4(nWorld, 0)).xyz.normalize();
-  }
-  waterMat.opacityNode = smoothstep(0.25, 0.55, regions.sample(positionWorld.xz).z).mul(0.92);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 640, 1, 1).rotateX(-Math.PI / 2), waterMat);
+  const rUV = positionWorld.xz.sub(ripples.centre).div(ripples.extent * 2).add(0.5);
+  const e = 1 / 256;
+  const cellM = (ripples.extent * 2) / 256;
+  const rh = (o: [number, number]) => texture(ripples.texture, rUV.add(vec2(...o))).r;
+  const ring = vec2(rh([e, 0]).sub(rh([-e, 0])), rh([0, e]).sub(rh([0, -e]))).div(2 * cellM);
+  const wind1 = mx_noise_vec3(vec3(positionWorld.xz.mul(0.6).add(time.mul(vec2(0.25, 0.1))), time.mul(0.3))).xy;
+  const wind2 = mx_noise_vec3(vec3(positionWorld.xz.mul(2.1).sub(time.mul(vec2(0.15, 0.3))), time.mul(0.5))).xy;
+  const slope = ring.add(wind1.mul(0.03)).add(wind2.mul(0.015));
+  const waterNormal = cameraViewMatrix.mul(vec4(vec3(slope.x.negate(), 1, slope.y.negate()).normalize(), 0)).xyz.normalize();
+  const waterOpacity = smoothstep(0.25, 0.55, regions.sample(positionWorld.xz).z).mul(0.92);
+  const waterMaterial = () => {
+    const m = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, metalness: 0, roughness: 0.04 });
+    m.colorNode = vec3(0.025, 0.04, 0.035);
+    m.normalNode = waterNormal;
+    m.opacityNode = waterOpacity;
+    return m;
+  };
+  // low: the sky (and moon) from the environment map only; medium and up: a true mirror of the
+  // scene above (people, trees, sky, moon; not the grass and flowers), bent by the ripples, drawn
+  // only near the marsh
+  const waterLow = waterMaterial();
+  let waterHigh: THREE.MeshStandardNodeMaterial | null = null;
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 640, 1, 1).rotateX(-Math.PI / 2), waterLow);
   water.position.set(-230, MARSH_WATER, 0);
+  // dev: ?mirror=0 turns it off, to weigh its cost
+  if (Q.post && !(import.meta.env.DEV && new URLSearchParams(location.search).get('mirror') === '0')) {
+    const mirror = reflector({ resolutionScale: 0.5, bounces: false });
+    mirror.target.rotateX(-Math.PI / 2);
+    // the mirror's own render reuses this frame's shadow maps instead of drawing every cascade again
+    const base = mirror.reflector as unknown as { updateBefore(frame: unknown): unknown };
+    const drawMirror = base.updateBefore.bind(base);
+    base.updateBefore = (frame) => {
+      const casters = [sun, ...(csm as unknown as { lights: THREE.DirectionalLight[] }).lights];
+      const was = casters.map((l) => l.shadow.autoUpdate);
+      for (const l of casters) l.shadow.autoUpdate = false;
+      try {
+        return drawMirror(frame);
+      } finally {
+        casters.forEach((l, i) => (l.shadow.autoUpdate = was[i]));
+      }
+    };
+    water.add(mirror.target);
+    mirror.uvNode = mirror.uvNode!.add(slope.mul(0.04));
+    waterHigh = waterMaterial();
+    const facing = max(dot(waterNormal, positionViewDirection), 0);
+    const fresnel = mix(0.25, 1, pow(float(1).sub(facing), 5));
+    waterHigh.envNode = vec3(0);
+    waterHigh.emissiveNode = mirror.rgb.mul(fresnel);
+  }
   water.name = 'water';
   scene.add(water);
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, density: Math.max(0.4, Math.min(1, Q.flowerDensity)) }));
-  for (const f of fields) scene.add(Object.assign(f.group, { name: 'fields' }));
+  for (const f of fields) {
+    f.group.name = 'fields';
+    unmirrored(f.group);
+    scene.add(f.group);
+  }
   const grove = createCherryGrove({ heightAt, windDir, sunDir: sunDirU, sunColor: sunColU });
   grove.group.name = 'grove';
   scene.add(grove.group);
+  unmirrored(grove.group);
 
   const updaters: { update(cam: THREE.Vector3): void }[] = [forest, ...biomeForests, grove, ...fields];
   const rr = rng(9);
@@ -260,12 +310,12 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   for (const s of [...rockSpots, ...snowRocks]) if ((s.s ?? 1) > 1) colliders.add(s.x, s.z, (s.s ?? 1) * 0.45);
   void createRocks({ spots: snowRocks, heightAt, base: ASSETS, snow: float(1) }).then((rocks) => {
     rocks.group.name = 'rocks-snow';
-    scene.add(rocks.group);
+    scene.add(unmirrored(rocks.group));
     updaters.push(rocks);
   });
   void createRocks({ spots: rockSpots, heightAt, base: ASSETS }).then((rocks) => {
     rocks.group.name = 'rocks';
-    scene.add(rocks.group);
+    scene.add(unmirrored(rocks.group));
     updaters.push(rocks);
   });
   if (Q.post) void ferns(scene, heightAt, windDir, spots);
@@ -280,7 +330,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
         const B = regions.sample(xz);
         return float(1).sub(max(max(B.x, B.y), B.z));
       },
-    }).then((g) => scene.add(Object.assign(g, { name: 'cover' })));
+    }).then((g) => scene.add(unmirrored(Object.assign(g, { name: 'cover' }))));
 
   // the photographed sky lights everything; haze takes its colour
   let night: ReturnType<typeof createNightSky> | null = null;
@@ -303,8 +353,10 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   scene.add(wildlife.group);
   const hub = buildHub(colliders);
   scene.add(hub.group);
+  unmirrored(hub.group);
 
   const windNow = new THREE.Vector2();
+  let relayer = 0;
   let lastDt = 1 / 60;
   return {
     colliders,
@@ -326,6 +378,18 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     },
     update(t: number, focus: THREE.Vector3, dt = 1 / 60, camera?: THREE.Camera) {
       lastDt = dt;
+      // parts load and grow in after they are added: keep them out of the mirror as they come
+      if ((relayer -= dt) <= 0) {
+        relayer = 1;
+        for (const o of mirrorless) o.traverse((c) => c.layers.set(1));
+      }
+      if (camera) {
+        camera.layers.enable(1);
+        // the mirror only within 120 m of the marsh's water
+        const p = camera.position;
+        const near = Math.hypot(Math.max(0, Math.abs(p.x + 230) - 130), Math.max(0, Math.abs(p.z) - 320)) < 120;
+        water.material = waterHigh && near ? waterHigh : waterLow;
+      }
       ripples.update(dt, focus);
       splashes.update(dt);
       postMood.gold.value = env.gold;
