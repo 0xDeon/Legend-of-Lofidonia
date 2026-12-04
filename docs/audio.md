@@ -27,3 +27,4 @@ Built into `public/audio` by `tools/build_audio.py` from `assets/audio` (not com
 Sound effects generated with ElevenLabs (https://elevenlabs.io), then trimmed and peak-normalised with ffmpeg.
 - Horse: hoof_dirt, hoof_stone, hoof_snow, horse_snort, horse_neigh, horse_nicker, horse_chew, horse_blow, saddle_creak, whistle_call
 - Bow and monsters: bow_loose, arrow_flesh, arrow_wood, arrow_ground, vexra_attack, vexra_hurt, vexra_die, malvoryn_attack, malvoryn_hurt, malvoryn_die
+- Wildlife and biomes: amb_marsh, amb_marsh_night, amb_alpine, amb_desert, amb_deadwood, amb_dawn (loops, generated with `loop: true`), elk_bugle, elk_bark, elk_bolt, elk_hurt, critter_squeak, chipmunk_chirp, rustle, wing_flap, pigeon_coo, dove_coo, wolf_growl, hawk_cry, owl_hoot, crow_caw
