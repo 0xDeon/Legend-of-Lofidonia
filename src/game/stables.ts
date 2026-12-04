@@ -344,8 +344,8 @@ export function unseatRider(rider: Character) {
 }
 
 /** The horse's gait follows its ground speed: walk, trot and gallop blend as it speeds up. */
-export function horseGait(rig: HorseRig, speed: number) {
-  rig.drive(speed);
+export function horseGait(rig: HorseRig, speed: number, drag = 1) {
+  rig.drive(speed, drag);
 }
 
 /** The stables: a paddock with a stall shed and three saddled horses to ride. */
@@ -475,14 +475,14 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
       return h;
     },
     /** `rider`: the horse being ridden, moved to where the player is; `player` is where called horses run to. */
-    update(dt: number, t: number, rider: { horse: Horse; x: number; z: number; yaw: number; speed: number; y?: number; vy?: number; grounded?: boolean } | null, player?: { x: number; z: number; yaw: number }) {
+    update(dt: number, t: number, rider: { horse: Horse; x: number; z: number; yaw: number; speed: number; y?: number; vy?: number; grounded?: boolean; drag?: number } | null, player?: { x: number; z: number; yaw: number }) {
       for (const h of horses) {
         if (rider && rider.horse === h) {
           h.x = rider.x;
           h.z = rider.z;
           h.yaw = rider.yaw;
           h.called = false;
-          horseGait(h.rig, rider.speed);
+          horseGait(h.rig, rider.speed, rider.drag);
         } else if (h.called && player) {
           const spot = callSpot(h, player);
           h.callTime += dt;

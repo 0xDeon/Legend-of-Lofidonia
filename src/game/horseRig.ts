@@ -40,10 +40,19 @@ export function gaitClips(speed: number) {
   };
 }
 
+/**
+ * How a horse labours in deep snow or water, with `drag` the share of full speed left (see
+ * terrainDrag): shorter strides, knees lifted higher, a slower cadence and a heavier nod of the head.
+ */
+export function labour(drag: number) {
+  const d = clamp(drag, 0, 1);
+  return { stride: d, lift: 1 + (1 - d) * 1.5, rate: 0.6 + 0.4 * d, bob: 1 + (1 - d) * 2 };
+}
+
 export type HorseRig = {
   object: THREE.Group;
-  /** speed in m/s drives the gait */
-  drive(speed: number): void;
+  /** speed in m/s drives the gait; `drag` < 1 in deep snow or water makes it labour */
+  drive(speed: number, drag?: number): void;
   play(what: 'idle' | 'walk' | 'trot' | 'run' | 'eat' | 'die', rate?: number): void;
   update(dt: number): void;
   /** In the air (vertical speed, m/s) or back on the ground (null). */
@@ -147,6 +156,23 @@ export async function createHorseRig(): Promise<HorseRig> {
     return c;
   };
   const mixer = new THREE.AnimationMixer(model);
+  // turn a bone about an axis given in the horse's own space (+z forward, +x its left side)
+  const neck = bone(/^BN_Neck_00/);
+  const foreL = bone(/^BN_l_Forearm/);
+  const foreR = bone(/^BN_R_Forearm/);
+  const SIDE = new THREE.Vector3(1, 0, 0);
+  const pq = new THREE.Quaternion();
+  const oq = new THREE.Quaternion();
+  const rq = new THREE.Quaternion();
+  const turnBone = (b: THREE.Object3D | null, axis: THREE.Vector3, angle: number) => {
+    if (!b?.parent || Math.abs(angle) < 1e-5) return;
+    object.updateMatrixWorld(true);
+    object.getWorldQuaternion(oq);
+    b.parent.getWorldQuaternion(pq);
+    pq.premultiply(oq.invert());
+    rq.setFromAxisAngle(axis, angle);
+    b.quaternion.premultiply(pq.clone().invert().multiply(rq).multiply(pq)).normalize();
+  };
   const act = (name: string, once = false) => {
     const c = clip(name);
     if (!c) return null;
@@ -166,6 +192,7 @@ export async function createHorseRig(): Promise<HorseRig> {
   if (die) die.stop();
 
   let speed = 0;
+  let effort = labour(1);
   let grazeWant = 0;
   let graze = 0;
   let air = 0;
@@ -179,8 +206,9 @@ export async function createHorseRig(): Promise<HorseRig> {
 
   return {
     object,
-    drive(v) {
+    drive(v, drag = 1) {
       speed = v;
+      effort = labour(drag);
       if (v > 0.3) grazeWant = 0;
     },
     play(what, rate = 1) {
@@ -206,11 +234,23 @@ export async function createHorseRig(): Promise<HorseRig> {
       const live = dead ? 0 : 1 - air;
       w(idle, g.idle * (1 - graze) * live);
       w(eat, g.idle * graze * live);
-      w(walk, g.walk * live, g.walkRate);
-      w(gallop, g.gallop * live, g.gallopRate);
+      // labouring: the stride is shorter, so the legs cycle a little faster than the speed alone says,
+      // then slowed by the effort
+      const pace = effort.rate / Math.max(0.5, effort.stride * 0.5 + 0.5);
+      w(walk, g.walk * live, g.walkRate * pace);
+      w(gallop, g.gallop * live, g.gallopRate * pace);
       w(jump, dead ? 0 : air);
       w(die, dead ? 1 : 0);
       mixer.update(dt);
+      // in deep going: the head nods harder with each step and the fore knees come up higher
+      const heavy = effort.bob - 1;
+      if (heavy > 0.01 && (g.walk + g.gallop) > 0.1 && !dead) {
+        const lead = g.walk >= g.gallop ? walk : gallop;
+        const phase = lead ? (lead.time / lead.getClip().duration) * Math.PI * 2 : 0;
+        turnBone(neck, SIDE, Math.sin(phase * 2) * 0.05 * heavy);
+        turnBone(foreL, SIDE, -Math.max(0, Math.sin(phase)) * 0.35 * (effort.lift - 1));
+        turnBone(foreR, SIDE, -Math.max(0, Math.sin(phase + Math.PI)) * 0.35 * (effort.lift - 1));
+      }
       if (passenger && spine) {
         object.updateMatrixWorld(true);
         const dy = object.worldToLocal(spine.getWorldPosition(sp)).y - spineRest;

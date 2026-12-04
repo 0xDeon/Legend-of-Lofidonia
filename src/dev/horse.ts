@@ -27,7 +27,7 @@ camera.lookAt(0, 1.2, 0);
 
 const { rig, body } = await makeHorse();
 scene.add(rig.object);
-rig.drive(Number(q.get('speed') ?? 0));
+rig.drive(Number(q.get('speed') ?? 0), Number(q.get('drag') ?? 1));
 let rider: Awaited<ReturnType<typeof createCharacter>> | null = null;
 const model = q.get('rider');
 if (model) {

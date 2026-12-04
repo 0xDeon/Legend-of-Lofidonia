@@ -468,7 +468,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     if (horse) {
       horse.rig.object.position.set(f.state.x, ground, f.state.z);
       horse.rig.object.rotation.y = f.state.yaw;
-      horseGait(horse.rig, f.state.speed);
+      horseGait(horse.rig, f.state.speed, dragAt(f.state.x, f.state.z));
       horse.rig.update(dt);
       horse.body.update();
       seatRider(f.char, horse.body, f.state.yaw, f.state.speed, dt);
@@ -1122,7 +1122,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         [waypoints.quest, waypoints.custom].filter((m): m is Mark => m !== null),
       );
       waypoints.update(t, player, camera);
-      stables.update(dt, t, riding ? { horse: riding, x: player.x, z: player.z, yaw: player.yaw, speed: player.speed, y: player.y, vy: player.vy, grounded: player.grounded } : null, player);
+      stables.update(dt, t, riding ? { horse: riding, x: player.x, z: player.z, yaw: player.yaw, speed: player.speed, y: player.y, vy: player.vy, grounded: player.grounded, drag: dragAt(player.x, player.z) } : null, player);
       ridePrompt.hidden = !!riding || !hero || !stables.nearestFree(player.x, player.z, 3.2);
       // prompts name the button for whatever the player is holding
       const actKey = gamepad.kind ? padLabel(gamepad.kind, 'down') : null;
