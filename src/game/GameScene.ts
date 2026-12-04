@@ -10,6 +10,7 @@ import { placeName } from '../world/valleyMap';
 import { HUB_HEIGHT, WATER_LEVEL, heightAt } from '../world/terrain';
 import { VALLEY_BOUND, VALLEY_SPAWN, buildValleyWorld, pickMood } from '../realism/valley';
 import { followTargets, MOUNTED_SPEED, MOUNTED_TELEPORT, stepFollower, type Follower } from './follow';
+import { dragFactor, snowDepth, waterDepth } from './terrainDrag';
 import { createInput } from './input';
 import { gamepad, padLabel, type PadKind } from './gamepad';
 import { CLIMB_SPEED, CROUCH_SPEED, HORSE_GAIT, SWIM_SPEED, initActor, slopeHere, startRoll, stepActor, type ActorState } from './actor';
@@ -186,6 +187,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
 
   /** Attack for the situation: combo on the ground, running attack when sprinting, air and slide attacks, heavy on E. */
   /** H: climb onto the nearest free horse, or get off the one you are on. */
+  /** Share of full speed left in deep snow or wading through the marsh. */
+  const dragAt = (x: number, z: number) => {
+    const g = heightAt(x, z);
+    return dragFactor(snowDepth(x, z, g), waterDepth(x, z, g));
+  };
   function toggleRide() {
     if (!hero || deadUntil) return;
     if (riding) {
@@ -451,7 +457,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       });
     } else if (!riding && f.horse) dismountCompanion(f);
     const horse = f.horse && f.horse !== 'loading' ? f.horse : null;
-    f.state = horse ? stepFollower(f.state, slot, dt, MOUNTED_SPEED, MOUNTED_TELEPORT) : stepFollower(f.state, slot, dt, RUN_SPEED * 1.15);
+    const fd = dragAt(f.state.x, f.state.z);
+    f.state = horse ? stepFollower(f.state, slot, dt, MOUNTED_SPEED * fd, MOUNTED_TELEPORT) : stepFollower(f.state, slot, dt, RUN_SPEED * 1.15 * fd);
     const r = horse ? 0.9 : 0.4;
     const c0 = world.colliders.resolve(f.state.x, f.state.z, r);
     const p = stables.pushOut(c0.x, c0.z, r);
@@ -773,7 +780,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       blocking = weapon !== 'bow' && !!hero && (blockHeld.mouse || blockHeld.key || blockHeld.pad) && !deadUntil && player.grounded && (player.mode === 'ground' || player.mode === 'crouch') && t >= busyUntil;
       if (blocking && !wasBlocking) blockAt = t;
       wasBlocking = blocking;
-      player = stepActor(player, blocking || aiming ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL, riding ? HORSE_GAIT : undefined);
+      player = stepActor(player, blocking || aiming ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL, riding ? HORSE_GAIT : undefined, dragAt);
       if (riding && WATER_LEVEL - heightAt(player.x, player.z) > 1.1) {
         toggleRide();
         toast('Too deep to ride: you slide off into the water');

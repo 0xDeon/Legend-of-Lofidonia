@@ -1,4 +1,4 @@
-import { CLIMB_SPEED, CROUCH_SPEED, HANG_DRAIN, SWIM_SPEED, initActor, startRoll, stepActor, type ActorInput } from './actor';
+import { CLIMB_SPEED, CROUCH_SPEED, HANG_DRAIN, HORSE_GAIT, SWIM_SPEED, initActor, startRoll, stepActor, type ActorInput } from './actor';
 
 const none: ActorInput = { forward: false, back: false, left: false, right: false, sprint: false, jump: false, crouch: false, dive: false };
 const flat = (h: number) => () => h;
@@ -140,4 +140,22 @@ test('holding jump in the water does not leap again and again', () => {
   let s = run(initActor(0, -5, 0), none, 60, flat(-5), 0);
   s = run(s, { ...none, jump: true }, 240, flat(-5), 0);
   expect(s.mode).toBe('swim');
+});
+
+test('drag slows walkers and riders to its share of full speed', () => {
+  const go = { ...none, forward: true, sprint: true };
+  const step = (drag: number, ride?: typeof HORSE_GAIT) => {
+    let s = initActor(0, 2, 0);
+    for (let i = 0; i < 120; i++) s = stepActor(s, go, 0, 1 / 60, flat(2), 100, 0, ride, () => drag);
+    return s.speed;
+  };
+  expect(step(0.5)).toBeLessThanOrEqual(step(1) * 0.5 + 0.01);
+  expect(step(0.5, HORSE_GAIT)).toBeLessThanOrEqual(step(1, HORSE_GAIT) * 0.5 + 0.01);
+});
+
+test('riding through deep water slows the horse but never swims', () => {
+  let s = initActor(0, -3, 0);
+  for (let i = 0; i < 120; i++) s = stepActor(s, { ...none, forward: true }, 0, 1 / 60, flat(-3), 100, 0, HORSE_GAIT, () => 0.4);
+  expect(s.mode).not.toBe('swim');
+  expect(s.speed).toBeGreaterThan(0);
 });

@@ -1,4 +1,4 @@
-import { RUN_SPEED, WALK_SPEED, lerpAngle, moveAmount, moveDirection, stepPlayer, type Gait, type Input, type PlayerState } from './movement';
+import { RUN_SPEED, TURN_GROUND, WALK_SPEED, lerpAngle, moveAmount, moveDirection, stepPlayer, type Gait, type Input, type PlayerState } from './movement';
 
 /** On horseback: a trot by default, a gallop when sprinting, and a wide turn. */
 export const HORSE_GAIT: Gait = { walk: 5.5, run: 11, turn: 3.2 };
@@ -59,12 +59,16 @@ export function stepActor(
   water: number,
   /** Riding: the horse's gait, and no climbing, rolling, sliding or swimming. */
   ride?: Gait,
+  /** Share of full speed left at a point (deep snow, wading): see terrainDrag. */
+  drag?: (x: number, z: number) => number,
 ): ActorState {
+  const d = drag ? drag(s.x, s.z) : 1;
   if (ride) {
-    const next = stepPlayer(s, input, cameraYaw, dt, heightAt, bound, ride);
+    const g = d < 1 ? { ...ride, walk: ride.walk * d, run: ride.run * d } : ride;
+    const next = stepPlayer(s, input, cameraYaw, dt, heightAt, bound, g);
     return { ...next, mode: 'ground', modeTime: 0, sink: 0, stamina: Math.min(1, s.stamina + dt / 3.5) };
   }
-  const n = moveActor(s, input, cameraYaw, dt, heightAt, bound, water);
+  const n = moveActor(s, input, cameraYaw, dt, heightAt, bound, water, d < 1 ? { walk: WALK_SPEED * d, run: RUN_SPEED * d, turn: TURN_GROUND } : undefined);
   if (n.mode === 'climb' || !n.grounded || n.stamina >= 1) return n;
   return { ...n, stamina: Math.min(1, n.stamina + RECOVER * dt) };
 }
@@ -77,6 +81,7 @@ function moveActor(
   heightAt: (x: number, z: number) => number,
   bound: number,
   water: number,
+  gait?: Gait,
 ): ActorState {
   const ground = heightAt(s.x, s.z);
   const depth = water - ground;
@@ -188,7 +193,7 @@ function moveActor(
   }
 
   // --- walking, sprinting, jumping, crouching
-  const next = stepPlayer(s, { ...input, sprint: input.sprint && !input.crouch }, cameraYaw, dt, heightAt, bound);
+  const next = stepPlayer(s, { ...input, sprint: input.sprint && !input.crouch }, cameraYaw, dt, heightAt, bound, gait);
   let { vx, vz } = next;
   const crouching = input.crouch && next.grounded;
   if (crouching && next.speed > CROUCH_SPEED) {
