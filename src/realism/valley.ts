@@ -13,6 +13,7 @@ import { createForest, forestFill } from './forest';
 import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
 import { loadSky, SKIES } from './sky';
+import { createNightSky, navyNight } from './nightSky';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
 import { hazeFog, translucent } from './atmosphere';
@@ -61,7 +62,7 @@ const MOODS: Record<Mood, { sky: string; sun: number; color?: [number, number, n
   day: { sky: SKIES.day, sun: 3.2, color: [1, 0.96, 0.9], env: 0.7, bg: 1, fill: 0.3, toon: 1, toonLevel: 0.78, haze: { aerial: 0.0008, ground: 0.0015, mist: 0.002, mistHeight: 2 } },
   golden: { sky: SKIES.golden, sun: 5.2, warm: 0.35, env: 0.38, bg: 0.48, fill: 0.22, toon: 0.7, toonLevel: 0.78, haze: { aerial: 0.0016, ground: 0.004, mist: 0.009, mistHeight: 2.6 } },
   // moonlight: a cool, dim key light from the moon in the photograph, the starry sky as fill
-  night: { sky: 'rogland_clear_night', sun: 0.9, color: [0.62, 0.72, 1], env: 2.2, bg: 0.35, fill: 0.04, toon: 0.1, toonLevel: 0.55, haze: { aerial: 0.0012, ground: 0.003, mist: 0.006, mistHeight: 2.2 } },
+  night: { sky: 'rogland_clear_night', sun: 0.9, color: [0.62, 0.72, 1], env: 2.2, bg: 0.35, fill: 0.08, toon: 0.1, toonLevel: 0.55, haze: { aerial: 0.0012, ground: 0.003, mist: 0.006, mistHeight: 2.2 } },
 };
 
 /** ?sky=day|golden|night picks the time of day; otherwise each visit opens at a random one. */
@@ -264,7 +265,12 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     }).then((g) => scene.add(Object.assign(g, { name: 'cover' })));
 
   // the photographed sky lights everything; haze takes its colour
+  let night: ReturnType<typeof createNightSky> | null = null;
   const skyReady = loadSky(M.sky, { base: ASSETS, minSunY: mood === 'day' ? 0.35 : 0.07 }).then(({ hdr, sunDir, sunColor }) => {
+    if (mood === 'night') {
+      navyNight(hdr, M.bg);
+      night = createNightSky(scene, sunDirU.value);
+    }
     scene.background = hdr;
     scene.environment = hdr;
     sunDirU.value.copy(sunDir);
@@ -302,6 +308,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       windNow.copy(windDir.value).multiplyScalar(0.6 + env.wind * 2.2);
       hub.update(t, dt, windNow, camera as THREE.PerspectiveCamera | undefined, env.night);
       wildlife.update(t, dt, focus, env, windNow, camera as THREE.PerspectiveCamera | undefined);
+      if (night && camera) night.update(dt, camera);
     },
   };
 }
