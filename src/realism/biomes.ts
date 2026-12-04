@@ -34,7 +34,7 @@ const saguaro = (arms: number) => (o: Opts) => {
   b.force.strength = 0.12;
   l.count = 0;
   k.type = 'pine';
-  k.tint = 0x6f8c55;
+  k.tint = 0xa4c482;
   k.textureScale = { x: 3, y: 1 };
 };
 

@@ -5,11 +5,12 @@ type F = THREE.Node<'float'>;
 type V3 = THREE.Node<'vec3'>;
 
 /** Per-pixel biome weights (0..1), applied in this order, each over the last. */
-export type GroundWeights = { mud?: F; sand?: F; shore?: F; snow?: F; rock?: F; trail?: F };
+export type GroundWeights = { litter?: F; mud?: F; sand?: F; shore?: F; snow?: F; rock?: F; trail?: F };
 
 const SETS = {
   near: 'forrest_ground_01',
   far: 'aerial_grass_rock',
+  litter: 'forest_leaves_02',
   mud: 'brown_mud_leaves_01',
   sand: 'coast_sand_01',
   snow: 'snow_02',
@@ -30,11 +31,11 @@ function tex(url: string, srgb: boolean) {
   }
   return t;
 }
-const BIOMES = ['mud', 'sand', 'shore', 'snow', 'rock', 'trail'] as const;
+const BIOMES = ['litter', 'mud', 'sand', 'shore', 'snow', 'rock', 'trail'] as const;
 const LAYER = 1024;
 
 /**
- * All five biome scans in one texture array per map type: WebGPU allows only 16 textures per shader
+ * All the biome scans in one texture array per map type: WebGPU allows only 16 textures per shader
  * (shadow cascades and fog take several), and an array is one binding however many layers it holds.
  * Filled as the images load; mipmapped.
  */
@@ -100,6 +101,8 @@ export function realismGround(o: { base?: string; weights?: GroundWeights; tint?
 
   // biomes: each scan at its own scale, broken up by a second, coarser sample so it does not tile
   const layers: Record<(typeof BIOMES)[number], { scale: number; mul: [number, number, number]; rough: number }> = {
+    // fallen leaves and loam under the trees
+    litter: { scale: 0.28, mul: [0.62, 0.55, 0.48], rough: 0.9 },
     mud: { scale: 0.3, mul: [0.7, 0.7, 0.65], rough: 0.7 },
     sand: { scale: 0.25, mul: [1, 0.97, 0.9], rough: 0.9 },
     shore: { scale: 0.35, mul: [0.75, 0.75, 0.72], rough: 0.55 },

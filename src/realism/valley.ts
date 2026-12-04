@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { float, length, mix, mx_noise_float, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { float, length, max, mix, mx_noise_float, normalWorldGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CSMShadowNode } from 'three/examples/jsm/csm/CSMShadowNode.js';
 import { fbm, rng } from '../world/noise';
@@ -16,11 +16,16 @@ import { loadSky, SKIES } from './sky';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
 import { hazeFog, translucent } from './atmosphere';
+import { ALPINE, DEADWOOD, DESERT, MARSH } from './biomes';
+import type { TreeModel } from './forest';
+import { createGroundCover } from './cover';
+import { MARSH_WATER, biomeAt, biomeHeight, biomeTextures, type BiomeName } from './regions';
 
 /**
  * The realism page's golden-hour valley as the game's world: the same ground, meadow, spider lily,
  * lily and rose fields, cherry grove, EZ-Tree woods, scanned rocks, sky, sun and haze, with the
- * village hub (crystal, campfire, farmhouses with windmills) set in its central clearing.
+ * village hub (crystal, campfire, farmhouses with windmills) set in its central clearing. Past the
+ * woods, the outer ring holds the biomes (see regions.ts): snowy mountains, desert, marsh, dead woods.
  */
 
 const ASSETS = '/realism';
@@ -33,7 +38,7 @@ const base = (x: number, z: number) => {
 
 export function valleyHeight(hubHeight: number) {
   const lift = hubHeight - base(0, -10);
-  return (x: number, z: number) => Math.max(0.6, base(x, z) + lift);
+  return (x: number, z: number) => Math.max(0.6, biomeHeight(x, z, base(x, z) + lift));
 }
 
 /** The valley's extent (m from the centre) the player is kept inside. */
@@ -95,6 +100,38 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   sun.shadow.shadowNode = csm;
   scene.add(sun, sun.target);
 
+  // woods: a clearing round the village, trees thickening outward, glades for the fields and the grove
+  const spots: { x: number; z: number; h?: number }[] = [];
+  const fr = rng(808);
+  const CLEAR = 30;
+  for (let tries = 0; spots.length < 280 && tries < 90000; tries++) {
+    const a = fr() * Math.PI * 2;
+    const d = 10 + Math.sqrt(fr()) * 170;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    const want = d < CLEAR ? 0 : THREE.MathUtils.smoothstep(d, CLEAR, CLEAR + 40) * (0.3 + 0.7 * THREE.MathUtils.smoothstep(fbm(x * 0.02 + 9, z * 0.02, 3), -0.25, 0.3));
+    if (fr() > want) continue;
+    if (spots.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 4.8 * 4.8)) continue;
+    if (FIELDS.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (f.r + 5) ** 2)) continue;
+    if ((GROVE.x - x) ** 2 + (GROVE.z - z) ** 2 < (GROVE.r + 4) ** 2) continue;
+    const bw = biomeAt(x, z);
+    if (bw.alpine + bw.desert + bw.marsh + bw.deadwood > 0.3) continue;
+    spots.push(fr() < 0.33 ? { x, z, h: 6 + fr() * 6 } : { x, z });
+  }
+  const biomeSpots = placeBiomes(heightAt);
+  // leaf litter where the trees stand thick: trees binned on a 10 m grid, neighbours counted in
+  const cells = new Map<string, number>();
+  for (const t of [...spots, ...biomeSpots.deadwood]) {
+    const k = `${Math.round(t.x / 10)},${Math.round(t.z / 10)}`;
+    cells.set(k, (cells.get(k) ?? 0) + 1);
+  }
+  const woods = (x: number, z: number) => {
+    let n = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) n += (cells.get(`${Math.round(x / 10) + i},${Math.round(z / 10) + j}`) ?? 0) * (i || j ? 0.35 : 1);
+    return n / 2.5;
+  };
+  const regions = biomeTextures(350, woods);
+
   // ground
   const geo = new THREE.PlaneGeometry(700, 700, 350, 350).rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
@@ -105,6 +142,19 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     geo,
     realismGround({
       base: ASSETS,
+      weights: (() => {
+        const B = regions.sample(wp);
+        const steep = smoothstep(0.9, 0.65, normalWorldGeometry.y);
+        const y = positionWorld.y;
+        return {
+          litter: max(regions.woods(wp).mul(0.85), B.w.mul(0.75)).mul(float(1).sub(B.z)),
+          mud: B.z,
+          shore: B.z.mul(smoothstep(MARSH_WATER - 0.3, MARSH_WATER + 0.05, y)).mul(smoothstep(MARSH_WATER + 0.9, MARSH_WATER + 0.3, y)),
+          sand: B.y,
+          snow: B.x.mul(float(1).sub(steep.mul(0.8))).mul(smoothstep(9, 16, y)),
+          rock: max(B.x, B.y.mul(0.5)).mul(steep),
+        };
+      })(),
       tint: (g0, k) => {
         let g = g0;
         for (const f of FIELDS) g = mix(g, vec3(...f.ground), smoothstep(f.r + 2, f.r - 8, length(wp.sub(vec2(f.x, f.z)))).mul(k.mul(0.55)));
@@ -126,37 +176,43 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   heightTex.magFilter = heightTex.minFilter = THREE.LinearFilter;
   heightTex.needsUpdate = true;
 
-  const meadow = createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: 1, lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }, { x: 0, z: 0, r: 26, k: 0.5 }] });
+  const meadow = createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: 1, lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }, { x: 0, z: 0, r: 26, k: 0.5 }],
+    // no grass on snow or sand; sparse in the dead woods and the marsh, so the water reads open
+    density: (xz) => {
+      const B = regions.sample(xz);
+      return float(1).sub(smoothstep(0.15, 0.5, max(B.x, B.y))).sub(B.w.mul(0.7)).sub(B.z.mul(0.55)).max(0);
+    },
+  });
   meadow.name = 'grass';
   scene.add(meadow);
 
-  // woods: a clearing round the village, trees thickening outward, glades for the fields and the grove
-  const spots: { x: number; z: number; h?: number }[] = [];
-  const fr = rng(808);
-  const CLEAR = 30;
-  for (let tries = 0; spots.length < 280 && tries < 90000; tries++) {
-    const a = fr() * Math.PI * 2;
-    const d = 10 + Math.sqrt(fr()) * 170;
-    const x = Math.cos(a) * d;
-    const z = Math.sin(a) * d;
-    const want = d < CLEAR ? 0 : THREE.MathUtils.smoothstep(d, CLEAR, CLEAR + 40) * (0.3 + 0.7 * THREE.MathUtils.smoothstep(fbm(x * 0.02 + 9, z * 0.02, 3), -0.25, 0.3));
-    if (fr() > want) continue;
-    if (spots.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 4.8 * 4.8)) continue;
-    if (FIELDS.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (f.r + 5) ** 2)) continue;
-    if ((GROVE.x - x) ** 2 + (GROVE.z - z) ** 2 < (GROVE.r + 4) ** 2) continue;
-    spots.push(fr() < 0.33 ? { x, z, h: 6 + fr() * 6 } : { x, z });
-  }
   for (const t of spots) colliders.add(t.x, t.z, 0.5);
   const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU });
   forest.group.name = 'forest';
   scene.add(forest.group);
+  // the biomes' own trees: saguaros and palms, snowy pines, moss-hung cypresses and reeds, dead wood
+  const biomeForests = (Object.keys(BIOME_TREES) as BiomeName[]).map((name) => {
+    const f = createForest({ heightAt, spots: biomeSpots[name], models: BIOME_TREES[name], windDir, sunDir: sunDirU, sunColor: sunColU, snow: name === 'alpine' ? float(1) : undefined });
+    f.group.name = `forest-${name}`;
+    scene.add(f.group);
+    for (const t of biomeSpots[name]) if (!SOFT[name].includes(t.model ?? -1)) colliders.add(t.x, t.z, 0.5);
+    return f;
+  });
+  // open water in the marsh, dark and glassy, the sky in it
+  const waterMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, metalness: 0, roughness: 0.05 });
+  waterMat.colorNode = vec3(0.025, 0.04, 0.035);
+  waterMat.opacityNode = smoothstep(0.25, 0.55, regions.sample(positionWorld.xz).z).mul(0.92);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 640, 1, 1).rotateX(-Math.PI / 2), waterMat);
+  water.position.set(-230, MARSH_WATER, 0);
+  water.name = 'water';
+  scene.add(water);
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push }));
   for (const f of fields) scene.add(Object.assign(f.group, { name: 'fields' }));
   const grove = createCherryGrove({ heightAt, windDir, sunDir: sunDirU, sunColor: sunColU });
   grove.group.name = 'grove';
   scene.add(grove.group);
 
-  const updaters: { update(cam: THREE.Vector3): void }[] = [forest, grove, ...fields];
+  const updaters: { update(cam: THREE.Vector3): void }[] = [forest, ...biomeForests, grove, ...fields];
   const rr = rng(9);
   const rockSpots: RockSpot[] = [];
   for (let i = 0; i < 40; i++) {
@@ -165,13 +221,41 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     rockSpots.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: 0.4 + rr() * rr() * 2.6, model: i % 7 });
   }
   for (const t of spots.slice(0, 30)) rockSpots.push({ x: t.x + (rr() - 0.5) * 3, z: t.z + (rr() - 0.5) * 3, s: 0.3 + rr() * 0.6, model: 1 + Math.floor(rr() * 6) });
-  for (const s of rockSpots) if ((s.s ?? 1) > 1) colliders.add(s.x, s.z, (s.s ?? 1) * 0.45);
+  // boulders in the desert, and snow-capped rocks on the mountains
+  const snowRocks: RockSpot[] = [];
+  for (let i = 0; i < 90; i++) {
+    const a = rr() * Math.PI * 2;
+    const d = 160 + rr() * 130;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    const b = biomeAt(x, z);
+    if (b.alpine > 0.5) snowRocks.push({ x, z, s: 0.8 + rr() * rr() * 4, model: i % 7 });
+    else if (b.desert > 0.5) rockSpots.push({ x, z, s: 0.6 + rr() * rr() * 3.5, model: 0 });
+  }
+  for (const s of [...rockSpots, ...snowRocks]) if ((s.s ?? 1) > 1) colliders.add(s.x, s.z, (s.s ?? 1) * 0.45);
+  void createRocks({ spots: snowRocks, heightAt, base: ASSETS, snow: float(1) }).then((rocks) => {
+    rocks.group.name = 'rocks-snow';
+    scene.add(rocks.group);
+    updaters.push(rocks);
+  });
   void createRocks({ spots: rockSpots, heightAt, base: ASSETS }).then((rocks) => {
     rocks.group.name = 'rocks';
     scene.add(rocks.group);
     updaters.push(rocks);
   });
   void ferns(scene, heightAt, windDir, spots);
+  // scanned grass tufts, celandine, dandelions and ferns round the player, kept to the green land
+  if (quality().grassDensity >= 0.75)
+    void createGroundCover({
+      heightTex,
+      extent: EXT,
+      windDir,
+      base: ASSETS,
+      density: (xz) => {
+        const B = regions.sample(xz);
+        return float(1).sub(max(max(B.x, B.y), B.z));
+      },
+    }).then((g) => scene.add(Object.assign(g, { name: 'cover' })));
 
   // the photographed sky lights everything; haze takes its colour
   const skyReady = loadSky(M.sky, { base: ASSETS, minSunY: mood === 'day' ? 0.35 : 0.07 }).then(({ hdr, sunDir, sunColor }) => {
@@ -185,7 +269,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     scene.fogNode = hazeFog({ sky: hdr, sunDir: sunDirU, sunColor: sunColU, heightTex, extent: EXT, falloff: 0.09, ...M.haze, brightness: scene.backgroundIntensity });
   });
 
-  const wildlife = createWildlife({ heightAt, meadow: () => 1, snow: () => 0, waterLevel: -100 }, []);
+  const wildlife = createWildlife({ heightAt, meadow: (x, z) => 1 - biomeAt(x, z).desert, snow: (x, z) => biomeAt(x, z).alpine, waterLevel: -100 }, []);
   scene.add(wildlife.group);
   const hub = buildHub(colliders);
   scene.add(hub.group);
@@ -214,6 +298,46 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       wildlife.update(t, dt, focus, env, windNow, camera as THREE.PerspectiveCamera | undefined);
     },
   };
+}
+
+/** Leafless broadleaf, grey with age, for the dead woods. */
+const deadOak: TreeModel = {
+  preset: 'Oak Large',
+  seed: 8505,
+  height: [12, 18],
+  tweak: (o) => {
+    (o.leaves as unknown as { count: number }).count = 0;
+    (o.bark as unknown as { tint: number }).tint = 0x8a8278;
+  },
+};
+const BIOME_TREES: Record<BiomeName, TreeModel[]> = { desert: DESERT, alpine: ALPINE, marsh: MARSH, deadwood: [...DEADWOOD, ALPINE[4], deadOak] };
+/** Models the player walks through or over (tumbleweed, reeds, logs): no collider. */
+const SOFT: Record<BiomeName, number[]> = { desert: [5], alpine: [], marsh: [2, 3], deadwood: [2, 3] };
+/** Trees per biome, and the gap kept between them (m). */
+const PLANT: Record<BiomeName, { n: number; gap: number }> = { desert: { n: 70, gap: 9 }, alpine: { n: 120, gap: 6 }, marsh: { n: 90, gap: 5 }, deadwood: { n: 80, gap: 6 } };
+
+/** Scatters each biome's trees through its sector of the ring, inside the play area. */
+function placeBiomes(heightAt: (x: number, z: number) => number) {
+  const r = rng(4242);
+  const out = {} as Record<BiomeName, { x: number; z: number; model?: number }[]>;
+  for (const name of Object.keys(PLANT) as BiomeName[]) {
+    const list: { x: number; z: number; model?: number }[] = [];
+    const { n, gap } = PLANT[name];
+    const models = BIOME_TREES[name].length;
+    for (let tries = 0; list.length < n && tries < n * 200; tries++) {
+      const a = r() * Math.PI * 2;
+      const d = 155 + r() * (VALLEY_BOUND - 160);
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      if (biomeAt(x, z)[name] < 0.55) continue;
+      if (list.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < gap * gap)) continue;
+      // marsh: cypresses on the islands, reeds at and in the water
+      const model = name === 'marsh' ? (heightAt(x, z) > MARSH_WATER + 0.15 ? Math.floor(r() * 2) : 2 + Math.floor(r() * 2)) : Math.floor(r() * models);
+      list.push({ x, z, model });
+    }
+    out[name] = list;
+  }
+  return out;
 }
 
 /** Ferns round the trunks, swaying, lit through from behind. */
