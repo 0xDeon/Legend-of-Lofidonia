@@ -3,6 +3,7 @@ import { float, smoothstep, step, texture, uniform } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { createMeadow } from '../../realism/meadow';
 import { createForest, type Spot, type TreeModel } from '../../realism/forest';
+import { createGroundCover, DEFAULT_COVER } from '../../realism/cover';
 import { quality } from '../../engine/quality';
 import { BLOSSOM_PLOTS } from '../blossomField';
 import { trailDist, worldUv } from '../nodes';
@@ -23,7 +24,7 @@ export type NatureInputs = ReturnType<typeof natureInputs>;
  */
 export function createWorldMeadow(heightAt: (x: number, z: number) => number, grassTex: THREE.Texture, inputs: NatureInputs) {
   const heightTex = regionHeightTex(heightAt, { x: 0, z: 0, r: WORLD_HALF * 1.5 });
-  const density = (xz: Node<'vec2'>) => {
+  const density = (xz: Node<'vec2'>): Node<'float'> => {
     const cover = smoothstep(0.08, 0.5, texture(grassTex, worldUv(xz)).level(float(0)).a);
     const offTrail = smoothstep(0.7, 1.6, trailDist(xz));
     const dry = texture(heightTex, worldUv(xz)).level(float(0)).r;
@@ -31,6 +32,7 @@ export function createWorldMeadow(heightAt: (x: number, z: number) => number, gr
   };
   return {
     heightTex,
+    density,
     mesh: createMeadow({
       heightTex,
       extent: WORLD_HALF,
@@ -72,4 +74,22 @@ export function createWorldForest(
     bands: [near, near * 2],
   });
   return forest;
+}
+
+/**
+ * The realism page's scanned ground cover (grass tufts, celandine, dandelions, ferns) round the
+ * camera, on the same ground as the meadow. Count and box size follow the grass quality settings.
+ */
+export async function createWorldCover(heightTex: THREE.Texture, density: (xz: Node<'vec2'>) => Node<'float'>) {
+  const qs = quality();
+  if (qs.grassDensity < 0.3) return null;
+  const k = Math.min(1, qs.grassDensity);
+  return createGroundCover({
+    heightTex,
+    extent: WORLD_HALF,
+    windDir: wind.dir,
+    density,
+    box: qs.grassDensity >= 1.2 ? 40 : qs.grassDensity >= 0.9 ? 34 : 26,
+    kinds: DEFAULT_COVER.map((c) => ({ ...c, perM2: c.perM2 * k })),
+  });
 }

@@ -24,8 +24,9 @@ import { createTerrainLight } from './terrainLight';
 import { fbm, noise2, rng } from './noise';
 import { quality } from '../engine/quality';
 import { createBlossomFields } from './regions/blossomFields';
-import { createWorldForest, createWorldMeadow, natureInputs, type NatureInputs } from './regions/nature';
+import { createWorldCover, createWorldForest, createWorldMeadow, natureInputs, type NatureInputs } from './regions/nature';
 import { createRocks } from '../realism/rocks';
+import { createHaze } from './haze';
 import type { TreeModel } from '../realism/forest';
 import { createHdrSky } from './skyHdr';
 import { postMood } from '../engine/post';
@@ -58,6 +59,8 @@ function buildTerrain(wet: { value: number }, light: THREE.Texture): THREE.Group
       const z0 = -WORLD_HALF + cj * CHUNK;
       const pos = new Float32Array(v * v * 3);
       const nor = new Float32Array(v * v * 3);
+      // uv runs along world x and z: the ground's normal maps take their tangent frame from it
+      const uvs = new Float32Array(v * v * 2);
       for (let j = 0; j < v; j++)
         for (let i = 0; i < v; i++) {
           const x = x0 + i * step;
@@ -72,10 +75,13 @@ function buildTerrain(wet: { value: number }, light: THREE.Texture): THREE.Group
           nor[k] = -gx / l;
           nor[k + 1] = 1 / l;
           nor[k + 2] = -gz / l;
+          uvs[(j * v + i) * 2] = i / CHUNK_SEG;
+          uvs[(j * v + i) * 2 + 1] = j / CHUNK_SEG;
         }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
       geo.setIndex(index);
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, mat);
@@ -471,6 +477,10 @@ async function addVegetation(
         // one EZ-Tree forest per spec: the spots keep the pack's placement rules and heights
         const spots = all.map((p) => ({ x: p.x, z: p.z, h: spec.height[0] + r() * (spec.height[1] - spec.height[0]), yaw: p.rot }));
         const forest = createWorldForest(heightAt, spots, realism.inputs, seed, { models: spec.ez, far: spec.far });
+        // crowns between the camera and the hero dissolve, as the old trees did
+        forest.group.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) for (const m of ([] as THREE.Material[]).concat((o as THREE.Mesh).material)) seeThrough(m);
+        });
         scene.add(forest.group);
         realism.forests.push(forest);
         if (spec.height[1] > 5) {
@@ -562,7 +572,10 @@ export function buildWorld(scene: THREE.Scene) {
   const nature = { inputs: natureInputs(), forests: [] as { update(cam: THREE.Vector3): void }[], meadow: realGrass };
   const grass = createGrass(WORLD_HALF, heightAt, grassAt, landLight.texture, clearings, newGrass, !realGrass);
   const meadow = createWorldMeadow(heightAt, grass.grassTex, nature.inputs);
-  if (realGrass) scene.add(meadow.mesh);
+  if (realGrass) {
+    scene.add(meadow.mesh);
+    void createWorldCover(meadow.heightTex, meadow.density).then((g) => g && scene.add(g));
+  }
   const wildlife = createWildlife({
     heightAt,
     meadow: (x, z) => grassAt(x, z).density,
@@ -573,6 +586,7 @@ export function buildWorld(scene: THREE.Scene) {
   scene.add(grass.mesh);
   const blossom = createBlossom(grass.uniforms);
   const blossomFields = createBlossomFields(heightAt, meadow.heightTex, nature.inputs);
+  const haze = devQ.get('fog') === 'old' ? null : createHaze(scene, fog, nature.inputs, meadow.heightTex);
   scene.add(blossomFields.group);
   for (const t of blossomFields.trees) colliders.add(t.x, t.z, 0.4);
   scene.add(blossom.mesh);
@@ -632,6 +646,7 @@ export function buildWorld(scene: THREE.Scene) {
           fog.color.setRGB(0.04, 0.2, 0.24).multiplyScalar(1 - e.night * 0.75);
           fog.density = 0.11;
         }
+        haze?.update(e.gold, heightAt(focus.x, focus.z));
       }
       windNow.copy(wind.dir.value).multiplyScalar(0.6 + weather.env.wind * 2.2);
       hub.update(t, dt, windNow, camera as THREE.PerspectiveCamera | undefined, weather.env.night);
