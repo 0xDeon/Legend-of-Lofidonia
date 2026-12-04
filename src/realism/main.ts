@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  unpackRGBToNormal, packNormalToRGB, float, mix, mrt, mx_noise_float, normalView, output, pass, positionGeometry, positionLocal, positionWorld, cameraPosition, renderOutput, sample, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, length, screenUV,
+  unpackRGBToNormal, packNormalToRGB, float, mix, mrt, mx_noise_float, normalView, output, pass, positionGeometry, positionLocal, positionWorld, renderOutput, sample, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, length, screenUV,
 } from 'three/tsl';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
@@ -15,6 +15,7 @@ import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
 import { loadSky, SKIES } from './sky';
 import { realismGrade } from './grade';
+import { realismGround } from './ground';
 import { createDapple, createDust, createShafts, hazeFog, translucent } from './atmosphere';
 
 /**
@@ -62,46 +63,27 @@ const heightAt = (x: number, z: number) => {
   return rolling + hills;
 };
 
-const tex = (url: string, srgb = false, rep = 1) => {
-  const t = new THREE.TextureLoader().load(url);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(rep, rep);
-  t.anisotropy = 16;
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-};
-
 function buildGround() {
   const size = 700;
   const geo = new THREE.PlaneGeometry(size, size, 350, 350).rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)));
   geo.computeVertexNormals();
-  const near = { d: tex(`${ASSETS}/forrest_ground_01/diff.jpg`, true), n: tex(`${ASSETS}/forrest_ground_01/nor.jpg`), a: tex(`${ASSETS}/forrest_ground_01/arm.jpg`) };
-  const far = { d: tex(`${ASSETS}/aerial_grass_rock/diff.jpg`, true), n: tex(`${ASSETS}/aerial_grass_rock/nor.jpg`) };
-  const mat = new THREE.MeshStandardNodeMaterial();
   const wp = positionWorld.xz;
-  const uvNear = wp.mul(0.33);
-  const uvFar = wp.mul(0.045);
-  // near: forest floor under the grass; far: a meadow seen from above, so the land reads as grass where the clumps end
-  const k = smoothstep(60.0, 90.0, length(wp.sub(cameraPosition.xz)));
-  const macro = mx_noise_float(vec3(wp.mul(0.03), 0.0)).mul(0.5).add(0.5);
-  // under the grass the soil is dark: shaded, damp, littered with dead blades
-  const dNear = texture(near.d, uvNear).rgb.mul(vec3(0.32, 0.34, 0.2));
-  // two scales of the aerial scan, pulled toward one meadow colour, so no tile repeats across the hills
-  const dFar = mix(texture(far.d, uvFar).rgb.add(texture(far.d, wp.mul(0.0113).add(0.37)).rgb).mul(0.5), vec3(0.2, 0.2, 0.09), 0.45).mul(vec3(0.85, 0.95, 0.75));
-  let ground = mix(dNear, dFar, k).mul(mix(0.78, 1.1, macro));
-  // the flower fields read as a wash of their colour from afar; fallen petals carpet the cherry grove
-  for (const f of FIELDS) {
-    const m = smoothstep(f.r + 2, f.r - 8, length(wp.sub(vec2(f.x, f.z)))).mul(k.mul(0.55));
-    ground = mix(ground, vec3(...f.ground), m);
-  }
-  const petals = smoothstep(GROVE.r, GROVE.r - 10, length(wp.sub(vec2(GROVE.x, GROVE.z)))).mul(smoothstep(-0.2, 0.5, mx_noise_float(vec3(wp.mul(0.4), 6.0))));
-  ground = mix(ground, vec3(0.5, 0.32, 0.34), petals.mul(0.35));
-  mat.colorNode = ground;
-  void near.n;
-  mat.roughnessNode = mix(texture(near.a, uvNear).g, float(0.95), k);
-  mat.metalness = 0;
+  // ?biomes: test the game's biome layers in bands across the valley
+  const band = (c: number) => smoothstep(c - 12, c - 4, positionWorld.x).mul(smoothstep(c + 12, c + 4, positionWorld.x));
+  const weights = q.has('biomes') ? { mud: band(-60), sand: band(-20), snow: band(20), rock: band(60), trail: band(100) } : undefined;
+  const mat = realismGround({
+    base: ASSETS,
+    weights,
+    // the flower fields read as a wash of their colour from afar; fallen petals carpet the cherry grove
+    tint: (ground, k) => {
+      let g = ground;
+      for (const f of FIELDS) g = mix(g, vec3(...f.ground), smoothstep(f.r + 2, f.r - 8, length(wp.sub(vec2(f.x, f.z)))).mul(k.mul(0.55)));
+      const petals = smoothstep(GROVE.r, GROVE.r - 10, length(wp.sub(vec2(GROVE.x, GROVE.z)))).mul(smoothstep(-0.2, 0.5, mx_noise_float(vec3(wp.mul(0.4), 6.0))));
+      return mix(g, vec3(0.5, 0.32, 0.34), petals.mul(0.35));
+    },
+  });
   const m = new THREE.Mesh(geo, mat);
   m.receiveShadow = true;
   return m;
