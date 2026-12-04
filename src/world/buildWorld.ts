@@ -28,6 +28,7 @@ import { createWorldCover, createWorldForest, createWorldMeadow, natureInputs, t
 import { createRocks } from '../realism/rocks';
 import { createHaze } from './haze';
 import type { TreeModel } from '../realism/forest';
+import { ALPINE, DEADWOOD, DESERT, MARSH } from '../realism/biomes';
 import { createHdrSky } from './skyHdr';
 import { postMood } from '../engine/post';
 import type { Climate } from './worldgen';
@@ -284,6 +285,8 @@ type Spec = {
   /** Drawn with the realism page's EZ-Tree forest instead of the pack (unless ?trees=old): these models, or its mixed woods. */
   realism?: boolean;
   ez?: TreeModel[];
+  /** Which of the ez models to plant (round robin); each keeps its own height range. */
+  pick?: number[];
   /** Scanned rocks from the realism page (createRocks): which piece (0 boulder, 1-6 mossy set), snow-capped. */
   rocks?: { model?: number; snow?: boolean };
   /** Old ground cover, left out when the realism meadow is on. */
@@ -342,19 +345,19 @@ const SPECS: Spec[] = [
   { pack: 'cracked', ez: EZ.scrubTrees, names: ['cracked_0'], count: 300, ok: (_x, _z, h, s, c) => dry(h) && s < 0.4 && (c.dry > 0.4 || c.marsh > 0.4), height: [2.2, 3.4], far: 160, shadow: 45, sink: 0.25, collide: 0.3 },
   { pack: 'conifer', ez: EZ.bushes, names: ['conifer_4'], count: 300, ok: (_x, _z, h, s, c) => dry(h) && s < 0.3 && !desert(c), height: [0.6, 0.9], far: 120, shadow: 40, sink: 0.1, cold: true },
   // ---- Murkmire: bald cypresses standing in the water, dead firs, reeds everywhere
-  { pack: 'cypress', ez: EZ.marsh, autoLod: 70, names: ['*'], count: 700, ok: (_x, _z, h, s, c) => marsh(c) && h > -0.7 && s < 0.4, height: [10, 18], far: 300, shadow: 45, wind: 0.25, sink: 0.25, collide: 0.04 },
-  { pack: 'gcypress', ez: EZ.marsh, autoLod: 70, names: ['*'], count: 260, ok: (_x, _z, h, s, c) => marsh(c) && h > -0.5 && h < 3 && s < 0.3, height: [12, 20], far: 300, shadow: 45, wind: 0.2, sink: 0.2, collide: 0.05 },
-  { pack: 'deadfir', ez: EZ.dead, autoLod: 70, names: ['*'], count: 260, ok: (_x, _z, h, s, c) => (marsh(c) || (c.snow > 0.4 && h < 40)) && h > -0.3 && s < 0.4, height: [9, 16], far: 260, shadow: 45, sink: 0.2, collide: 0.03 },
-  { pack: 'reeds', names: ['*'], count: 5000, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL - 0.5 && h < WATER_LEVEL + (c.marsh > 0.4 ? 1.4 : 0.8) && c.snow < 0.3 && c.desert < 0.5, height: [1.2, 2.2], far: 90, cast: false, wind: 0.5, sink: 0.05 },
+  { pack: 'cypress', ez: MARSH, pick: [0, 1], autoLod: 70, names: ['*'], count: 700, ok: (_x, _z, h, s, c) => marsh(c) && h > -0.7 && s < 0.4, height: [10, 18], far: 300, shadow: 45, wind: 0.25, sink: 0.25, collide: 0.04 },
+  { pack: 'gcypress', ez: MARSH, pick: [0, 1], autoLod: 70, names: ['*'], count: 260, ok: (_x, _z, h, s, c) => marsh(c) && h > -0.5 && h < 3 && s < 0.3, height: [12, 20], far: 300, shadow: 45, wind: 0.2, sink: 0.2, collide: 0.05 },
+  { pack: 'deadfir', ez: ALPINE, pick: [4], autoLod: 70, names: ['*'], count: 260, ok: (_x, _z, h, s, c) => (marsh(c) || (c.snow > 0.4 && h < 40)) && h > -0.3 && s < 0.4, height: [9, 16], far: 260, shadow: 45, sink: 0.2, collide: 0.03 },
+  { pack: 'reeds', ez: MARSH, pick: [2, 3], names: ['*'], count: 5000, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL - 0.5 && h < WATER_LEVEL + (c.marsh > 0.4 ? 1.4 : 0.8) && c.snow < 0.3 && c.desert < 0.5, height: [1.2, 2.2], far: 90, cast: false, wind: 0.5, sink: 0.05 },
   // ---- Sunscorch Dunes: cacti, sandstone boulders, scrub, tumbleweed; palms round the oasis
-  { pack: 'cactus', autoLod: 50, names: ['cactus_1', 'cactus_2', 'cactus_3', 'cactus_5', 'cactus_6', 'cactus_7', 'cactus_9', 'cactus_12', 'cactus_14'], count: 2200, ok: (_x, _z, h, s, c) => desert(c) && h > 1.5 && s < 0.45, height: [1.5, 5.5], far: 220, shadow: 40, sink: 0.05, collide: 0.12 },
+  { pack: 'cactus', ez: DESERT, pick: [0, 1], autoLod: 50, names: ['cactus_1', 'cactus_2', 'cactus_3', 'cactus_5', 'cactus_6', 'cactus_7', 'cactus_9', 'cactus_12', 'cactus_14'], count: 2200, ok: (_x, _z, h, s, c) => desert(c) && h > 1.5 && s < 0.45, height: [1.5, 5.5], far: 220, shadow: 40, sink: 0.05, collide: 0.12 },
   { pack: 'desertrocks', rocks: { model: 0 }, names: ['desertrocks_0', 'desertrocks_1', 'desertrocks_2', 'desertrocks_3', 'desertrocks_5', 'desertrocks_6'], count: 900, ok: (_x, _z, h, _s, c) => c.desert > 0.45 && h > 0.5, height: [0.6, 2], far: 220, shadow: 45, sink: 0.15, collide: 0.4 },
-  { pack: 'desertshrubs', autoLod: 35, names: ['*'], count: 3200, ok: (_x, _z, h, s, c) => (c.desert > 0.35 || c.dry > 0.6) && h > 1 && s < 0.5, height: [0.5, 1.3], far: 110, cast: false, wind: 0.25 },
-  { pack: 'tumbleweed', names: ['*'], count: 260, ok: (_x, _z, h, s, c) => desert(c) && h > 1 && s < 0.3, height: [0.7, 1.1], far: 120, shadow: 30, sink: 0.05 },
-  { pack: 'palm', autoLod: 70, names: ['*'], count: 160, ok: (_x, _z, h, _s, c) => c.desert > 0.4 && h > 0.4 && h < 4.5, height: [8, 13], far: 260, shadow: 45, wind: 0.3, sink: 0.1, collide: 0.03 },
+  { pack: 'desertshrubs', ez: DESERT, pick: [4], autoLod: 35, names: ['*'], count: 3200, ok: (_x, _z, h, s, c) => (c.desert > 0.35 || c.dry > 0.6) && h > 1 && s < 0.5, height: [0.5, 1.3], far: 110, cast: false, wind: 0.25 },
+  { pack: 'tumbleweed', ez: DESERT, pick: [5], names: ['*'], count: 260, ok: (_x, _z, h, s, c) => desert(c) && h > 1 && s < 0.3, height: [0.7, 1.1], far: 120, shadow: 30, sink: 0.05 },
+  { pack: 'palm', ez: DESERT, pick: [2, 3], autoLod: 70, names: ['*'], count: 160, ok: (_x, _z, h, _s, c) => c.desert > 0.4 && h > 0.4 && h < 4.5, height: [8, 13], far: 260, shadow: 45, wind: 0.3, sink: 0.1, collide: 0.03 },
   { pack: 'desertrocks', rocks: { model: 0 }, names: ['desertrocks_4', 'desertrocks_7', 'desertrocks_8', 'desertrocks_9', 'desertrocks_10', 'desertrocks_11', 'desertrocks_12', 'desertrocks_13', 'desertrocks_14'], count: 320, ok: (_x, _z, h, s, c) => c.desert > 0.5 && h > 1 && s < 0.5, height: [2.5, 9], far: 320, shadow: 60, sink: 0.2, collide: 0.35 },
   // ---- Frozen Icelands: ice crystal clusters on the snowfields and frozen lakes
-  { pack: 'ice2', autoLod: 50, names: ['*'], count: 500, ok: (_x, _z, h, _s, c) => snowy(c) && h > 0.4, height: [1, 4], far: 220, shadow: 45, sink: 0.1, collide: 0.35 },
+  { pack: 'ice2', rocks: { snow: true }, autoLod: 50, names: ['*'], count: 500, ok: (_x, _z, h, _s, c) => snowy(c) && h > 0.4, height: [1, 4], far: 220, shadow: 45, sink: 0.1, collide: 0.35 },
   { pack: 'ice', rocks: { snow: true }, names: ['*'], count: 700, ok: (_x, _z, h, _s, c) => snowy(c) && h > 0.4, height: [1.2, 5], far: 220, shadow: 45, sink: 0.1, collide: 0.35 },
   // ---- shrubs
   { pack: 'forestpack', ez: EZ.bushes, autoLod: 60, names: ['forestpack_6', 'forestpack_7', 'forestpack_24', 'forestpack_26'], count: 1200, ok: (_x, _z, h, s, c) => dry(h) && s < 0.5 && c.forest > 0.4 && c.snow < 0.3, height: [1.5, 3.5], far: 150, shadow: 35, wind: 0.3, bush: true },
@@ -373,7 +376,7 @@ const SPECS: Spec[] = [
   { pack: 'props/rock_moss_set_01', rocks: {}, names: [''], count: 700, ok: (_x, _z, h, _s, c) => h > 1 && c.desert < 0.5, height: [1.5, 4], far: 220, shadow: 50, sink: 0.25, collide: 0.55, cold: true },
   { pack: 'props/rock_moss_set_01', rocks: {}, names: [''], count: 2200, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL + 0.3 && c.desert < 0.5, height: [0.4, 1.4], far: 120, shadow: 35, sink: 0.08, cold: true },
   { pack: 'props/rock_moss_set_01', rocks: {}, names: [''], count: 500, ok: (_x, _z, h, _s, c) => h > WATER_LEVEL + 0.3 && (green(c) || marsh(c)), height: [0.6, 1.6], far: 80, shadow: 40, sink: 0.05, collide: 0.4, cold: true },
-  { pack: 'props/tree_stump_01', names: [''], count: 400, ok: (_x, _z, h, s, c) => h > 1 && s < 0.4 && (green(c) || marsh(c)), height: [0.5, 0.9], far: 100, shadow: 35, collide: 0.5 },
+  { pack: 'props/tree_stump_01', ez: DEADWOOD, pick: [0, 1, 2, 3, 2], names: [''], count: 400, ok: (_x, _z, h, s, c) => h > 1 && s < 0.4 && (green(c) || marsh(c)), height: [0.5, 0.9], far: 100, shadow: 35, collide: 0.5 },
 ];
 
 /** The hero's chest in view space, for see-through foliage (set each frame). */
@@ -475,7 +478,8 @@ async function addVegetation(
       }
       if (realism) {
         // one EZ-Tree forest per spec: the spots keep the pack's placement rules and heights
-        const spots = all.map((p) => ({ x: p.x, z: p.z, h: spec.height[0] + r() * (spec.height[1] - spec.height[0]), yaw: p.rot }));
+        const pick = spec.pick;
+        const spots = all.map((p, i) => (pick ? { x: p.x, z: p.z, model: pick[i % pick.length], yaw: p.rot } : { x: p.x, z: p.z, h: spec.height[0] + r() * (spec.height[1] - spec.height[0]), yaw: p.rot }));
         const forest = createWorldForest(heightAt, spots, realism.inputs, seed, { models: spec.ez, far: spec.far });
         // crowns between the camera and the hero dissolve, as the old trees did
         forest.group.traverse((o) => {
@@ -484,10 +488,10 @@ async function addVegetation(
         scene.add(forest.group);
         realism.forests.push(forest);
         if (spec.height[1] > 5) {
-          for (const p of spots) colliders.add(p.x, p.z, 0.45);
+          for (const p of spots) colliders.add(p.x, p.z, spec.collide && spec.collide < 0.1 ? 0.45 : 0.3);
           wild.addTrees(spots.map((p) => ({ x: p.x, z: p.z, r: 0.45 })));
         }
-        if (spec.bush) wild.addBushes(spots.map((p) => ({ x: p.x, z: p.z, r: p.h * 0.35 })));
+        if (spec.bush) wild.addBushes(spots.map((p) => ({ x: p.x, z: p.z, r: (p.h ?? spec.height[1]) * 0.35 })));
         continue;
       }
       const names = spec.names[0] === '*' ? [...near.keys()] : spec.names;

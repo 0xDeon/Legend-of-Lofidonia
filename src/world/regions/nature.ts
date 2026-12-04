@@ -1,13 +1,13 @@
 import * as THREE from 'three/webgpu';
-import { float, smoothstep, step, texture, uniform } from 'three/tsl';
+import { float, positionWorld, smoothstep, step, texture, uniform } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { createMeadow } from '../../realism/meadow';
 import { createForest, type Spot, type TreeModel } from '../../realism/forest';
 import { createGroundCover, DEFAULT_COVER } from '../../realism/cover';
 import { quality } from '../../engine/quality';
 import { BLOSSOM_PLOTS } from '../blossomField';
-import { trailDist, worldUv } from '../nodes';
-import { WATER_LEVEL, WORLD_HALF } from '../worldgen';
+import { climateA, trailDist, worldUv } from '../nodes';
+import { HUB_RADIUS, WATER_LEVEL, WORLD_HALF } from '../worldgen';
 import { wind } from '../wind';
 import { regionHeightTex } from './blossomFields';
 
@@ -25,7 +25,8 @@ export type NatureInputs = ReturnType<typeof natureInputs>;
 export function createWorldMeadow(heightAt: (x: number, z: number) => number, grassTex: THREE.Texture, inputs: NatureInputs) {
   const heightTex = regionHeightTex(heightAt, { x: 0, z: 0, r: WORLD_HALF * 1.5 });
   const density = (xz: Node<'vec2'>): Node<'float'> => {
-    const cover = smoothstep(0.08, 0.5, texture(grassTex, worldUv(xz)).level(float(0)).a);
+    // a wide ramp, so the meadow thins out at its edges instead of standing like a hedge
+    const cover = smoothstep(0.04, 0.9, texture(grassTex, worldUv(xz)).level(float(0)).a);
     const offTrail = smoothstep(0.7, 1.6, trailDist(xz));
     const dry = texture(heightTex, worldUv(xz)).level(float(0)).r;
     return cover.mul(offTrail).mul(step(WATER_LEVEL + 0.15, dry));
@@ -42,7 +43,8 @@ export function createWorldMeadow(heightAt: (x: number, z: number) => number, gr
       push: inputs.push,
       scale: quality().grassDensity,
       density,
-      lawns: BLOSSOM_PLOTS.map((p) => ({ x: p.x, z: p.z, r: p.r, k: p.kind === 'cherry' ? 0.4 : 0.62 })),
+      // the village green round the plaza is kept short
+      lawns: [...BLOSSOM_PLOTS.map((p) => ({ x: p.x, z: p.z, r: p.r, k: p.kind === 'cherry' ? 0.4 : 0.62 })), { x: 0, z: 0, r: HUB_RADIUS + 14, k: 0.45 }],
     }),
   };
 }
@@ -70,6 +72,8 @@ export function createWorldForest(
     sunColor: inputs.sunColor,
     seed,
     models: o.models,
+    // snow settles on needles and bark wherever the baked climate is snowy
+    snow: smoothstep(0.3, 0.7, climateA(positionWorld.xz).x),
     far,
     bands: [near, near * 2],
   });
