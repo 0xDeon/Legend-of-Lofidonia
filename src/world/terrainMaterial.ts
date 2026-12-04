@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BLOSSOM_GLSL, BLOSSOM_GROUND_GLSL, GNOISE_GLSL } from './blossomField';
 import { LAYERS } from './worldgen';
 import { TERRAIN_LIGHT_GLSL } from './terrainLight';
 import { WORLD_HALF } from './terrain';
@@ -122,6 +123,8 @@ ${WORLD_GLSL}
 ${TERRAIN_LIGHT_GLSL(WORLD_HALF)}
 ${NOISE_GLSL}
 ${LOOK_GLSL}
+${GNOISE_GLSL}
+${BLOSSOM_GLSL}
 vec2 tUv1;
 vec2 tUv2;
 vec4 tG1;
@@ -235,6 +238,7 @@ float splatRough = 0.0;
   float macro = tNoise(p * 0.018) * 0.6 + tNoise(p * 0.07) * 0.4;
   splatDiff *= mix(0.82, 1.12, macro);
   splatDiff = mix(splatDiff, splatDiff * vec3(1.06, 0.98, 0.86), dry * smoothstep(0.55, 0.85, tNoise(p * 0.035 + 7.0)));
+${BLOSSOM_GROUND_GLSL}
   wetness = max(cA.y * uWet * (1.0 - cA.x), tW[8] * 0.7);
 }
 diffuseColor.rgb *= splatDiff;

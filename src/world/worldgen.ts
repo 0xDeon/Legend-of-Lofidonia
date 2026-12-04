@@ -1,4 +1,5 @@
 import { fbm, noise2 } from './noise';
+import { BLOSSOM } from './blossomField';
 
 /**
  * Pure, deterministic world generator: the region map, each region's landform, the ground layers and
@@ -285,6 +286,7 @@ export function regionNameAt(x: number, z: number, h: number): string {
   const w = regionWeights(x, z);
   const top = w.indexOf(Math.max(...w));
   if (h > 46) return 'Frozen Peaks';
+  if (Math.hypot(x - BLOSSOM.x, z - BLOSSOM.z) < BLOSSOM.r * 0.8 && h > WATER_LEVEL + 0.4) return 'Blossom Fields';
   if (REGIONS[top] === 'meadow') return h < WATER_LEVEL + 1.5 ? 'Mirror Lakes' : 'Frostfall Meadows';
   return { greenwood: 'Whispering Greenwood', savanna: 'Ember Flats', tundra: 'Frozen Icelands', desert: 'Sunscorch Dunes', marsh: 'Murkmire Swamp' }[REGIONS[top]] ?? '';
 }

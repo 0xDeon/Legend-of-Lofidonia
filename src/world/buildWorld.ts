@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { createGrass } from './grass';
+import { createBlossom } from './blossom';
+import { BLOSSOM } from './blossomField';
+const fract = (v: number) => v - Math.floor(v);
 import { loadPack, loadProp, scatterField, type Field, type Part, type Placement } from './props';
 import { createTerrainMaterial } from './terrainMaterial';
 import { applyWind, wind } from './wind';
@@ -160,6 +163,8 @@ function scatter(seed: number, count: number, ok: (x: number, z: number, h: numb
     const x = (r() * 2 - 1) * (WORLD_HALF - 8);
     const z = (r() * 2 - 1) * (WORLD_HALF - 8);
     if (Math.hypot(x, z) < clear) continue;
+    // the Blossom Fields stay open: only the odd lone tree or rock
+    if (Math.hypot(x - BLOSSOM.x, z - BLOSSOM.z) < BLOSSOM.r * 0.95 && fract(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) > 0.03) continue;
     const h = heightAt(x, z);
     if (!ok(x, z, h, slopeAt(x, z))) continue;
     out.push({ x, z, h, s: 0.75 + r() * 0.6, rot: r() * Math.PI * 2 });
@@ -527,6 +532,8 @@ export function buildWorld(scene: THREE.Scene) {
   }, clearings);
   scene.add(wildlife.group);
   scene.add(grass.mesh);
+  const blossom = createBlossom(grass.uniforms);
+  scene.add(blossom.mesh);
   void addVegetation(scene, colliders, fields, wildlife);
   void placeSignposts(scene, colliders, heightAt, (x, z) => {
     const c = climateAt(x, z);
@@ -577,6 +584,7 @@ export function buildWorld(scene: THREE.Scene) {
       wildlife.update(t, dt, focus, weather.env, windNow, camera as THREE.PerspectiveCamera | undefined);
       wind.time.value = t;
       grass.update(focus, weather.env.wind);
+      blossom.update(focus);
       grass.setSun(weather.sunDir, sunLight.copy(sun.color).multiplyScalar(sun.intensity / 2.6));
       if (tick++ % 8 === 0) for (const f of fields) f.update(focus);
       sun.target.position.copy(focus);

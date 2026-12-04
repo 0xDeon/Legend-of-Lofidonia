@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BLOSSOM } from '../world/blossomField';
 import { createCharacter, type Character } from '../characters/character';
 import type { Species } from '../data/types';
 import { rng } from '../world/noise';
@@ -58,6 +59,7 @@ function campSpots(n: number): { x: number; z: number }[] {
     const z = Math.sin(a) * d;
     if (heightAt(x, z) < WATER_LEVEL + 1.5 || slopeAt(x, z) > 0.45 || Math.hypot(x, z) < HUB_RADIUS + 25) continue;
     if (out.some((p) => Math.hypot(p.x - x, p.z - z) < 40)) continue;
+    if (Math.hypot(x - BLOSSOM.x, z - BLOSSOM.z) < BLOSSOM.r) continue;
     out.push({ x, z });
   }
   return out;

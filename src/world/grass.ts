@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rng } from './noise';
 import { wind } from './wind';
+import { BLOSSOM_GLSL, GNOISE_GLSL } from './blossomField';
 
 /** Slots for spots where grass lies flat (small animals). */
 export const CLEARINGS = 32;
@@ -10,7 +11,7 @@ const PATCH = 80; // metres of grass carried around the player
 const FLOWER_PATCH = 56;
 const TEX = 1024; // bake resolution for height and grass maps
 
-const SHARED_GLSL = `
+export const SHARED_GLSL = `
 uniform vec2 uCenter;
 uniform float uWorld, uTex, uWindTime, uWindStrength;
 uniform vec2 uWindDir;
@@ -26,13 +27,7 @@ float cleared(vec2 p) {
   return k;
 }
 vec2 landLight(vec2 p) { return texture2D(uTerrainLight, (p + uWorld) / (2.0 * uWorld)).rg; }
-float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float gNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+${GNOISE_GLSL}
 float heightAt(vec2 p) {
   vec2 t = (p + uWorld) / (2.0 * uWorld) * uTex - 0.5;
   vec2 f = fract(t);
@@ -51,7 +46,7 @@ vec2 windBend(vec2 root, float seed) {
 }`;
 
 /** Backlit blades and petals glow where the sun shines through them. */
-const TRANSLUCENT_GLSL = `
+export const TRANSLUCENT_GLSL = `
 vec3 toEye = normalize(vViewPos);
 float through = pow(max(dot(toEye, normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz)), 0.0), 4.0);
 totalEmissiveRadiance += diffuseColor.rgb * (0.05 + through * vLit * 1.1) * uSunLight;
@@ -116,6 +111,7 @@ export function createGrass(
 
   return {
     mesh: group,
+    uniforms: shared as Shared,
     /** `windy`: 0 calm to 1+ gale. */
     update(focus: THREE.Vector3, windy = 0.3) {
       shared.uCenter.value.set(focus.x, focus.z);
@@ -128,9 +124,9 @@ export function createGrass(
   };
 }
 
-type Shared = Record<string, { value: unknown }>;
+export type Shared = Record<string, { value: unknown }>;
 
-function hook(mat: THREE.Material, shared: Shared, key: string, vertex: (s: string) => string, fragment: (s: string) => string) {
+export function hook(mat: THREE.Material, shared: Shared, key: string, vertex: (s: string) => string, fragment: (s: string) => string) {
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared, { uWindTime: wind.time, uWindDir: wind.dir, uWindStrength: wind.strength });
     shader.vertexShader = vertex(shader.vertexShader);
@@ -285,6 +281,7 @@ function buildMeadowBlades(shared: Shared) {
           `#include <common>
 attribute vec4 seed;
 ${SHARED_GLSL}
+${BLOSSOM_GLSL}
 uniform float uWindy;
 varying vec3 vGrassColor;
 varying float vTip;
@@ -306,7 +303,10 @@ float alive = step(seed.z, keep);
 float clump = gNoise(centre * 0.45);
 // tall fields: waist-high swathes in lush country
 float tall = smoothstep(0.58, 0.78, gNoise(centre * 0.03 + 31.0) * 0.8 + gNoise(centre * 0.2) * 0.2) * smoothstep(0.35, 0.7, g.a) * (1.0 - dry * 0.4);
-float h = (0.26 + seed.w * seed.w * 0.55) * mix(0.75, 1.2, g.a) * mix(0.8, 1.2, clump) * mix(1.0, 2.6 + seed.y, tall) * alive * mix(0.12, 1.0, cleared(centre));
+// in the flower fields the grass stays short, so the flowers stand above it
+vec4 bloom = blossomAt(centre, vec3(0.0));
+tall *= 1.0 - bloom.w;
+float h = (0.26 + seed.w * seed.w * 0.55) * mix(0.75, 1.2, g.a) * mix(0.8, 1.2, clump) * mix(1.0, 2.6 + seed.y, tall) * mix(1.0, 0.5, bloom.w) * alive * mix(0.12, 1.0, cleared(centre));
 float w = (0.026 + seed.z * 0.022) * mix(1.0, 0.75, dry) * mix(1.0, 0.8, tall) * (1.0 + smoothstep(8.0, uPatch * 0.5, dist) * 2.2) * alive;
 vec3 root = vec3(centre.x, heightAt(centre) - 0.04, centre.y);
 vec3 toCam = cameraPosition - root;
@@ -341,6 +341,8 @@ vec3 tipCol = mix(lushTip, dryTip, d) * mix(0.8, 1.1, gNoise(centre * 0.13 + 3.0
 // tall grass goes to seed: pale gold heads
 tipCol = mix(tipCol, vec3(0.78, 0.7, 0.42), tall * smoothstep(0.75, 1.0, tip) * 0.7);
 tipCol = mix(tipCol, vec3(0.55, 0.48, 0.32), step(0.95, fract(seed.z * 31.7)) * 0.7);
+// past the flower patch, the tips of the grass take the colour of the field they stand in
+tipCol = mix(tipCol, blossomTint(bloom.xyz) * 1.25, bloom.w * smoothstep(16.0, 24.0, dist) * smoothstep(0.5, 1.0, tip) * 0.85);
 vec3 rootCol = mix(vec3(0.1, 0.15, 0.05), vec3(0.24, 0.2, 0.11), d);
 vGrassColor = mix(rootCol, tipCol, smoothstep(0.0, 0.8, tip));
 vec2 tl = landLight(centre);
