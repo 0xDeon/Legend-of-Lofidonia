@@ -517,7 +517,8 @@ export function buildWorld(scene: THREE.Scene) {
     return { density: c.grass, dry: Math.min(1, c.dry * 1.15 + Math.max(0, n) * 0.15 * c.sun) };
   };
   const clearings = Array.from({ length: 32 }, () => new THREE.Vector3(0, 0, -1));
-  const grass = createGrass(WORLD_HALF, heightAt, grassAt, landLight.texture, clearings);
+  const newGrass = import.meta.env.DEV && new URLSearchParams(location.search).get('grass') === 'new';
+  const grass = createGrass(WORLD_HALF, heightAt, grassAt, landLight.texture, clearings, newGrass);
   const wildlife = createWildlife({
     heightAt,
     meadow: (x, z) => grassAt(x, z).density,
@@ -575,7 +576,7 @@ export function buildWorld(scene: THREE.Scene) {
       hub.update(t, dt, windNow, camera as THREE.PerspectiveCamera | undefined, weather.env.night);
       wildlife.update(t, dt, focus, weather.env, windNow, camera as THREE.PerspectiveCamera | undefined);
       wind.time.value = t;
-      grass.update(focus);
+      grass.update(focus, weather.env.wind);
       grass.setSun(weather.sunDir, sunLight.copy(sun.color).multiplyScalar(sun.intensity / 2.6));
       if (tick++ % 8 === 0) for (const f of fields) f.update(focus);
       sun.target.position.copy(focus);

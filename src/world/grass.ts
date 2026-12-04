@@ -73,6 +73,8 @@ export function createGrass(
   terrainLight: THREE.Texture,
   /** Small animals: x, z, radius (r <= 0 unused). Grass lies flat around them so they can be seen. */
   clearings: THREE.Vector3[] = [],
+  /** Wider curved blades, rolling gusts, tall fields, grass pushed aside underfoot. */
+  meadow = false,
 ) {
   // bake maps
   const hData = new Float32Array(TEX * TEX);
@@ -103,18 +105,21 @@ export function createGrass(
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uSunLight: sunLight,
     uTerrainLight: { value: terrainLight },
+    uWindy: { value: 0.3 },
     uClear: { value: Array.from({ length: CLEARINGS }, (_, i) => clearings[i] ?? new THREE.Vector3(0, 0, -1)) },
   };
 
-  const blades = buildBlades(shared);
+  const blades = meadow ? buildMeadowBlades(shared) : buildBlades(shared);
   const flowers = buildFlowers(shared);
   const group = new THREE.Group();
   group.add(blades, flowers);
 
   return {
     mesh: group,
-    update(focus: THREE.Vector3) {
+    /** `windy`: 0 calm to 1+ gale. */
+    update(focus: THREE.Vector3, windy = 0.3) {
       shared.uCenter.value.set(focus.x, focus.z);
+      shared.uWindy.value = windy;
     },
     setSun(dir: THREE.Vector3, light: THREE.Color) {
       shared.uSunDir.value.copy(dir);
@@ -231,6 +236,136 @@ varying float vLit;
 varying vec3 vViewPos;`,
         )
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vGrassColor;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${TRANSLUCENT_GLSL}`),
+  );
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function buildMeadowBlades(shared: Shared) {
+  // one blade = 9 vertices in four rows, so it can curve
+  const VERTS: [number, number][] = [[-1, 0], [1, 0], [-0.92, 0.3], [0.92, 0.3], [-0.72, 0.58], [0.72, 0.58], [-0.4, 0.82], [0.4, 0.82], [0, 1]];
+  const N = VERTS.length;
+  const pos = new Float32Array(BLADES * N * 3);
+  const seed = new Float32Array(BLADES * N * 4);
+  const idx = new Uint32Array(BLADES * 21);
+  const r = rng(4242);
+  for (let b = 0; b < BLADES; b++) {
+    const s = [r(), r(), r(), r()];
+    for (let v = 0; v < N; v++) {
+      const o = b * N + v;
+      pos.set([VERTS[v][0], VERTS[v][1], 0], o * 3);
+      seed.set(s, o * 4);
+    }
+    const o = b * N;
+    const t: number[] = [];
+    for (let l = 0; l < 3; l++) {
+      const a = o + l * 2;
+      t.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    t.push(o + 6, o + 7, o + 8);
+    idx.set(t, b * 21);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('seed', new THREE.BufferAttribute(seed, 4));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+
+  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  hook(
+    mat,
+    shared,
+    'meadow-new-v1',
+    (vs) =>
+      vs
+        .replace(
+          '#include <common>',
+          `#include <common>
+attribute vec4 seed;
+${SHARED_GLSL}
+uniform float uWindy;
+varying vec3 vGrassColor;
+varying float vTip;
+varying float vLit;
+varying float vSheen;
+varying vec3 vViewPos;`,
+        )
+        .replace('#include <begin_vertex>', '')
+        .replace(
+          '#include <beginnormal_vertex>',
+          `const float uPatch = ${PATCH.toFixed(1)};
+vec2 centre = mod(seed.xy * uPatch - uCenter + uPatch * 0.5, uPatch) + uCenter - uPatch * 0.5;
+vec4 g = texture2D(uGrass, (centre + uWorld) / (2.0 * uWorld));
+float dry = g.r;
+float dist = length(centre - uCenter);
+float cover = min(1.0, g.a * 1.35);
+float keep = cover * mix(1.0, 0.35, smoothstep(14.0, uPatch * 0.5, dist)) * smoothstep(uPatch * 0.5, uPatch * 0.42, dist);
+float alive = step(seed.z, keep);
+float clump = gNoise(centre * 0.45);
+// tall fields: waist-high swathes in lush country
+float tall = smoothstep(0.58, 0.78, gNoise(centre * 0.03 + 31.0) * 0.8 + gNoise(centre * 0.2) * 0.2) * smoothstep(0.35, 0.7, g.a) * (1.0 - dry * 0.4);
+float h = (0.26 + seed.w * seed.w * 0.55) * mix(0.75, 1.2, g.a) * mix(0.8, 1.2, clump) * mix(1.0, 2.6 + seed.y, tall) * alive * mix(0.12, 1.0, cleared(centre));
+float w = (0.026 + seed.z * 0.022) * mix(1.0, 0.75, dry) * mix(1.0, 0.8, tall) * (1.0 + smoothstep(8.0, uPatch * 0.5, dist) * 2.2) * alive;
+vec3 root = vec3(centre.x, heightAt(centre) - 0.04, centre.y);
+vec3 toCam = cameraPosition - root;
+float ang = atan(toCam.x, toCam.z) + (seed.x - 0.5) * 1.4;
+vec3 side = vec3(cos(ang), 0.0, -sin(ang));
+vec3 face = vec3(sin(ang), 0.0, cos(ang));
+float tip = position.y;
+// gusts: broad waves of wind roll across the field, a finer ripple on top, and each blade flutters
+vec2 drift = uWindDir * uWindTime;
+float wave = gNoise((root.xz - drift * 5.0) * 0.045) * 0.65 + gNoise((root.xz - drift * 8.0) * 0.16) * 0.35;
+float gust = smoothstep(0.32, 0.86, wave);
+float flutter = sin(uWindTime * (3.0 + seed.w * 2.0) + seed.y * 6.28 + dot(root.xz, vec2(0.7, 0.4))) * 0.5 + 0.5;
+float windK = 0.35 + uWindy * 0.9;
+vec2 bend = uWindDir * (0.1 + gust * 0.55 + flutter * 0.08) * windK * uWindStrength;
+bend += vec2(seed.y - 0.5, seed.x - 0.5) * mix(0.45, 0.65, dry);
+// pushed aside where the player walks
+vec2 away = root.xz - uCenter;
+float near = 1.0 - smoothstep(0.25, 1.3, length(away));
+bend += normalize(away + vec2(1e-4)) * near * 1.4;
+float bl = min(length(bend), 1.3);
+bend = normalize(bend + vec2(1e-5)) * bl;
+// curve: the tip bends most, and the blade keeps its length as it leans
+vec3 transformed = root + side * position.x * w;
+transformed.xz += bend * tip * tip * h;
+transformed.y += tip * h * (1.0 - 0.38 * bl * bl * tip);
+float pick = fract(seed.w * 17.3 + seed.x * 5.1);
+float d = clamp(dry + (pick < 0.1 ? 0.5 : 0.0) - (pick > 0.8 ? 0.45 * dry : 0.0), 0.0, 1.0);
+float hue = gNoise(centre * 0.06 + 11.0) * 0.6 + gNoise(centre * 0.5) * 0.25 + seed.y * 0.15;
+vec3 lushTip = mix(vec3(0.42, 0.55, 0.14), vec3(0.2, 0.44, 0.14), hue);
+vec3 dryTip = mix(vec3(0.8, 0.68, 0.38), vec3(0.62, 0.55, 0.32), seed.y);
+vec3 tipCol = mix(lushTip, dryTip, d) * mix(0.8, 1.1, gNoise(centre * 0.13 + 3.0));
+// tall grass goes to seed: pale gold heads
+tipCol = mix(tipCol, vec3(0.78, 0.7, 0.42), tall * smoothstep(0.75, 1.0, tip) * 0.7);
+tipCol = mix(tipCol, vec3(0.55, 0.48, 0.32), step(0.95, fract(seed.z * 31.7)) * 0.7);
+vec3 rootCol = mix(vec3(0.1, 0.15, 0.05), vec3(0.24, 0.2, 0.11), d);
+vGrassColor = mix(rootCol, tipCol, smoothstep(0.0, 0.8, tip));
+vec2 tl = landLight(centre);
+vGrassColor *= mix(0.45, 1.0, tl.r) * mix(0.65, 1.0, tl.g);
+vTip = tip;
+vLit = tip * tip * tl.r;
+vSheen = gust * windK * tip * tl.r;
+vec3 objectNormal = normalize(vec3(0.0, 0.8, 0.0) + face * 0.5 + side * position.x * 0.5 - vec3(bend.x, 0.0, bend.y) * 0.4);`,
+        )
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvViewPos = mvPosition.xyz;'),
+    (fs) =>
+      fs
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform vec3 uSunDir;
+uniform vec3 uSunLight;
+varying vec3 vGrassColor;
+varying float vTip;
+varying float vLit;
+varying float vSheen;
+varying vec3 vViewPos;`,
+        )
+        // a gust lays blades over and they flash paler, so the wind shows as waves crossing the field
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(vGrassColor, vec3(0.78, 0.82, 0.55), clamp(vSheen, 0.0, 1.0) * 0.38);')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${TRANSLUCENT_GLSL}`),
   );
   const mesh = new THREE.Mesh(geo, mat);
