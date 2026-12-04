@@ -83,7 +83,7 @@ function set(base: string, id: string) {
  * weights blend in mud, sand, snow, rock and trail scans (Poly Haven, CC0; fetched by
  * tools/fetch_realism.mjs). `tint` may recolour the base before the biomes (e.g. flower-field washes).
  */
-export function realismGround(o: { base?: string; weights?: GroundWeights; tint?: (ground: V3, far: F) => V3 } = {}) {
+export function realismGround(o: { base?: string; weights?: GroundWeights; tint?: (ground: V3, far: F) => V3; dent?: { depth: F; slope: THREE.Node<'vec2'> } } = {}) {
   const base = o.base ?? '/realism';
   const wp = positionWorld.xz;
   const uvNear = wp.mul(0.33);
@@ -125,12 +125,22 @@ export function realismGround(o: { base?: string; weights?: GroundWeights; tint?
     });
   }
 
+  // trodden snow: prints pressed in, their walls shaded, the packed floor duller and darker
+  let dentSlope: THREE.Node<'vec2'> | null = null;
+  if (o.dent && o.weights?.snow) {
+    const d = o.dent.depth.mul(o.weights.snow);
+    color = mix(color, color.mul(vec3(0.78, 0.84, 0.95)), d) as unknown as V3;
+    rough = mix(rough, float(0.85), d) as unknown as F;
+    dentSlope = o.dent.slope.mul(o.weights.snow);
+  }
+
   const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   mat.colorNode = color;
   mat.roughnessNode = rough;
   // tangent-space map projected on world xz: tangent +x, bitangent +z, so no UVs or tangents needed
   const t = nrm.mul(2).sub(1);
-  const nW = vec3(0, 0, 0).add(vec3(1, 0, 0).mul(t.x.mul(0.8))).add(vec3(0, 0, 1).mul(t.y.mul(0.8))).add(normalWorldGeometry.mul(t.z)).normalize();
+  let nW = vec3(0, 0, 0).add(vec3(1, 0, 0).mul(t.x.mul(0.8))).add(vec3(0, 0, 1).mul(t.y.mul(0.8))).add(normalWorldGeometry.mul(t.z)).normalize();
+  if (dentSlope) nW = nW.add(vec3(dentSlope.x, 0, dentSlope.y)).normalize();
   mat.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
   return mat;
 }

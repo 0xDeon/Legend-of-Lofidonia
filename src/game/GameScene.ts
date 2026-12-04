@@ -198,6 +198,19 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const wadeAt = (x: number, z: number, speed: number) => {
     if (waterDepth(x, z, heightAt(x, z)) > 0.05) valley.wade(x, z, speed);
   };
+  /** Prints in deep snow: a foot (or hoof) each stride, left and right in turn. */
+  const strides = new Map<unknown, { x: number; z: number; side: number }>();
+  const treadAt = (key: unknown, x: number, z: number, yaw: number, hoof: boolean) => {
+    if (snowDepth(x, z, heightAt(x, z)) <= 0.05) return;
+    const s = strides.get(key) ?? { x: x + 99, z, side: 1 };
+    strides.set(key, s);
+    if (Math.hypot(x - s.x, z - s.z) < (hoof ? 0.8 : 0.6)) return;
+    s.x = x;
+    s.z = z;
+    s.side = -s.side;
+    const off = (hoof ? 0.25 : 0.14) * s.side;
+    valley.tread(x + Math.cos(yaw) * off, z - Math.sin(yaw) * off, hoof ? 0.35 : 0.25);
+  };
   function toggleRide() {
     if (!hero || deadUntil) return;
     if (riding) {
@@ -470,6 +483,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     const p = stables.pushOut(c0.x, c0.z, r);
     f.state = { ...f.state, x: p.x, z: p.z };
     wadeAt(f.state.x, f.state.z, f.state.speed);
+    treadAt(f, f.state.x, f.state.z, f.state.yaw, !!horse);
     if (!f.char) return;
     const ground = heightAt(f.state.x, f.state.z);
     if (horse) {
@@ -1103,6 +1117,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       if (import.meta.env.DEV) (window as unknown as { __t: number }).__t = t + timeShift;
       world.update(t + timeShift, focus, dt, camera);
       wadeAt(player.x, player.z, Math.abs(player.speed));
+      treadAt('player', player.x, player.z, player.yaw, !!riding);
       underwaterEl.classList.toggle('is-on', world.underwater);
       if (player.mode === 'swim' && !swimHinted) {
         swimHinted = true;

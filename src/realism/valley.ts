@@ -15,6 +15,7 @@ import { createCherryGrove, GROVE } from './cherry';
 import { loadSky, SKIES } from './sky';
 import { createNightSky, navyNight } from './nightSky';
 import { createRipples, createSplashes } from './ripples';
+import { createTrails } from './trails';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
 import { hazeFog, translucent } from './atmosphere';
@@ -156,10 +157,23 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)));
   geo.computeVertexNormals();
   const wp = positionWorld.xz;
+  // prints trodden into the deep snow, filling in again over a minute or so
+  const trails = createTrails(256, 32);
+  if (import.meta.env.DEV) Object.assign(window, { __trails: trails });
+  const dent = (() => {
+    const uvT = wp.sub(trails.centre).div(trails.extent * 2).add(0.5);
+    const e = 1 / trails.size;
+    const cellM = (trails.extent * 2) / trails.size;
+    const at = (o: [number, number]) => texture(trails.texture, uvT.add(vec2(...o))).r;
+    // the normal leans toward the print's middle on its walls: slope = -gradient of the pressed surface
+    const grad = vec2(at([e, 0]).sub(at([-e, 0])), at([0, e]).sub(at([0, -e]))).div(2 * cellM);
+    return { depth: at([0, 0]), slope: grad.mul(0.12) };
+  })();
   const ground = new THREE.Mesh(
     geo,
     realismGround({
       base: ASSETS,
+      dent,
       weights: (() => {
         const B = regions.sample(wp);
         const steep = smoothstep(0.9, 0.65, normalWorldGeometry.y);
@@ -370,6 +384,10 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     setSneaking: wildlife.setSneaking,
     env,
     forceWeather: (_: 'rain' | 'snow' | 'storm') => {},
+    /** A foot (or hoof, `r` larger) coming down in deep snow at (x, z). */
+    tread(x: number, z: number, r: number) {
+      trails.stamp(x, z, r);
+    },
     /** Someone moving at `speed` (m/s) through the marsh water at (x, z): rings, a wake, splashes. */
     wade(x: number, z: number, speed: number) {
       if (speed < 0.2) return;
@@ -391,6 +409,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
         water.material = waterHigh && near ? waterHigh : waterLow;
       }
       ripples.update(dt, focus);
+      trails.update(dt, focus);
       splashes.update(dt);
       postMood.gold.value = env.gold;
       push.value.copy(focus);
