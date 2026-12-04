@@ -1,4 +1,9 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import {
+  bool, cameraPosition, cameraViewMatrix, clamp, cos, dot, float, floor, length, materialColor, max, mix, mod, normalWorld, normalize, positionView, positionWorld,
+  pow, reflect, screenCoordinate, sin, smoothstep, uniform, vec2, vec3, vec4,
+} from 'three/tsl';
+import type { Node } from 'three/webgpu';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { createGrass } from './grass';
 import { createBlossom } from './blossom';
@@ -8,7 +13,7 @@ import { loadPack, loadProp, scatterField, type Field, type Part, type Placement
 import { createTerrainMaterial } from './terrainMaterial';
 import { applyWind, wind } from './wind';
 import { regionNameAt } from './worldgen';
-import { WORLD_GLSL, worldUniforms } from './worldTextures';
+import { asNodeMaterial, climateA, climateB, type V2, type V3 } from './nodes';
 import { createWeather } from './weather';
 import { Colliders } from './colliders';
 import { createWildlife } from './wildlife';
@@ -77,10 +82,10 @@ function buildTerrain(wet: { value: number }, light: THREE.Texture): THREE.Group
  * Lakes: glossy water whose surface normal is rippled by a few travelling wave trains, so the sun and
  * moon break into a glittering path across it instead of one flat highlight.
  */
-const moonOnWater = { dir: { value: new THREE.Vector3(0, 1, 0) }, strength: { value: 0 } };
+const moonOnWater = { dir: uniform(new THREE.Vector3(0, 1, 0)), strength: uniform(0) };
 
 function buildWater(): THREE.Mesh {
-  const mat = new THREE.MeshPhysicalMaterial({
+  const mat = new THREE.MeshPhysicalNodeMaterial({
     color: '#0f3550',
     roughness: 0.05,
     metalness: 0,
@@ -91,62 +96,33 @@ function buildWater(): THREE.Mesh {
     // seen from underneath too: dive and look up and the surface is still there
     side: THREE.DoubleSide,
   });
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uWaterTime = wind.time;
-    shader.uniforms.uMoonDir = moonOnWater.dir;
-    shader.uniforms.uMoon = moonOnWater.strength;
-    Object.assign(shader.uniforms, worldUniforms());
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWaterPos;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uWaterTime, uMoon;\nuniform vec3 uMoonDir;\nvarying vec3 vWaterPos;\nvec3 waterN;\n${WORLD_GLSL}`)
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-{
+  const wp = positionWorld;
   // swamp water is murky peat-brown green; the desert oasis is clear turquoise
-  float marshW = climateB(vWaterPos.xz).x;
-  float desertW = climateA(vWaterPos.xz).w;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.13, 0.06), marshW * 0.85);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.38, 0.42), desertW * 0.8);
-  diffuseColor.a = mix(diffuseColor.a, 0.97, marshW);
-}`,
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-{
-  vec2 p = vWaterPos.xz;
-  float t = uWaterTime;
-  vec2 g = vec2(0.0);
+  const marshW = climateB(wp.xz).x;
+  const desertW = climateA(wp.xz).w;
+  let col: V3 = mix(materialColor.rgb, vec3(0.11, 0.13, 0.06), marshW.mul(0.85));
+  col = mix(col, vec3(0.06, 0.38, 0.42), desertW.mul(0.8));
+  mat.colorNode = vec4(col, 1);
+  mat.opacityNode = mix(float(0.9), float(0.97), marshW);
   // wave trains: direction, frequency, speed, amplitude*frequency
-  vec2 d1 = normalize(vec2(0.8, 0.6));
-  vec2 d2 = normalize(vec2(-0.5, 0.9));
-  vec2 d3 = normalize(vec2(0.95, -0.3));
-  vec2 d4 = normalize(vec2(-0.7, -0.7));
-  g += d1 * cos(dot(d1, p) * 0.9 + t * 1.3) * 0.05;
-  g += d2 * cos(dot(d2, p) * 1.7 + t * 1.9) * 0.04;
-  g += d3 * cos(dot(d3, p) * 3.1 + t * 2.6) * 0.035;
-  g += d4 * cos(dot(d4, p) * 5.3 + t * 3.4) * 0.025;
-  g += vec2(sin(p.y * 9.0 + t * 4.0), cos(p.x * 8.0 - t * 3.6)) * 0.012;
-  waterN = normalize(vec3(-g.x, 1.0, -g.y));
-  normal = normalize((viewMatrix * vec4(waterN, 0.0)).xyz);
-}`,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-{
-  // moon path: the moon's reflection broken up by the ripples into a column of glints
-  vec3 V = normalize(cameraPosition - vWaterPos);
-  float m = max(dot(reflect(-V, waterN), uMoonDir), 0.0);
-  float glint = pow(m, 220.0) * 14.0 + pow(m, 16.0) * 0.12;
-  totalEmissiveRadiance += vec3(0.78, 0.85, 1.0) * glint * uMoon;
-}`,
-      );
+  const p = wp.xz;
+  const t = wind.time;
+  const train = (d: [number, number], f: number, sp: number, a: number) => {
+    const dir = vec2(...d).normalize();
+    return dir.mul(cos(dot(dir, p).mul(f).add(t.mul(sp))).mul(a));
   };
-  mat.customProgramCacheKey = () => 'lake-water-v2';
+  let g: V2 = train([0.8, 0.6], 0.9, 1.3, 0.05);
+  g = g.add(train([-0.5, 0.9], 1.7, 1.9, 0.04));
+  g = g.add(train([0.95, -0.3], 3.1, 2.6, 0.035));
+  g = g.add(train([-0.7, -0.7], 5.3, 3.4, 0.025));
+  g = g.add(vec2(sin(p.y.mul(9).add(t.mul(4))), cos(p.x.mul(8).sub(t.mul(3.6)))).mul(0.012));
+  const waterN = normalize(vec3(g.x.negate(), 1, g.y.negate())).toVar();
+  mat.normalNode = normalize(cameraViewMatrix.mul(vec4(waterN, 0)).xyz);
+  // moon path: the moon's reflection broken up by the ripples into a column of glints
+  const V = normalize(cameraPosition.sub(wp));
+  const m = max(dot(reflect(V.negate(), waterN), moonOnWater.dir), 0);
+  const glint = pow(m, 220).mul(14).add(pow(m, 16).mul(0.12));
+  mat.emissiveNode = vec3(0.78, 0.85, 1.0).mul(glint).mul(moonOnWater.strength);
   const water = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_HALF * 2.4, WORLD_HALF * 2.4), mat);
   water.rotation.x = -Math.PI / 2;
   water.position.y = WATER_LEVEL;
@@ -345,72 +321,44 @@ const SPECS: Spec[] = [
 ];
 
 /** The hero's chest in view space, for see-through foliage (set each frame). */
-const seeThroughFocus = { value: new THREE.Vector3(0, 0, -6) };
+const seeThroughFocus = uniform(new THREE.Vector3(0, 0, -6));
 
 /**
  * Foliage and rocks that get between the camera and the hero, or right up against the lens, dissolve
  * (a screen-door dither, so it works on opaque and cut-out leaves alike and keeps their shadows).
  */
-function seeThrough(mat: THREE.Material) {
+function seeThrough(material: THREE.Material) {
+  const mat = material as THREE.NodeMaterial;
   if (mat.userData.seeThrough) return;
   mat.userData.seeThrough = true;
-  const prev = mat.onBeforeCompile;
-  const key = mat.customProgramCacheKey.bind(mat);
-  mat.onBeforeCompile = (shader, r) => {
-    prev.call(mat, shader, r);
-    shader.uniforms.uSeeFocus = seeThroughFocus;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSeePos;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvSeePos = mvPosition.xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSeePos;\nuniform vec3 uSeeFocus;')
-      .replace(
-        '#include <clipping_planes_fragment>',
-        `#include <clipping_planes_fragment>
-{
+  const v = positionView;
+  const f = seeThroughFocus;
   // distance to the line from the camera to the hero, only in front of the hero
-  float t = clamp(dot(vSeePos, uSeeFocus) / max(dot(uSeeFocus, uSeeFocus), 1e-4), 0.0, 1.0);
-  float side = length(vSeePos - uSeeFocus * t);
-  float block = t < 0.92 ? smoothstep(0.55, 1.5, side) : 1.0;
-  float lens = smoothstep(1.0, 2.6, length(vSeePos));
-  float keep = min(block, lens);
+  const t = clamp(dot(v, f).div(max(dot(f, f), 1e-4)), 0, 1);
+  const side = length(v.sub(f.mul(t)));
+  const block = t.lessThan(0.92).select(smoothstep(0.55, 1.5, side), float(1));
+  const lens = smoothstep(1.0, 2.6, length(v));
+  const keep = min2(block, lens);
   // 4x4 ordered dither
-  vec2 c = mod(floor(gl_FragCoord.xy), 4.0);
-  float b = mod(c.x * 4.0 + c.y * 3.0 + c.x * c.y * 2.0, 16.0) / 16.0;
-  if (keep < 0.999 && keep <= b) discard;
-}`,
-      );
-  };
-  mat.customProgramCacheKey = () => `${key()}|see`;
+  const c = mod(floor(screenCoordinate.xy), 4);
+  const b = mod(c.x.mul(4).add(c.y.mul(3)).add(c.x.mul(c.y).mul(2)), 16).div(16);
+  const visible = keep.greaterThanEqual(0.999).or(keep.greaterThan(b));
+  mat.maskNode = mat.maskNode ? (mat.maskNode as Node<'bool'>).and(visible) : visible;
+  // the dissolve is for the camera only: shadows stay whole
+  mat.maskShadowNode = mat.maskShadowNode ?? bool(true);
   mat.needsUpdate = true;
 }
+const min2 = (a: Node<'float'>, b: Node<'float'>) => a.lessThan(b).select(a, b);
 
 /** Snow settles on upward faces of props in snowy country (read from the baked climate). */
-function frost(mat: THREE.Material) {
+function frost(material: THREE.Material) {
+  const mat = material as THREE.NodeMaterial;
   if (mat.userData.frost) return;
   mat.userData.frost = true;
-  const prev = mat.onBeforeCompile;
-  const key = mat.customProgramCacheKey.bind(mat);
-  const world = worldUniforms();
-  mat.onBeforeCompile = (shader, r) => {
-    prev.call(mat, shader, r);
-    Object.assign(shader.uniforms, { uClimate0: world.uClimate0, uClimate1: world.uClimate1 });
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFrostPos;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvFrostPos = worldPosition.xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vFrostPos;\n${WORLD_GLSL}`)
-      .replace(
-        '#include <lights_physical_fragment>',
-        `{
-  float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-  float f = smoothstep(0.3, 0.7, climateA(vFrostPos.xz).x) * smoothstep(0.05, 0.55, up);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.98), f * 0.85);
-}
-#include <lights_physical_fragment>`,
-      );
-  };
-  mat.customProgramCacheKey = () => `${key()}|frost2`;
+  const base = (mat.colorNode as Node<'vec4'> | null) ?? vec4(materialColor.rgb, 1);
+  const f = smoothstep(0.3, 0.7, climateA(positionWorld.xz).x).mul(smoothstep(0.05, 0.55, normalWorld.y));
+  mat.colorNode = vec4(mix(base.rgb, vec3(0.9, 0.93, 0.98), f.mul(0.85)), base.a);
+  mat.needsUpdate = true;
 }
 
 async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: Field[], wild: ReturnType<typeof createWildlife>) {
@@ -453,7 +401,7 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
       names.forEach((name, ni) => {
         const parts = near.get(name);
         if (!parts) return console.warn('missing env part', spec.pack, name);
-        if (spec.wind) for (const p of parts) if (p.mat.side === THREE.DoubleSide) applyWind(p.mat, 1, spec.wind);
+        if (spec.wind) for (const p of parts) if (p.mat.side === THREE.DoubleSide) applyWind(asNodeMaterial(p.mat), 1, spec.wind);
         if (spec.cold) for (const p of parts) frost(p.mat);
         for (const p of parts) seeThrough(p.mat);
         const mine = all.filter((_, i) => i % names.length === ni);
@@ -467,7 +415,7 @@ async function addVegetation(scene: THREE.Scene, colliders: Colliders, fields: F
         if (spec.autoLod && farParts) farParts = farParts.map((fp, k) => ({ geo: fp.geo, mat: parts[Math.min(k, parts.length - 1)].mat }));
         if (spec.cold && farParts) for (const p of farParts) frost(p.mat);
         if (farParts) for (const p of farParts) seeThrough(p.mat);
-        if (spec.wind && farParts) for (const p of farParts) if (p.mat.side === THREE.DoubleSide) applyWind(p.mat, 1, spec.wind);
+        if (spec.wind && farParts) for (const p of farParts) if (p.mat.side === THREE.DoubleSide) applyWind(asNodeMaterial(p.mat), 1, spec.wind);
         const f = scatterField(parts, places, { far: spec.far, lod: spec.lod?.at ?? spec.autoLod, farParts, shadow: spec.shadow, castShadow: spec.cast });
         fields.push(f);
         f.group.matrixAutoUpdate = false;

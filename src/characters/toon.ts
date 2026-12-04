@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { normalLocal, positionLocal } from 'three/tsl';
 
 let ramp: THREE.DataTexture | null = null;
 /** Three-step light ramp for cel shading: shadow, mid, lit. */
@@ -13,14 +14,8 @@ function toonRamp() {
 
 /** Black outline drawn as an inflated back-face shell (works for skinned meshes too). */
 function outlineMaterial(width: number) {
-  const m = new THREE.MeshBasicMaterial({ color: '#12141c', side: THREE.BackSide });
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uOutline = { value: width };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uOutline;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * uOutline;');
-  };
-  m.customProgramCacheKey = () => `outline-${width}`;
+  const m = new THREE.MeshBasicNodeMaterial({ color: '#12141c', side: THREE.BackSide });
+  m.positionNode = positionLocal.add(normalLocal.normalize().mul(width));
   return m;
 }
 
@@ -36,7 +31,7 @@ export function applyToon(root: THREE.Object3D, outline = 0.006) {
   });
   for (const m of meshes) {
     const src = m.material as THREE.MeshStandardMaterial;
-    const toon = new THREE.MeshToonMaterial({ color: src.color, map: src.map ?? null, gradientMap: toonRamp() });
+    const toon = new THREE.MeshToonNodeMaterial({ color: src.color, map: src.map ?? null, gradientMap: toonRamp() });
     toon.name = src.name;
     // flat cartoon colours: no self-shadow speckle, and a little self-light so the ground bounce
     // and shadow side never muddy the white fur

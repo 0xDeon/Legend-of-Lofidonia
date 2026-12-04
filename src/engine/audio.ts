@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 export type Bus = 'music' | 'sfx' | 'ambient' | 'ui';
 

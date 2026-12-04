@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 const RES = 512;
 const ROWS_PER_FRAME = 4;

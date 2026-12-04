@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { emoteClip, findClip, fitToHeight, formatStat, modelUrl, retargetClip } from './character';
 import { COMPANIONS, HEROES } from '../data/roster';
 

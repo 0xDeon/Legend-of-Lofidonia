@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { BLOSSOM } from '../world/blossomField';
 import { createCharacter, type Character } from '../characters/character';
 import type { Species } from '../data/types';

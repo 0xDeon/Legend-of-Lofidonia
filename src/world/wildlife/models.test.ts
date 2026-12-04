@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { inPlaceClips } from './models';
 
 test('clips that walk forward have the travel taken out; the bob stays and the travel is measured', () => {

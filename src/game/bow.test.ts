@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { createBow, segmentNear } from './bow';
 
 const flat = () => 0;

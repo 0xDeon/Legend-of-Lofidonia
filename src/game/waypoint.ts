@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { pow, sin, uniform, uv, vec4 } from 'three/tsl';
 
 export type Mark = { x: number; z: number; label: string; kind: 'quest' | 'custom' };
 
@@ -36,20 +37,14 @@ export function createWaypoints(scene: THREE.Scene, ui: HTMLElement, heightAt: (
   const active = () => custom ?? quest;
 
   // pillar: an open tube, brightest at the ground and fading upward, drawn additively
-  const pillarMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    uniforms: { uColor: { value: new THREE.Color() }, uTime: { value: 0 }, uFade: { value: 1 } },
-    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uTime, uFade; varying vec2 vUv;
-      void main() {
-        float up = pow(1.0 - vUv.y, 1.6);
-        float band = 0.75 + 0.25 * sin(vUv.y * 40.0 - uTime * 3.0);
-        gl_FragColor = vec4(uColor * up * band * 1.4 * uFade, 1.0);
-      }`,
-  });
+  const pillarU = { color: uniform(new THREE.Color()), time: uniform(0), fade: uniform(1) };
+  const pillarMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  {
+    const y = uv().y;
+    const up = pow(y.oneMinus(), 1.6);
+    const band = sin(y.mul(40.0).sub(pillarU.time.mul(3.0))).mul(0.25).add(0.75);
+    pillarMat.colorNode = vec4(pillarU.color.mul(up).mul(band).mul(1.4).mul(pillarU.fade), 1.0);
+  }
   const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 140, 20, 1, true), pillarMat);
   pillar.geometry.translate(0, 70, 0);
   pillar.frustumCulled = false;
@@ -133,9 +128,9 @@ export function createWaypoints(scene: THREE.Scene, ui: HTMLElement, heightAt: (
       // pillar on the target: fades out as you close in, so it doesn't wall off the view when you arrive
       pillar.visible = true;
       pillar.position.set(m.x, heightAt(m.x, m.z) - 1, m.z);
-      pillarMat.uniforms.uColor.value.copy(color);
-      pillarMat.uniforms.uTime.value = t;
-      pillarMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(d, 10, 40);
+      pillarU.color.value.copy(color);
+      pillarU.time.value = t;
+      pillarU.fade.value = THREE.MathUtils.smoothstep(d, 10, 40);
       // chevrons ahead on the ground, a pulse running along them toward the target
       const pts = guidePoints(player, m, CHEVRONS, SPACING, 3);
       chevrons.forEach((c, i) => {

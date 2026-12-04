@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { createClimbRig, reach, type ClimbFrame } from './climb';
 import { createAimRig, type AimFrame } from './archer';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';

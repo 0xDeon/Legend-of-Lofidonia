@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 /**
  * Combat effects that make blows read: a bright ribbon behind the blade while it swings, a star and

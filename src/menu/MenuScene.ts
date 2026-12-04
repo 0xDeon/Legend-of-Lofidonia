@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { createCharacter, type Character } from '../characters/character';
 import { COMPANIONS, HEROES as ROSTER, MAX_COMPANIONS } from '../data/roster';
 import type { Selection } from '../data/types';

@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { attribute, cos, mix, positionGeometry, positionLocal, select, sign, sin, vec3 } from 'three/tsl';
 import { rand, ringPoint, type WildFrame, type WildWorld } from './common';
 import { makeAnimal, type AnimalRig } from './models';
 
@@ -42,6 +43,24 @@ function birdGeometry() {
   return g;
 }
 
+/** Lambert material that flaps and folds the wings per instance (`aWing`: angle, spread) before instancing. */
+class BirdMaterial extends THREE.MeshLambertNodeMaterial {
+  override setupPosition(builder: THREE.NodeBuilder) {
+    const p = positionGeometry;
+    const wing = attribute<'float'>('wing', 'float');
+    const aWing = attribute<'vec2'>('aWing', 'vec2');
+    const a = aWing.x.mul(mix(0.7, 1.15, wing.div(0.28)));
+    const r = wing.mul(mix(0.2, 1.0, aWing.y));
+    const flapped = vec3(sign(p.x).mul(r.mul(cos(a)).add(0.03)), p.y.add(r.mul(sin(a))), mix(p.z.sub(wing.mul(0.55)), p.z, aWing.y));
+    positionLocal.assign(select(wing.greaterThan(0), flapped, p));
+    return super.setupPosition(builder);
+  }
+
+  override customProgramCacheKey() {
+    return 'bird' + super.customProgramCacheKey();
+  }
+}
+
 type Bird = {
   scale: number;
   pos: THREE.Vector3;
@@ -76,25 +95,7 @@ export function createBirds(world: WildWorld) {
   const wingAttr = new THREE.InstancedBufferAttribute(new Float32Array(total * 2), 2);
   wingAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('aWing', wingAttr);
-  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float wing;\nattribute vec2 aWing;')
-      .replace(
-        '#include <begin_vertex>',
-        `vec3 transformed = position;
-if (wing > 0.0) {
-  float s = sign(position.x);
-  float a = aWing.x * mix(0.7, 1.15, wing / 0.28);
-  float spread = aWing.y;
-  float r = wing * mix(0.2, 1.0, spread);
-  transformed.x = s * (0.03 + r * cos(a));
-  transformed.y = position.y + r * sin(a);
-  transformed.z = mix(position.z - wing * 0.55, position.z, spread);
-}`,
-      );
-  };
-  mat.customProgramCacheKey = () => 'bird';
+  const mat = new BirdMaterial({ side: THREE.DoubleSide });
   const mesh = new THREE.InstancedMesh(geo, mat, total);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;

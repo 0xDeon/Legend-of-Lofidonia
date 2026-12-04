@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { SpotIndex, type WildFrame, type WildWorld } from './common';
 import { createCritters } from './critters';
 

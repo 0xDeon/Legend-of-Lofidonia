@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { biomeAt, dayPhase, sunHeight, weatherAt } from './biome';
 import { createPrecipitation } from './precipitation';
 import { heightAt } from './terrain';

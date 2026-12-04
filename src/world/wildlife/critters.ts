@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rand, ringPoint, wrapAngle, type Spot, type SpotIndex, type WildFrame, type WildWorld } from './common';
 import { makeAnimal, type AnimalName, type AnimalRig } from './models';

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { audio } from '../engine/audio';
 
 const SOUND_SPEED = 343;

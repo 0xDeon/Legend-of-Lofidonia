@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { faceForward, gaitBlend, hipsYaw } from './motion';
 
 const Y = new THREE.Vector3(0, 1, 0);

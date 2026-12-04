@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 /** Surface the character is climbing, in world space, plus how far along the climbing cycle it is. */
 export type ClimbFrame = {

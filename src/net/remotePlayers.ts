@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { createCharacter, type Character } from '../characters/character';
 import { HEROES } from '../data/roster';
 import { CROUCH_SPEED, SWIM_SPEED } from '../game/actor';

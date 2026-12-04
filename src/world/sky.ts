@@ -1,7 +1,22 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import {
+  Discard, Fn, dot, exp, float, instancedBufferAttribute, length, max, mix, normalize, positionGeometry, pow, screenDPR, sin, smoothstep, sqrt, uniform, uv, varying, vec3, vec4,
+} from 'three/tsl';
+import { gNoise, type F, type V2 } from './nodes';
 
 const MOON_DIST = 900;
 const STAR_DIST = 1000;
+
+function cFbm(p: V2): F {
+  let s: F = float(0);
+  let a = 0.5;
+  for (let i = 0; i < 5; i++) {
+    s = s.add(gNoise(p).mul(a));
+    p = p.mul(2.07).add(3.1);
+    a *= 0.5;
+  }
+  return s;
+}
 
 /**
  * Night sky drawn around the camera: a full moon with maria and a soft halo, sitting where the
@@ -10,43 +25,25 @@ const STAR_DIST = 1000;
 export function createNightSky() {
   const group = new THREE.Group();
 
-  const moonMat = new THREE.ShaderMaterial({
-    uniforms: { uNight: { value: 0 } },
-    transparent: true,
-    depthWrite: false,
-    fog: false,
-    vertexShader: `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}`,
-    fragmentShader: `
-uniform float uNight;
-varying vec2 vUv;
-float mHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float mNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mHash(i), mHash(i + vec2(1.0, 0.0)), f.x), mix(mHash(i + vec2(0.0, 1.0)), mHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-void main() {
-  vec2 p = (vUv - 0.5) * 2.0;
-  float r = length(p);
-  // disc occupies the inner quarter of the quad; the rest is halo
-  float disc = smoothstep(0.26, 0.25, r);
-  vec2 q = p / 0.25;
-  float maria = mNoise(q * 2.2 + 3.0) * 0.6 + mNoise(q * 5.0) * 0.4;
-  float craters = smoothstep(0.72, 0.8, mNoise(q * 9.0 + 11.0));
-  float limb = sqrt(max(0.0, 1.0 - dot(q, q)));
-  vec3 surface = vec3(0.93, 0.94, 0.9) * (0.72 + 0.28 * limb) * mix(1.0, 0.72, smoothstep(0.5, 0.75, maria)) * (1.0 - craters * 0.15);
-  float halo = exp(-r * 5.5) * 0.55 + exp(-r * 18.0) * 0.5;
-  vec3 col = surface * disc * 1.6 + vec3(0.6, 0.7, 1.0) * halo * (1.0 - disc);
-  float a = max(disc, halo) * uNight;
-  gl_FragColor = vec4(col * uNight, a);
-}`,
-  });
+  const uNight = uniform(0);
+  const moonMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+  {
+    const p = uv().sub(0.5).mul(2.0);
+    const r = length(p);
+    // disc occupies the inner quarter of the quad; the rest is halo
+    const disc = smoothstep(0.26, 0.25, r);
+    const q = p.div(0.25);
+    const maria = gNoise(q.mul(2.2).add(3.0)).mul(0.6).add(gNoise(q.mul(5.0)).mul(0.4));
+    const craters = smoothstep(0.72, 0.8, gNoise(q.mul(9.0).add(11.0)));
+    const limb = sqrt(max(0.0, float(1).sub(dot(q, q))));
+    const surface = vec3(0.93, 0.94, 0.9)
+      .mul(limb.mul(0.28).add(0.72))
+      .mul(mix(1.0, 0.72, smoothstep(0.5, 0.75, maria)))
+      .mul(float(1).sub(craters.mul(0.15)));
+    const halo = exp(r.mul(-5.5)).mul(0.55).add(exp(r.mul(-18.0)).mul(0.5));
+    const col = surface.mul(disc).mul(1.6).add(vec3(0.6, 0.7, 1.0).mul(halo).mul(float(1).sub(disc)));
+    moonMat.colorNode = vec4(col.mul(uNight), max(disc, halo).mul(uNight));
+  }
   const moon = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), moonMat);
   moon.renderOrder = -1;
   moon.frustumCulled = false;
@@ -64,91 +61,47 @@ void main() {
     pos.set([Math.cos(a) * r * STAR_DIST, y * STAR_DIST, Math.sin(a) * r * STAR_DIST], i * 3);
     seed[i] = Math.random();
   }
-  const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  starGeo.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
-  const starMat = new THREE.ShaderMaterial({
-    uniforms: { uNight: { value: 0 }, uTime: { value: 0 } },
-    transparent: true,
-    depthWrite: false,
-    fog: false,
-    blending: THREE.AdditiveBlending,
-    vertexShader: `
-attribute float seed;
-uniform float uTime;
-varying float vB;
-void main() {
-  vB = (0.35 + pow(seed, 6.0) * 1.6) * (0.75 + 0.25 * sin(uTime * (1.5 + seed * 3.0) + seed * 60.0));
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = 1.2 + pow(seed, 8.0) * 2.5;
-}`,
-    fragmentShader: `
-uniform float uNight;
-varying float vB;
-void main() {
-  float d = length(gl_PointCoord - 0.5);
-  float a = smoothstep(0.5, 0.0, d) * vB * uNight;
-  if (a < 0.01) discard;
-  gl_FragColor = vec4(vec3(0.85, 0.9, 1.0) * a, a);
-}`,
-  });
-  const stars = new THREE.Points(starGeo, starMat);
+  const starTime = uniform(0);
+  const starMat = new THREE.PointsNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, sizeAttenuation: false });
+  {
+    const sd = instancedBufferAttribute<'float'>(seed, 'float');
+    const vB = varying(pow(sd, 6.0).mul(1.6).add(0.35).mul(sin(starTime.mul(sd.mul(3.0).add(1.5)).add(sd.mul(60.0))).mul(0.25).add(0.75)));
+    starMat.positionNode = instancedBufferAttribute<'vec3'>(pos, 'vec3');
+    starMat.sizeNode = pow(sd, 8.0).mul(2.5).add(1.2).div(screenDPR);
+    starMat.colorNode = Fn(() => {
+      const a = smoothstep(0.5, 0.0, length(uv().sub(0.5))).mul(vB).mul(uNight);
+      Discard(a.lessThan(0.01));
+      return vec4(vec3(0.85, 0.9, 1.0).mul(a), a);
+    })();
+  }
+  // one instanced quad per star: WebGPU points are always 1px
+  const stars = new THREE.Sprite(starMat);
+  stars.count = N;
   stars.frustumCulled = false;
   stars.renderOrder = -2;
   group.add(stars);
 
   // rain clouds: a grey deck rolling over the whole sky, lit from inside by lightning
-  const cloudMat = new THREE.ShaderMaterial({
-    uniforms: { uCover: { value: 0 }, uTime: { value: 0 }, uLight: { value: new THREE.Color(1, 1, 1) }, uFlash: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0.3) }, uFog: { value: new THREE.Color() } },
-    transparent: true,
-    depthWrite: false,
-    fog: false,
-    side: THREE.BackSide,
-    vertexShader: `
-varying vec3 vDir;
-void main() {
-  vDir = normalize(position);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}`,
-    fragmentShader: `
-uniform float uCover, uTime, uFlash;
-uniform vec3 uLight, uFog;
-uniform vec2 uWind;
-varying vec3 vDir;
-float cHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float cNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(cHash(i), cHash(i + vec2(1.0, 0.0)), f.x), mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float cFbm(vec2 p) {
-  float s = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 5; i++) {
-    s += cNoise(p) * a;
-    p = p * 2.07 + 3.1;
-    a *= 0.5;
+  const cu = { uCover: uniform(0), uTime: uniform(0), uLight: uniform(new THREE.Color(1, 1, 1)), uFlash: uniform(0), uWind: uniform(new THREE.Vector2(1, 0.3)), uFog: uniform(new THREE.Color()) };
+  const cloudMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.BackSide });
+  {
+    const vDir = varying(normalize(positionGeometry));
+    // project onto a flat cloud ceiling so clouds shrink toward the horizon
+    const up = max(vDir.y, 0.02);
+    const p = vDir.xz.div(up).mul(1.6).add(cu.uWind.mul(cu.uTime).mul(0.012));
+    const n = cFbm(p);
+    const billow = cFbm(p.mul(2.3).sub(cu.uWind.mul(cu.uTime).mul(0.01)));
+    const thick = smoothstep(0.38, 0.72, n.mul(0.75).add(billow.mul(0.25)));
+    // heavy dark bellies with paler, brighter gaps between them
+    const base = mix(vec3(0.78, 0.8, 0.84), vec3(0.4, 0.42, 0.47), thick)
+      .mul(cu.uLight)
+      .mul(gNoise(p.mul(7.0)).mul(0.2).add(0.9))
+      .add(vec3(0.75, 0.8, 1.0).mul(cu.uFlash).mul(thick.mul(0.9).add(0.5)));
+    // far away the deck melts into the rain haze, so there is no hard edge against the hills
+    const col = mix(cu.uFog, base, smoothstep(0.02, 0.5, vDir.y));
+    const a = cu.uCover.mul(mix(0.85, 1.0, thick)).mul(smoothstep(-0.08, 0.04, vDir.y));
+    cloudMat.colorNode = vec4(col, a);
   }
-  return s;
-}
-void main() {
-  // project onto a flat cloud ceiling so clouds shrink toward the horizon
-  float up = max(vDir.y, 0.02);
-  vec2 p = vDir.xz / up * 1.6 + uWind * uTime * 0.012;
-  float n = cFbm(p);
-  float billow = cFbm(p * 2.3 - uWind * uTime * 0.01);
-  float thick = smoothstep(0.38, 0.72, n * 0.75 + billow * 0.25);
-  // heavy dark bellies with paler, brighter gaps between them
-  vec3 base = mix(vec3(0.78, 0.8, 0.84), vec3(0.4, 0.42, 0.47), thick) * uLight;
-  base *= 0.9 + 0.2 * cNoise(p * 7.0);
-  base += vec3(0.75, 0.8, 1.0) * uFlash * (0.5 + thick * 0.9);
-  // far away the deck melts into the rain haze, so there is no hard edge against the hills
-  base = mix(uFog, base, smoothstep(0.02, 0.5, vDir.y));
-  float a = uCover * mix(0.85, 1.0, thick) * smoothstep(-0.08, 0.04, vDir.y);
-  gl_FragColor = vec4(base, a);
-}`,
-  });
   const clouds = new THREE.Mesh(new THREE.SphereGeometry(950, 32, 16), cloudMat);
   clouds.renderOrder = -1;
   clouds.frustumCulled = false;
@@ -162,7 +115,7 @@ void main() {
       clouds.visible = cover > 0.01;
       if (!clouds.visible) return;
       clouds.position.copy(camera.position);
-      const u = cloudMat.uniforms;
+      const u = cu;
       u.uCover.value = cover;
       u.uTime.value = t;
       u.uLight.value.copy(light);
@@ -178,9 +131,8 @@ void main() {
       group.position.copy(camera.position);
       moon.position.copy(moonDir).multiplyScalar(MOON_DIST);
       moon.lookAt(camera.position);
-      moonMat.uniforms.uNight.value = show;
-      starMat.uniforms.uNight.value = show;
-      starMat.uniforms.uTime.value = t;
+      uNight.value = show;
+      starTime.value = t;
     },
   };
 }

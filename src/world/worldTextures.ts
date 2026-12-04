@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { CLIMATE, LAYERS } from './worldgen';
 import { WORLD_HALF, bakedGrids } from './terrain';
 

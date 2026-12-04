@@ -1,4 +1,7 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { clamp, dFdx, float, dFdy, dot, log2, materialColor, max, mix, normalViewGeometry, normalize, smoothstep, texture, textureSize, uv, vec2, vec4 } from 'three/tsl';
+import type { Node } from 'three/webgpu';
+import { asNodeMaterial } from './nodes';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { applyWind } from './wind';
@@ -23,29 +26,16 @@ type PartOpts = { wind?: number; /** Buildings: keep the model's own material an
 
 /**
  * Cutout foliage without the see-through look: alpha is boosted per mip level (so leaves don't thin
- * out at distance) and sharpened to a one-pixel edge, so anything above the cutoff is fully solid.
+ * out at distance), so anything above the cutoff is fully solid, and the cut edge is darkened a little.
  */
-export function crispAlpha(mat: THREE.Material) {
-  const prev = mat.onBeforeCompile;
-  mat.onBeforeCompile = (shader, r) => {
-    prev.call(mat, shader, r);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <alphatest_fragment>',
-      `#ifdef USE_MAP
-  {
-    vec2 tx = vMapUv * vec2(textureSize(map, 0));
-    float lod = max(0.0, 0.5 * log2(max(dot(dFdx(tx), dFdx(tx)), dot(dFdy(tx), dFdy(tx)))));
-    diffuseColor.a *= 1.0 + lod * 0.3;
-  }
-#endif
-  diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(alphaTest, min(1.0, alphaTest + 0.25), diffuseColor.a));
-  diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.0001) + 0.5, 0.0, 1.0);
-  if (diffuseColor.a < 0.5) discard;
-  diffuseColor.a = 1.0;`,
-    );
-  };
-  const key = mat.customProgramCacheKey.bind(mat);
-  mat.customProgramCacheKey = () => `${key()}|crisp`;
+export function crispAlpha(mat: THREE.NodeMaterial) {
+  const map = (mat as THREE.MeshStandardNodeMaterial).map;
+  if (!map) return;
+  const tx = uv().mul(vec2(textureSize(texture(map)) as unknown as Node<'ivec2'>));
+  const lod = max(0, log2(max(dot(dFdx(tx), dFdx(tx)), dot(dFdy(tx), dFdy(tx)))).mul(0.5));
+  const a = texture(map).a.mul(lod.mul(0.3).add(1));
+  const edge = mix(0.8, 1.0, smoothstep(float(mat.alphaTest), float(Math.min(1, mat.alphaTest + 0.25)), a));
+  mat.colorNode = vec4(materialColor.rgb.mul(edge), clamp(a, 0, 1));
 }
 
 function toParts(root: THREE.Object3D, opts: PartOpts): Part[] {
@@ -74,7 +64,7 @@ function toParts(root: THREE.Object3D, opts: PartOpts): Part[] {
     g.computeBoundingSphere();
     const src = m.material as THREE.MeshStandardMaterial;
     const cutout = src.transparent || src.alphaTest > 0;
-    let mat: THREE.Material = src.clone();
+    let mat = asNodeMaterial(src.clone());
     if (cutout && opts.solid) {
       mat.transparent = false;
       mat.alphaTest = 0.5;
@@ -83,7 +73,7 @@ function toParts(root: THREE.Object3D, opts: PartOpts): Part[] {
       // Foliage: plain matte cards (the packs' specular layer, normal maps and per-face normals
       // gave white rims and black back faces). Normals point out from the trunk so the canopy
       // shades as one rounded volume.
-      mat = new THREE.MeshStandardMaterial({
+      mat = new THREE.MeshStandardNodeMaterial({
         map: src.map,
         color: src.color.clone().multiplyScalar(0.72),
         roughness: 1,
@@ -98,7 +88,8 @@ function toParts(root: THREE.Object3D, opts: PartOpts): Part[] {
       solidNormals(mat);
     }
     if (opts.wind && cutout) applyWind(mat, 1, opts.wind);
-    if ((mat as THREE.MeshStandardMaterial).map) (mat as THREE.MeshStandardMaterial).map!.anisotropy = 8;
+    const std = mat as THREE.MeshStandardNodeMaterial;
+    if (std.map) std.map.anisotropy = 8;
     return { geo: g, mat };
   });
 }
@@ -116,17 +107,8 @@ function foliageNormals(g: THREE.BufferGeometry) {
 }
 
 /** Use the interpolated vertex normal on both faces of a card (no back-face flip, no normal map). */
-function solidNormals(mat: THREE.Material) {
-  const prev = mat.onBeforeCompile;
-  const key = mat.customProgramCacheKey.bind(mat);
-  mat.onBeforeCompile = (shader, r) => {
-    prev.call(mat, shader, r);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\nnonPerturbedNormal = normal;',
-    );
-  };
-  mat.customProgramCacheKey = () => `${key()}|solidn`;
+function solidNormals(mat: THREE.NodeMaterial) {
+  mat.normalNode = normalize(normalViewGeometry);
 }
 
 /** Load every top-level object of a pack GLB as normalised parts, keyed by object name. */

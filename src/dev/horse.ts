@@ -1,13 +1,14 @@
 // Dev page: one saddled horse from the side. ?speed=m/s drives the gait; ?rider=<model> seats a hero.
 // window.__step(seconds) advances it by hand (for frame-by-frame captures).
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createCharacter } from '../characters/character';
 import type { Species } from '../data/types';
 import { makeHorse, seatRider } from '../game/stables';
 
 const q = new URLSearchParams(location.search);
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGPURenderer({ antialias: true });
+await renderer.init();
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);

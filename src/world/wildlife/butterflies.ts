@@ -1,4 +1,6 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { Discard, If, abs, atan, attribute, cos, diffuseColor, fract, int, length, max, min, mix, normalLocal, normalize, positionGeometry, positionLocal, sin, smoothstep, step, vec2, vec3 } from 'three/tsl';
+import type { F, V2 } from '../nodes';
 import { rand, ringPoint, type WildFrame, type WildWorld } from './common';
 
 const COUNT = 56;
@@ -41,6 +43,74 @@ function wingGeometry() {
   return g;
 }
 
+const ell = (p: V2, c: [number, number], r: [number, number], a: number): F => {
+  const q = p.sub(vec2(...c));
+  const ca = Math.cos(a);
+  const sa = Math.sin(a);
+  return length(vec2(q.x.mul(ca).add(q.y.mul(sa)), q.y.mul(ca).sub(q.x.mul(sa))).div(vec2(...r)));
+};
+
+/** Lambert material that hinges the wings per instance (`aWing`) and paints each species' pattern (`aKind`). */
+class ButterflyMaterial extends THREE.MeshLambertNodeMaterial {
+  override setupPosition(builder: THREE.NodeBuilder) {
+    const side = attribute<'float'>('side', 'float');
+    const aWing = attribute<'float'>('aWing', 'float');
+    const r = abs(positionGeometry.x);
+    positionLocal.assign(vec3(side.mul(r).mul(cos(aWing)), r.mul(sin(aWing)), positionGeometry.z));
+    normalLocal.assign(normalize(vec3(side.negate().mul(sin(aWing)), cos(aWing), 0)));
+    return super.setupPosition(builder);
+  }
+
+  override setupDiffuseColor(builder: THREE.NodeBuilder) {
+    super.setupDiffuseColor(builder);
+    const u = attribute<'vec2'>('wuv', 'vec2');
+    const fore = ell(u, [0.42, 0.66], [0.56, 0.3], 0.55);
+    const hind = ell(u, [0.3, 0.3], [0.36, 0.3], -0.3);
+    const d = min(fore, hind);
+    const body = step(u.x, 0.045).mul(step(0.08, u.y)).mul(step(u.y, 0.92));
+    Discard(d.greaterThan(1).and(body.lessThan(0.5)));
+    const k = int(attribute<'float'>('aKind', 'float').add(0.5));
+    const base = diffuseColor.rgb;
+    const dark = vec3(0.04, 0.035, 0.03);
+    const rim = smoothstep(0.78, 0.9, d);
+    const c = vec3(base).toVar();
+    If(k.equal(0), () => {
+      const ang = atan(u.y.sub(0.45), u.x);
+      const vein = smoothstep(0.035, 0, abs(fract(ang.mul(2.2)).sub(0.5)).mul(u.x));
+      c.assign(mix(base, dark, max(rim, vein.mul(0.8))));
+      const dots = step(0.86, d).mul(step(0.6, fract(ang.mul(9)))).mul(step(d, 0.97));
+      c.assign(mix(c, vec3(0.95), dots));
+    })
+      .ElseIf(k.equal(1), () => {
+        const tipSpot = smoothstep(0.2, 0.12, length(u.sub(vec2(0.85, 0.85))));
+        const spot = smoothstep(0.07, 0.05, length(u.sub(vec2(0.5, 0.62))));
+        c.assign(mix(base, dark.mul(3), max(tipSpot, spot)));
+      })
+      .ElseIf(k.equal(2), () => {
+        c.assign(mix(base, dark.mul(2), rim));
+        c.assign(mix(c, vec3(0.92), smoothstep(0.95, 0.99, d)));
+        c.assign(mix(c, base.mul(1.25), smoothstep(0.5, 0, u.x).mul(0.4)));
+      })
+      .ElseIf(k.equal(3), () => {
+        c.assign(base.mul(mix(1, 0.85, rim)));
+        c.assign(mix(c, vec3(0.9, 0.45, 0.1), smoothstep(0.05, 0.03, length(u.sub(vec2(0.45, 0.6))))));
+      })
+      .Else(() => {
+        const eye = length(u.sub(vec2(0.68, 0.78)));
+        c.assign(mix(base, dark, rim.mul(0.8)));
+        c.assign(mix(c, vec3(0.15, 0.25, 0.6), smoothstep(0.11, 0.09, eye)));
+        c.assign(mix(c, vec3(0.95, 0.85, 0.5), smoothstep(0.075, 0.06, eye).mul(smoothstep(0.04, 0.05, eye))));
+        c.assign(mix(c, dark, smoothstep(0.045, 0.035, eye)));
+      });
+    c.assign(mix(c, base.mul(0.5), smoothstep(0.35, 0, u.x).mul(0.35)));
+    diffuseColor.rgb.assign(mix(c, vec3(0.06, 0.05, 0.04), body));
+  }
+
+  override customProgramCacheKey() {
+    return 'butterfly' + super.customProgramCacheKey();
+  }
+}
+
 type Fly = {
   pos: THREE.Vector3;
   vel: THREE.Vector3;
@@ -66,86 +136,7 @@ export function createButterflies(world: WildWorld) {
   wingAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('aWing', wingAttr);
   geo.setAttribute('aKind', kindAttr);
-  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-attribute vec2 wuv;
-attribute float side;
-attribute float aWing;
-attribute float aKind;
-varying vec2 vWuv;
-varying float vKind;`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `vec3 transformed = position;
-float r = abs(position.x);
-transformed.x = side * r * cos(aWing);
-transformed.y = r * sin(aWing);
-vWuv = wuv;
-vKind = aKind;`,
-      )
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(-side * sin(aWing), cos(aWing), 0.0));');
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-varying vec2 vWuv;
-varying float vKind;
-float ell(vec2 p, vec2 c, vec2 r, float a) {
-  p -= c;
-  p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p;
-  return length(p / r);
-}`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-{
-  vec2 u = vWuv;
-  float fore = ell(u, vec2(0.42, 0.66), vec2(0.56, 0.3), 0.55);
-  float hind = ell(u, vec2(0.3, 0.3), vec2(0.36, 0.3), -0.3);
-  float d = min(fore, hind);
-  float body = step(u.x, 0.045) * step(0.08, u.y) * step(u.y, 0.92);
-  if (d > 1.0 && body < 0.5) discard;
-  int k = int(vKind + 0.5);
-  vec3 base = diffuseColor.rgb;
-  vec3 dark = vec3(0.04, 0.035, 0.03);
-  float rim = smoothstep(0.78, 0.9, d);
-  float vein = 0.0;
-  vec3 c = base;
-  if (k == 0) {
-    vein = smoothstep(0.035, 0.0, abs(fract(atan(u.y - 0.45, u.x) * 2.2) - 0.5) * u.x);
-    c = mix(base, dark, max(rim, vein * 0.8));
-    float dots = step(0.86, d) * step(0.6, fract(atan(u.y - 0.45, u.x) * 9.0)) * step(d, 0.97);
-    c = mix(c, vec3(0.95), dots);
-  } else if (k == 1) {
-    float tipSpot = smoothstep(0.2, 0.12, length(u - vec2(0.85, 0.85)));
-    float spot = smoothstep(0.07, 0.05, length(u - vec2(0.5, 0.62)));
-    c = mix(base, dark * 3.0, max(tipSpot, spot));
-  } else if (k == 2) {
-    c = mix(base, dark * 2.0, rim);
-    c = mix(c, vec3(0.92), smoothstep(0.95, 0.99, d));
-    c = mix(c, base * 1.25, smoothstep(0.5, 0.0, u.x) * 0.4);
-  } else if (k == 3) {
-    c = base * mix(1.0, 0.85, rim);
-    c = mix(c, vec3(0.9, 0.45, 0.1), smoothstep(0.05, 0.03, length(u - vec2(0.45, 0.6))));
-  } else {
-    float eye = length(u - vec2(0.68, 0.78));
-    c = mix(base, dark, rim * 0.8);
-    c = mix(c, vec3(0.15, 0.25, 0.6), smoothstep(0.11, 0.09, eye));
-    c = mix(c, vec3(0.95, 0.85, 0.5), smoothstep(0.075, 0.06, eye) * smoothstep(0.04, 0.05, eye));
-    c = mix(c, dark, smoothstep(0.045, 0.035, eye));
-  }
-  c = mix(c, base * 0.5, smoothstep(0.35, 0.0, u.x) * 0.35);
-  diffuseColor.rgb = mix(c, vec3(0.06, 0.05, 0.04), body);
-}`,
-      );
-  };
-  mat.customProgramCacheKey = () => 'butterfly';
+  const mat = new ButterflyMaterial({ side: THREE.DoubleSide });
   const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;

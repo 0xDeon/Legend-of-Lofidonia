@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 /** A bush or tree trunk wildlife can hide in or climb: centre and radius in metres. */
 export type Spot = { x: number; z: number; r: number };

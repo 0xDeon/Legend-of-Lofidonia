@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { reach } from './climb';
 
 /** Aiming a bow: where the arrow points (world, unit) and how far the string is drawn (0..1). */

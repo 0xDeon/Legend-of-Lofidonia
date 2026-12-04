@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { audio, type LoopHandle } from '../engine/audio';
 import { biomeAt } from '../world/biome';
 import type { Env } from '../world/weather';

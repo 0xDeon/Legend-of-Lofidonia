@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import type { Character } from '../characters/character';
 import { createHorseRig, type HorseRig } from './horseRig';
 import { lerpAngle } from './movement';

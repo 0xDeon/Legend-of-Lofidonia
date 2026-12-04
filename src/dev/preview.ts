@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createCharacter, type ClipKind } from '../characters/character';
 import type { Species } from '../data/types';
@@ -6,7 +6,8 @@ import type { Species } from '../data/types';
 // Dev-only: /preview.html?m=chars/frosty_yeti&clip=walk&h=1.9&yaw=0
 const q = new URLSearchParams(location.search);
 const clear = q.get('bg') === 'none';
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: clear, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: clear });
+await renderer.init();
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);

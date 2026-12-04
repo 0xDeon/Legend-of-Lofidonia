@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createPost, type Post } from './post';
 
@@ -13,16 +13,17 @@ export interface GameView {
 export type App = { setView(v: GameView): void; prepare(): Promise<void> };
 
 export function createApp(container: HTMLElement): App {
-  let renderer: THREE.WebGLRenderer;
   // post-processing (occlusion, bloom, grading) unless turned off with ?post=0
   const usePost = new URLSearchParams(location.search).get('post') !== '0';
-  try {
-    renderer = new THREE.WebGLRenderer({ antialias: !usePost, alpha: true, powerPreference: 'high-performance' });
-  } catch {
+  // WebGPU where the browser has it, WebGL 2 otherwise (?webgl=1 forces it)
+  const forceWebGL = new URLSearchParams(location.search).get('webgl') === '1';
+  const MSAA = 4;
+  const renderer = new THREE.WebGPURenderer({ antialias: true, samples: MSAA, alpha: true, powerPreference: 'high-performance', forceWebGL });
+  const ready = renderer.init().catch(() => {
     container.innerHTML =
-      '<p class="no-webgl">Lophidonia needs WebGL. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
-    return { setView: (v) => v.dispose(), prepare: async () => {} };
-  }
+      '<p class="no-webgl">Lophidonia needs WebGPU or WebGL 2. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
+    throw new Error('no GPU backend');
+  });
   // Dynamic resolution: start sharp, drop render scale when frames run long, climb back when there is headroom.
   const maxRatio = Math.max(Math.min(Math.max(window.devicePixelRatio, 1) * 1.25, 2), Math.max(1, window.devicePixelRatio));
   // never render below the screen's native resolution (that is what made the picture look soft)
@@ -31,15 +32,16 @@ export function createApp(container: HTMLElement): App {
   renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  // reading back each shader's compile log makes the browser wait for that compile; keep it for development
-  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   container.appendChild(renderer.domElement);
-  const post: Post | null = usePost ? createPost(renderer) : null;
+  const post: Post | null = usePost ? createPost(renderer, MSAA) : null;
   if (import.meta.env.DEV && post) Object.assign(window, { __post: post.settings });
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  let envMap: THREE.Texture | null = null;
+  void ready.then(() => {
+    envMap = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    if (view && !view.scene.environment) view.scene.environment = envMap;
+  });
 
   let view: GameView | null = null;
   const clock = new THREE.Timer();
@@ -113,7 +115,7 @@ export function createApp(container: HTMLElement): App {
     }
   }
 
-  renderer.setAnimationLoop(() => {
+  void renderer.setAnimationLoop(() => {
     clock.update();
     const raw = clock.getDelta();
     const dt = Math.min(raw, 0.1);
@@ -136,7 +138,7 @@ export function createApp(container: HTMLElement): App {
       /** median ms of: game update, matrix walk, render submit, whole frame; plus draw calls and triangles */
       __frame: () => {
         const med = (i: number) => stats.map((s) => s[i]).sort((a, b) => a - b)[stats.length >> 1]?.toFixed(1);
-        const out = { update: med(0), matrices: med(1), render: med(2), frame: med(3), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, ratio };
+        const out = { update: med(0), matrices: med(1), render: med(2), frame: med(3), calls: renderer.info.render.drawCalls, tris: renderer.info.render.triangles, ratio, backend: (renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2' };
         stats.length = 0;
         return out;
       },
@@ -148,11 +150,12 @@ export function createApp(container: HTMLElement): App {
       view = v;
       warmUntil = clock.getElapsed() + 6;
       samples = [];
-      if (!v.scene.environment) v.scene.environment = envMap;
+      if (!v.scene.environment && envMap) v.scene.environment = envMap;
       resize();
     },
     /** Compile every shader in the current view and draw a few frames, so nothing pops in later. */
     async prepare() {
+      await ready;
       if (!view) return;
       const v = view;
       const hidden: THREE.Object3D[] = [];

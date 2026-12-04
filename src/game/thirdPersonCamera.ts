@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 const SENS_LOCKED = 0.0024;
 const SENS_DRAG = 0.005;
