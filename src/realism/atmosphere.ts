@@ -104,6 +104,10 @@ export function translucent(m: THREE.MeshStandardNodeMaterial, strength: object 
  * Its colour is the sky's own colour along the horizon in that direction (blurred), warmed and
  * brightened toward the sun and cooled away from it, so the land melts into the sky behind it.
  */
+/** A number, or a float node (e.g. a uniform) to change at runtime without rebuilding materials. */
+type Num = number | THREE.Node<'float'>;
+const num = (v: Num) => (typeof v === 'number' ? float(v) : v);
+
 export function hazeFog(o: {
   sky: THREE.Texture;
   sunDir: ReturnType<typeof mkV3>;
@@ -111,44 +115,47 @@ export function hazeFog(o: {
   heightTex: THREE.Texture;
   extent: number;
   /** Aerial haze per metre (whole scene). */
-  aerial: number;
+  aerial: Num;
   /** Ground fog density at height 0 and how fast it thins with height (per metre). */
-  ground: number;
-  falloff: number;
+  ground: Num;
+  falloff: Num;
   /** Mist bank density and its height above the ground (m). */
-  mist: number;
-  mistHeight: number;
-  brightness: number;
+  mist: Num;
+  mistHeight: Num;
+  /** Scales the sky colour (match scene.backgroundIntensity). */
+  brightness: Num;
 }) {
   const d = positionWorld.sub(cameraPosition);
   const dist = length(d);
   const dir = d.div(dist.max(1e-3));
   // height fog integrated along the view ray (exact for an exponential atmosphere)
-  const b = float(o.falloff);
+  const b = num(o.falloff);
   const k = dir.y.mul(dist).mul(b);
   const kk = k.abs().max(1e-3).mul(k.sign().add(k.equal(0).toFloat()));
   const along = select(k.abs().greaterThan(1e-3), float(1).sub(exp(kk.negate())).div(kk), float(1));
-  const heightDepth = float(o.ground).mul(exp(cameraPosition.y.mul(b).negate())).mul(dist).mul(along);
+  const heightDepth = num(o.ground).mul(exp(cameraPosition.y.mul(b).negate())).mul(dist).mul(along);
   // mist banks: clumps of low mist round the trunks, beyond a few metres, drifting slowly
   const groundY = texture(o.heightTex, positionWorld.xz.add(o.extent).div(o.extent * 2)).level(float(0)).r;
   const above = positionWorld.y.sub(groundY).max(0.0);
   const drift = vec2(time.mul(0.25), time.mul(0.11));
   const bank = smoothstep(-0.1, 0.55, mx_noise_float(vec3(positionWorld.xz.add(drift).mul(0.018), 2.0)).add(mx_noise_float(vec3(positionWorld.xz.sub(drift).mul(0.06), 5.0)).mul(0.3)));
-  const mistDepth = float(o.mist).mul(bank).mul(exp(above.div(o.mistHeight).negate())).mul(smoothstep(8.0, 45.0, dist)).mul(dist.min(120.0));
-  const depth = float(o.aerial).mul(dist).add(heightDepth).add(mistDepth);
+  const mistDepth = num(o.mist).mul(bank).mul(exp(above.div(num(o.mistHeight)).negate())).mul(smoothstep(8.0, 45.0, dist)).mul(dist.min(120.0));
+  const depth = num(o.aerial).mul(dist).add(heightDepth).add(mistDepth);
   const factor = float(1).sub(exp(depth.negate()));
   // the colour of the sky just above the horizon in this direction
-  const horizon = pmremTexture(o.sky, vec3(dir.x, dir.y.max(0.03).add(0.04), dir.z), float(0.55)).rgb;
+  const skyNode = pmremTexture(o.sky, vec3(dir.x, dir.y.max(0.03).add(0.04), dir.z), float(0.55));
+  const horizon = skyNode.rgb;
   const toSun = dot(dir.xz.normalize(), o.sunDir.xz.normalize()).mul(0.5).add(0.5);
   const sunward = pow(toSun, 6.0);
   const glow = pow(max(dot(dir, o.sunDir), 0.0), 24.0);
   const warm = vec3(1.08, 0.94, 0.78);
   const cool = vec3(0.82, 0.92, 1.12);
   // the sun's disc smeared into the blurred sky would turn the haze white: cap its brightness
-  const raw = horizon.mul(mix(cool, warm, sunward)).mul(o.brightness);
+  const raw = horizon.mul(mix(cool, warm, sunward)).mul(num(o.brightness));
   const lum = dot(raw, vec3(0.2126, 0.7152, 0.0722));
   const col = raw.div(lum.div(mix(0.35, 0.75, sunward)).max(1.0)).add(o.sunColor.mul(glow.mul(0.25)));
-  return fog(col, factor);
+  // swap skies at runtime without a rebuild: hazeFog(...).sky.value = otherHdr
+  return Object.assign(fog(col, factor), { sky: skyNode });
 }
 
 /** Shared state of the sunlit patches: the canopy's height, how much shade it casts, and whether it is on. */
