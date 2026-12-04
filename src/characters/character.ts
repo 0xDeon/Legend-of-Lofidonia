@@ -204,6 +204,8 @@ function tinted(src: THREE.Material, tint: THREE.Color): THREE.Material {
 
 export type Character = {
   root: THREE.Group;
+  /** standing height (m) */
+  height: number;
   isPlaceholder: boolean;
   play(kind: ClipKind, rate?: number): void;
   /** Play an emote once, then return to idle. Movement (walk/run) cancels it. */
@@ -798,6 +800,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
 
   return {
     root,
+    height: species.height,
     isPlaceholder,
     play,
     emote,

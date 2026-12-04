@@ -78,8 +78,23 @@ const BACK_HEIGHT = 1.62;
 /** A standing horse's body for collisions: half its length along the spine and its girth. */
 const HALF_LENGTH = 0.95;
 const BODY_RADIUS = 0.42;
-/** How far below the seat the stirrups hang. */
+/** How far below the seat the stirrups hang (the built saddle's). */
 const STIRRUP_DROP = 0.56;
+/** The horse's withers at BACK_HEIGHT, as measured on the model. */
+const BASE_WITHERS = 1.6;
+
+/**
+ * Withers height (m) of the horse a rider of `height` gets: a riding horse comes up to about the
+ * rider's shoulder, so the pair look right together; from a pony to a draft horse at most.
+ */
+export function horseWithers(height: number) {
+  return THREE.MathUtils.clamp(height * 0.9, 1.5, 1.8);
+}
+
+/** How far below the seat the stirrups hang for a rider of `height`: the legs bent a little. */
+export function stirrupDrop(height: number) {
+  return height * 0.32;
+}
 
 /**
  * A sheet draped over the horse's back like a saddle or blanket: `length` along the spine, wrapping `span`
@@ -162,6 +177,8 @@ export type HorseBody = {
   frame(): { seat: THREE.Vector3; forward: THREE.Vector3; l: THREE.Vector3; r: THREE.Vector3 };
   /** keep the saddle on the back as the body moves in its gait */
   update(): void;
+  /** size the horse to its rider (height in m) */
+  fit(riderHeight: number): void;
 };
 
 /**
@@ -208,6 +225,10 @@ export async function makeHorse(): Promise<{ rig: HorseRig; body: HorseBody }> {
     }
   });
   const restSpineY = spine ? (spine as THREE.Object3D).getWorldPosition(wp).y : backTop;
+  const baseScale = o.scale.x;
+  let k = 1;
+  let fitted = 0;
+  let drop = STIRRUP_DROP;
   // a model that comes saddled has a rider's point; it keeps its own saddle and the rider sits there
   let passenger: THREE.Object3D | null = null;
   o.traverse((b) => {
@@ -230,8 +251,8 @@ export async function makeHorse(): Promise<{ rig: HorseRig; body: HorseBody }> {
   const body: HorseBody = {
     update() {
       // follow the spine's rise and fall (and any sway) in the gait
-      const dy = spine ? (spine as THREE.Object3D).getWorldPosition(spinePos).y - o.position.y - restSpineY : 0;
-      local.set(0, (backTop + dy) / o.scale.x, midZWorld / o.scale.x);
+      const dy = spine ? (spine as THREE.Object3D).getWorldPosition(spinePos).y - o.position.y - restSpineY * k : 0;
+      local.set(0, (backTop * k + dy) / o.scale.x, (midZWorld * k) / o.scale.x);
       holder.position.copy(local);
     },
     frame() {
@@ -247,12 +268,20 @@ export async function makeHorse(): Promise<{ rig: HorseRig; body: HorseBody }> {
         (passenger as unknown as THREE.Object3D).getWorldPosition(seat);
         seat.y += 0.04;
         right.set(fwd.z, 0, -fwd.x);
-        l.copy(seat).addScaledVector(right, -(half + 0.12)).addScaledVector(fwd, 0.06);
-        l.y -= STIRRUP_DROP;
-        r.copy(seat).addScaledVector(right, half + 0.12).addScaledVector(fwd, 0.06);
-        r.y -= STIRRUP_DROP;
+        l.copy(seat).addScaledVector(right, -(half * k + 0.12)).addScaledVector(fwd, 0.06);
+        l.y -= drop;
+        r.copy(seat).addScaledVector(right, half * k + 0.12).addScaledVector(fwd, 0.06);
+        r.y -= drop;
       }
       return { seat, forward: fwd, l, r };
+    },
+    fit(riderHeight) {
+      if (riderHeight === fitted) return;
+      fitted = riderHeight;
+      k = horseWithers(riderHeight) / BASE_WITHERS;
+      o.scale.setScalar(baseScale * k);
+      holder.scale.setScalar(1 / o.scale.x);
+      drop = stirrupDrop(riderHeight);
     },
   };
   return { rig, body };
@@ -276,6 +305,7 @@ export function riderLean(speed: number) {
  * the horse's back rises and falls under it.
  */
 export function seatRider(rider: Character, body: HorseBody, yaw: number, speed = 0, dt = 1 / 60) {
+  body.fit(rider.height);
   const f = body.frame();
   rider.root.rotation.set(0, yaw, 0);
   rider.setGrounding(false);

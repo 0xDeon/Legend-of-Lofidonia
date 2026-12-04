@@ -1,4 +1,4 @@
-import { CALL_STOP, callSpot, stepCalledHorse } from './stables';
+import { CALL_STOP, callSpot, horseWithers, stepCalledHorse, stirrupDrop } from './stables';
 
 test('a called horse stops beside the player, on the side it came from', () => {
   const s = callSpot({ x: 50, z: 0 }, { x: 0, z: 0, yaw: 0 });
@@ -34,4 +34,17 @@ test('a called horse never overshoots the spot', () => {
     expect(h.z).toBeLessThanOrEqual(0.1);
   }
   expect(h.arrived).toBe(true);
+});
+
+test('each horse is sized to its rider: withers at nine tenths of the rider, a pony to a draft horse at most', () => {
+  expect(horseWithers(1.75)).toBeCloseTo(1.575);
+  expect(horseWithers(1.95)).toBeCloseTo(1.755);
+  expect(horseWithers(2.1)).toBe(1.8);
+  expect(horseWithers(1.55)).toBe(1.5);
+  expect(horseWithers(0.9)).toBe(1.5);
+});
+
+test("stirrups hang for the rider's legs", () => {
+  expect(stirrupDrop(1.75)).toBeCloseTo(0.56);
+  expect(stirrupDrop(2.1)).toBeGreaterThan(stirrupDrop(1.75));
 });
