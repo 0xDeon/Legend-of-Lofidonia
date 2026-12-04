@@ -5,7 +5,9 @@ import { saveSelection } from './selection';
 import type { Selection } from '../data/types';
 import type { GameView } from '../engine/sceneManager';
 import { current, initialState } from '../picker/pickerState';
-import { buildHub, buildWorld, regionName } from '../world/buildWorld';
+import { buildHub, buildWorld } from '../world/buildWorld';
+import { VALLEY } from '../world/worldMode';
+import { placeName } from '../world/valleyMap';
 import { HUB_HEIGHT, WATER_LEVEL, WORLD_HALF, heightAt, setHeightOverride } from '../world/terrain';
 import { VALLEY_BOUND, VALLEY_SPAWN, buildValleyWorld, valleyHeight } from '../realism/valley';
 import { followTargets, MOUNTED_SPEED, MOUNTED_TELEPORT, stepFollower, type Follower } from './follow';
@@ -33,8 +35,7 @@ import { ANIMAL_SIZE } from '../world/wildlife/critters';
 import { net, type SessionStart } from '../net/client';
 import { createRemotePlayers } from '../net/remotePlayers';
 
-/** The realism valley is the world (?world=old brings back the baked one). */
-const VALLEY = new URLSearchParams(location.search).get('world') !== 'old';
+/** Play area: the realism valley's (the default), or the baked world's with ?world=old. */
 const BOUND = VALLEY ? VALLEY_BOUND : WORLD_HALF - 6;
 const PLAYER_RADIUS = 0.5;
 const MAX_HP = 100;
@@ -1094,7 +1095,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         audio.play('cloth', { volume: 0.8 });
       }
 
-      const name = regionName(player.x, player.z);
+      const name = placeName(player.x, player.z);
       if (frame++ % 3 === 0)
         map.update(
         player.x,

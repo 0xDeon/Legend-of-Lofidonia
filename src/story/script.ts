@@ -1,3 +1,4 @@
+import { storyPos } from '../world/worldMode';
 /**
  * The story: the hunt for Dawnsplitter, the sword that can wound the demon lord Malvoryn.
  * Every step is one objective with a place on the map; the game walks through them in order.
@@ -114,4 +115,4 @@ export const STORY: StoryChapter[] = [
 ];
 
 /** Every step in order, with its chapter, for progress counting. */
-export const STEPS = STORY.flatMap((c, ci) => c.steps.map((s, si) => ({ ...s, chapter: ci, index: si })));
+export const STEPS = STORY.flatMap((c, ci) => c.steps.map((s, si) => ({ ...s, ...storyPos(s.x, s.z), chapter: ci, index: si })));
