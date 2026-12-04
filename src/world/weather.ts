@@ -27,8 +27,6 @@ const SNOW_FOG = new THREE.Color('#c6d2df');
 const GREY_SKY = new THREE.Color('#9aa3ad');
 const SAND_FOG = new THREE.Color('#c79c62');
 const MARSH_FOG = new THREE.Color('#8c968a');
-/** Extra ambient at full night, so the darkest stormy swamp still reads. */
-const NIGHT_FLOOR = 0.45;
 const WHITE = new THREE.Color(1, 1, 1);
 
 export type Env = { night: number; rain: number; snow: number; storm: number; wind: number; wet: number; flash: number; overcast: number; sand: number };
@@ -123,10 +121,9 @@ export function createWeather(scene: THREE.Scene, sun: THREE.DirectionalLight, h
       sun.intensity = mix.sunI * (1 - overcast * (0.85 - env.night * 0.45)) * (1 - cur.sand * 0.7);
       hemi.color.copy(mix.sky).lerp(GREY_SKY, overcast * 0.7);
       hemi.groundColor.copy(mix.ground);
-      // a floor of cool moonlit ambient keeps players and paths readable on the darkest nights
-      hemi.intensity = mix.hemiI * (1 + overcast * 0.5) + env.night * NIGHT_FLOOR;
+      hemi.intensity = mix.hemiI * (1 + overcast * 0.5);
       scene.backgroundIntensity = mix.bg * (1 - overcast * 0.7) * (1 - cur.sand * 0.8);
-      scene.environmentIntensity = mix.env * (1 - overcast * 0.45) + env.night * 0.15;
+      scene.environmentIntensity = mix.env * (1 - overcast * 0.45);
       cloudLight.copy(mix.sun).lerp(WHITE, 0.6).multiplyScalar(0.12 + day * 0.78);
       cloudLight.lerp(SAND_FOG.clone().multiplyScalar(1.25 * (0.15 + day * 0.85)), cur.sand);
 

@@ -1,8 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  unpackRGBToNormal, packNormalToRGB, dot, float, max, mix, mrt, mx_noise_float, normalView, output, pass, positionGeometry,
-  positionLocal, positionWorld, cameraPosition, pow, renderOutput, sample, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4,
-  normalize, length, screenUV,
+  unpackRGBToNormal, packNormalToRGB, dot, float, mix, mrt, mx_noise_float, normalView, output, pass, positionGeometry, positionLocal, positionWorld, cameraPosition, renderOutput, sample, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, length, screenUV,
 } from 'three/tsl';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
@@ -17,7 +15,7 @@ import { createMeadow } from './meadow';
 import { createForest } from './forest';
 import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
-import { createDapple, createDust, createShafts, sunLit } from './atmosphere';
+import { createDapple, createDust, createShafts, hazeFog, translucent } from './atmosphere';
 
 /**
  * Realism slice: one small meadow valley at golden hour, built only from scanned (Poly Haven, CC0)
@@ -112,7 +110,7 @@ function buildGround() {
 // ---------------------------------------------------------------- sky and sun
 async function loadSky() {
   const loader = new HDRLoader().setDataType(THREE.FloatType);
-  const hdr = await loader.loadAsync(`${ASSETS}/${DAY ? 'kloofendal_48d_partly_cloudy_puresky' : 'grasslands_sunset'}.hdr`);
+  const hdr = await loader.loadAsync(`${ASSETS}/${q.get('hdri') ?? (DAY ? 'kloofendal_48d_partly_cloudy_puresky' : FOREST ? 'grasslands_sunset' : 'belfast_sunset_puresky')}.hdr`);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   // the sun is the brightest texel: aim the light from there, so shadows agree with the sky
   const { data, width, height } = hdr.image as { data: Float32Array; width: number; height: number };
@@ -127,10 +125,22 @@ async function loadSky() {
   const phi = (u - 0.5) * Math.PI * 2;
   const theta = (v - 0.5) * Math.PI;
   const dir = new THREE.Vector3(Math.cos(theta) * Math.cos(phi), Math.sin(theta), Math.cos(theta) * Math.sin(phi)).normalize();
-  // keep a low golden-hour sun even if the brightest texel sits on the horizon
-  dir.y = Math.max(dir.y, FOREST ? 0.55 : 0.12);
+  // the light comes from the sun in the photo; only lifted a little if it sits right on the horizon,
+  // so long shadows still land on the ground (the forest mood keeps its high sun for shafts)
+  dir.y = Math.max(dir.y, FOREST ? 0.55 : 0.07);
   dir.normalize();
-  return { hdr, sunDir: dir };
+  // the sun's colour, from the texels round the brightest one, normalised to its brightest channel
+  const sum = [0, 0, 0];
+  const cx = bi % width;
+  const cy = Math.floor(bi / width);
+  for (let y = -6; y <= 6; y++)
+    for (let x = -6; x <= 6; x++) {
+      const j = (Math.min(height - 1, Math.max(0, cy + y)) * width + ((cx + x + width) % width)) * 4;
+      for (let c = 0; c < 3; c++) sum[c] += data[j + c];
+    }
+  const top = Math.max(...sum);
+  const sunColor = new THREE.Color(sum[0] / top, sum[1] / top, sum[2] / top);
+  return { hdr, sunDir: dir, sunColor };
 }
 
 // ---------------------------------------------------------------- wind (shared by every plant)
@@ -166,9 +176,7 @@ function plantMaterial(src: THREE.MeshStandardMaterial, heightRef: number, flex:
   // a gust lays blades over and shows their paler side
   m.colorNode = vec4(t.rgb.mul(mix(float(1), vec3(1.22, 1.2, 1.05), gust.mul(h).mul(0.6))), t.a);
   // sunlight through the leaves when looking toward the sun
-  const view = normalize(positionWorld.sub(cameraPosition));
-  const through = pow(max(dot(view, sunDirU), 0.0), 5.0);
-  m.emissiveNode = t.rgb.mul(sunColU).mul(through.mul(h.mul(0.8).add(0.2)).mul(0.9)).mul(sunLit(positionWorld, sunDirU));
+  translucent(m, h.mul(0.35).add(0.15), 3, 0.2);
   return m;
 }
 
@@ -224,15 +232,17 @@ function scatter(list: Awaited<ReturnType<typeof parts>>, count: number, place: 
 async function main() {
   const hud = document.getElementById('hud')!;
   await renderer.init();
-  const { hdr, sunDir } = await loadSky();
+  const { hdr, sunDir, sunColor } = await loadSky();
+  const GOLD = !DAY && !FOREST;
   scene.background = hdr;
   scene.environment = hdr;
-  scene.environmentIntensity = Number(q.get('env') ?? (FOREST ? 0.3 : 0.7));
-  scene.backgroundIntensity = FOREST ? 0.55 : 1;
+  // golden hour: little fill from the sky, so the shade side stays deep and the sun side glows
+  scene.environmentIntensity = Number(q.get('env') ?? (FOREST ? 0.3 : GOLD ? 0.38 : 0.7));
+  scene.backgroundIntensity = Number(q.get('bg') ?? (FOREST ? 0.55 : GOLD ? 0.48 : 1));
   sunDirU.value.copy(sunDir);
-  scene.fog = new THREE.FogExp2(FOREST ? new THREE.Color(0.16, 0.24, 0.25) : DAY ? new THREE.Color(0.72, 0.8, 0.9) : new THREE.Color(0.78, 0.66, 0.52), Number(q.get('fog') ?? (FOREST ? 0.014 : DAY ? 0.0012 : 0.0022)));
+  if (!GOLD) scene.fog = new THREE.FogExp2(FOREST ? new THREE.Color(0.16, 0.24, 0.25) : new THREE.Color(0.72, 0.8, 0.9), Number(q.get('fog') ?? (FOREST ? 0.014 : 0.0012)));
 
-  const sun = new THREE.DirectionalLight(DAY ? new THREE.Color(1, 0.96, 0.9) : new THREE.Color(1, 0.78, 0.55), Number(q.get('sun') ?? (FOREST ? 4.5 : 3.2)));
+  const sun = new THREE.DirectionalLight(DAY ? new THREE.Color(1, 0.96, 0.9) : GOLD ? sunColor.clone().lerp(new THREE.Color(1, 0.72, 0.45), 0.35) : new THREE.Color(1, 0.78, 0.55), Number(q.get('sun') ?? (FOREST ? 4.5 : GOLD ? 5.2 : 3.2)));
   sun.position.copy(sunDir).multiplyScalar(120);
   sun.castShadow = true;
   const SHADOW = Number(q.get('shadow') ?? 4096);
@@ -265,10 +275,24 @@ async function main() {
   const heightTex = new THREE.DataTexture(hd, HN, HN, THREE.RedFormat, THREE.HalfFloatType);
   heightTex.magFilter = heightTex.minFilter = THREE.LinearFilter;
   heightTex.needsUpdate = true;
+  if (GOLD)
+    scene.fogNode = hazeFog({
+      sky: hdr,
+      sunDir: sunDirU,
+      sunColor: sunColU,
+      heightTex,
+      extent: EXT,
+      aerial: Number(q.get('haze') ?? 0.0016),
+      ground: Number(q.get('fog') ?? 0.004),
+      falloff: 0.09,
+      mist: Number(q.get('mist') ?? 0.009),
+      mistHeight: 2.6,
+      brightness: scene.backgroundIntensity,
+    });
   const push = uniform(new THREE.Vector3());
   add('grass', createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: Number(q.get('n') ?? 1), lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }] }));
   // flowers in drifts, ferns and rocks where the land rises
-  const flowers = (q.get('small') ?? 'celandine_01,dandelion_01').split(',').length && (await Promise.all((q.get('small') ?? 'celandine_01,dandelion_01').split(',').map((id) => parts(id)))).flat().filter((p) => p.geo.attributes.position.count <= 5000);
+  const flowers = (await Promise.all((q.get('small') ?? 'celandine_01,dandelion_01').split(',').map((id) => parts(id)))).flat().filter((p) => p.geo.attributes.position.count <= 5000);
   add('smallflowers',
     scatter(flowers, 500, (r) => {
       const x = (r() - 0.5) * 60;
@@ -299,7 +323,7 @@ async function main() {
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push }));
   for (const f of fields) add('fields', f.group);
   // sunlit patches everywhere outside the woods' own canopy (?dapple=0 turns them off, a number sets shade cover)
-  const dappleCover = Number(q.get('dapple') ?? (FOREST ? 0 : 0.55));
+  const dappleCover = Number(q.get('dapple') ?? (FOREST || GOLD ? 0 : 0.55));
   const dapple = dappleCover > 0 ? createDapple({ windDir, coverage: dappleCover }) : null;
   if (dapple) add('dapple', dapple);
   const grove = createCherryGrove({ heightAt, windDir, sunDir: sunDirU, sunColor: sunColU });
@@ -376,6 +400,19 @@ async function main() {
       const look = at.clone().add(sunFlat.clone().multiplyScalar(-6)).add(across.clone().multiplyScalar(22));
       controls.target.set(look.x, heightAt(look.x, look.z) + 1.6, look.z);
     },
+    // close-ups from the hero camera's spot, looking toward the sun: 0.5 m and 2 m to the subject
+    c05: () => {
+      const at = sunFlat.clone().multiplyScalar(-9);
+      camera.position.set(at.x, heightAt(at.x, at.z) + 0.45, at.z);
+      const look = at.clone().addScaledVector(sunFlat, 0.5);
+      controls.target.set(look.x, heightAt(look.x, look.z) + 0.3, look.z);
+    },
+    c2: () => {
+      const at = sunFlat.clone().multiplyScalar(-9);
+      camera.position.set(at.x, heightAt(at.x, at.z) + 0.8, at.z);
+      const look = at.clone().addScaledVector(sunFlat, 2);
+      controls.target.set(look.x, heightAt(look.x, look.z) + 0.45, look.z);
+    },
     // knee height in the grass, like the Grassworks video
     low: () => {
       const s = new THREE.Vector3(-sunFlat.z, 0, sunFlat.x);
@@ -388,7 +425,7 @@ async function main() {
       [...FIELDS.map((f) => [f.kind, f] as const), ['cherry', { x: GROVE.x, z: GROVE.z, r: GROVE.r }] as const].map(([name, f]) => [
         name,
         () => {
-          const at = new THREE.Vector3(f.x, 0, f.z).addScaledVector(sunFlat, q.has('close') ? -2.2 : -(f.r - 6));
+          const at = new THREE.Vector3(f.x, 0, f.z).addScaledVector(sunFlat, q.has('close') ? -Number(q.get('close') || 2.2) : -(f.r - 6));
           camera.position.set(at.x, heightAt(at.x, at.z) + (name === 'cherry' ? 1.7 : 1.3), at.z);
           const look = new THREE.Vector3(f.x, 0, f.z).addScaledVector(sunFlat, q.has('close') ? 0 : 6);
           controls.target.set(look.x, heightAt(look.x, look.z) + (name === 'cherry' ? 3 : 0.5), look.z);
@@ -431,22 +468,27 @@ async function main() {
     const aoPass = ao(depth, sample((u) => unpackRGBToNormal(nrm.sample(u))), camera);
     aoPass.resolutionScale = 1;
     const lit = vec4(color.rgb.mul(aoPass.getTextureNode().sample(screenUV).r.mul(0.85).add(0.15)), color.a);
-    const withBloom = lit.add(bloom(lit, 0.08, 0.4, 0.9));
-    // depth of field only softens what is much nearer or farther than the subject (was a 0.12 m slab,
-    // which blurred nearly the whole frame at half resolution)
+    // golden hour: a wider, stronger glow round the sun and the backlit petals and blades
+    const withBloom = lit.add(GOLD ? bloom(lit, Number(q.get('bloom') ?? 0.2), 0.6, 0.72) : bloom(lit, 0.08, 0.4, 0.9));
+    // shallow depth of field on the foreground only: what is much nearer than the subject softens,
+    // the subject and everything behind it stay sharp
     const focusDist = Number(q.get('focus') ?? camera.position.distanceTo(controls.target));
-    const focused = q.get('dof') === '0' ? withBloom : dof(withBloom, scenePass.getViewZNode(), focusDist, Number(q.get('dofRange') ?? Math.max(20, focusDist * 1.5)), 0.6);
+    const viewDist = scenePass.getViewZNode().negate();
+    const blurred = dof(withBloom, scenePass.getViewZNode(), focusDist, Number(q.get('dofRange') ?? focusDist * 0.6), 0.7);
+    const focused = q.get('dof') === '0' ? withBloom : mix(withBloom, blurred as unknown as typeof withBloom, smoothstep(focusDist * 0.45, focusDist * 0.15, viewDist));
     // grade after tone mapping: a little warmth in the highlights, cooler shadows, gentle vignette
     const mapped = renderOutput(focused);
     const lum = dot(mapped.rgb, vec3(0.2126, 0.7152, 0.0722));
     // split tone: cool teal shadows, warm gold highlights (much stronger in the forest mood)
     const split = FOREST
       ? mix(mapped.rgb.mul(vec3(0.8, 0.98, 1.02)), mapped.rgb.mul(vec3(1.14, 1.0, 0.76)), smoothstep(0.08, 0.6, lum))
-      : mix(mapped.rgb.mul(vec3(0.96, 1.0, 1.05)), mapped.rgb.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.2, 0.8, lum));
-    // a touch more saturation, as Grassworks and neon-zenith grade
-    const graded = mix(vec3(dot(split, vec3(0.2126, 0.7152, 0.0722))), split, 1.12);
+      : GOLD
+        ? mix(mapped.rgb.mul(vec3(0.88, 0.97, 1.1)).add(vec3(0.004, 0.007, 0.012)), mapped.rgb.mul(vec3(1.1, 1.0, 0.84)), smoothstep(0.08, 0.7, lum))
+        : mix(mapped.rgb.mul(vec3(0.96, 1.0, 1.05)), mapped.rgb.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.2, 0.8, lum));
+    // a touch more saturation, as Grassworks and neon-zenith grade (golden hour keeps a tighter palette)
+    const graded = mix(vec3(dot(split, vec3(0.2126, 0.7152, 0.0722))), split, GOLD ? 1.02 : 1.12);
     const vig = smoothstep(1.15, 0.35, length(screenUV.sub(0.5).mul(vec2(1.0, 0.8))));
-    final = film(vec4(graded.mul(mix(0.8, 1.0, vig)), 1.0), float(0.06));
+    final = film(vec4(graded.mul(mix(GOLD ? 0.7 : 0.8, 1.0, vig)), 1.0), float(GOLD ? 0.045 : 0.06));
     post.outputColorTransform = false;
   }
   post.outputNode = final;

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 const OUT = 'public/realism';
 const MODELS = { grass_medium_01: '1k', grass_medium_02: '1k', island_tree_01: '1k', boulder_01: '1k', rock_moss_set_01: '1k', celandine_01: '1k', dandelion_01: '1k', fern_02: '1k' };
 const TEXTURES = { forrest_ground_01: '2k', aerial_grass_rock: '2k' };
-const HDRIS = { grasslands_sunset: '4k', kloofendal_48d_partly_cloudy_puresky: '4k' };
+const HDRIS = { grasslands_sunset: '4k', kloofendal_48d_partly_cloudy_puresky: '4k', belfast_sunset_puresky: '4k' };
 const UA = { 'User-Agent': 'realism-slice-fetch' };
 
 async function get(url, to) {

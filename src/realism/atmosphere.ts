@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, color, dot, float, fract, length, mix, mx_noise_float, normalize, normalWorld, positionWorld, pow, sin, smoothstep, time,
-  uniform, uv, vec3,
+  abs, attribute, cameraPosition, color, diffuseColor, dot, exp, normalView, positionViewDirection, float, fog, fract, length, max, mix, mx_noise_float, normalize, normalWorld, pmremTexture, positionWorld,
+  pow, select, sin, smoothstep, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { rng } from '../world/noise';
 
 const mkV3 = () => uniform(new THREE.Vector3());
 const mkV2 = () => uniform(new THREE.Vector2());
+const mkC3 = () => uniform(new THREE.Color());
 
 /**
  * Faked light shafts, as in the forest scene: narrow additive beams leaning along the sun through
@@ -67,6 +68,87 @@ export function createDust(opts: { count: number; box: number; sunDir: ReturnTyp
   pts.frustumCulled = false;
   void opts.sunDir;
   return pts;
+}
+
+type DirectArgs = Parameters<THREE.PhysicalLightingModel['direct']>;
+type DirectInput = { lightDirection: ReturnType<typeof vec3>; lightColor: ReturnType<typeof vec3>; reflectedLight: { directDiffuse: ReturnType<typeof vec3> } };
+
+/**
+ * Light passing through thin leaves, blades and petals. It is part of the direct lighting, so it is
+ * shadowed like the rest: a blade glows when the sun behind it reaches it, and not in a tree's shadow.
+ * A sharp lobe when looking toward the light, plus a soft glow on the side facing away from it.
+ */
+class TranslucentLightingModel extends THREE.PhysicalLightingModel {
+  constructor(private strength: object, private power: number, private wrap: number) {
+    super();
+  }
+  direct(input: DirectArgs[0], builder: DirectArgs[1]) {
+    super.direct(input, builder);
+    const { lightDirection, lightColor, reflectedLight } = input as unknown as DirectInput;
+    const toward = pow(max(dot(positionViewDirection.negate(), lightDirection), 0.0), this.power);
+    const back = max(dot(normalView.negate(), lightDirection), 0.0).mul(this.wrap);
+    reflectedLight.directDiffuse.addAssign(diffuseColor.rgb.mul(lightColor).mul(toward.add(back)).mul(this.strength as ReturnType<typeof float>));
+  }
+}
+
+/** Gives a material shadowed translucency (see TranslucentLightingModel). */
+export function translucent(m: THREE.MeshStandardNodeMaterial, strength: object | number, power = 3, wrap = 0.12) {
+  const s = typeof strength === 'number' ? float(strength) : strength;
+  (m as unknown as { setupLightingModel: () => THREE.PhysicalLightingModel }).setupLightingModel = () => new TranslucentLightingModel(s, power, wrap);
+  return m;
+}
+
+/**
+ * Haze for golden hour: height fog that thickens toward the ground, a thin aerial haze so distant
+ * trees fade, and low mist banks drifting between the trees (thick in some places, clear in others).
+ * Its colour is the sky's own colour along the horizon in that direction (blurred), warmed and
+ * brightened toward the sun and cooled away from it, so the land melts into the sky behind it.
+ */
+export function hazeFog(o: {
+  sky: THREE.Texture;
+  sunDir: ReturnType<typeof mkV3>;
+  sunColor: ReturnType<typeof mkC3>;
+  heightTex: THREE.Texture;
+  extent: number;
+  /** Aerial haze per metre (whole scene). */
+  aerial: number;
+  /** Ground fog density at height 0 and how fast it thins with height (per metre). */
+  ground: number;
+  falloff: number;
+  /** Mist bank density and its height above the ground (m). */
+  mist: number;
+  mistHeight: number;
+  brightness: number;
+}) {
+  const d = positionWorld.sub(cameraPosition);
+  const dist = length(d);
+  const dir = d.div(dist.max(1e-3));
+  // height fog integrated along the view ray (exact for an exponential atmosphere)
+  const b = float(o.falloff);
+  const k = dir.y.mul(dist).mul(b);
+  const kk = k.abs().max(1e-3).mul(k.sign().add(k.equal(0).toFloat()));
+  const along = select(k.abs().greaterThan(1e-3), float(1).sub(exp(kk.negate())).div(kk), float(1));
+  const heightDepth = float(o.ground).mul(exp(cameraPosition.y.mul(b).negate())).mul(dist).mul(along);
+  // mist banks: clumps of low mist round the trunks, beyond a few metres, drifting slowly
+  const groundY = texture(o.heightTex, positionWorld.xz.add(o.extent).div(o.extent * 2)).level(float(0)).r;
+  const above = positionWorld.y.sub(groundY).max(0.0);
+  const drift = vec2(time.mul(0.25), time.mul(0.11));
+  const bank = smoothstep(-0.1, 0.55, mx_noise_float(vec3(positionWorld.xz.add(drift).mul(0.018), 2.0)).add(mx_noise_float(vec3(positionWorld.xz.sub(drift).mul(0.06), 5.0)).mul(0.3)));
+  const mistDepth = float(o.mist).mul(bank).mul(exp(above.div(o.mistHeight).negate())).mul(smoothstep(8.0, 45.0, dist)).mul(dist.min(120.0));
+  const depth = float(o.aerial).mul(dist).add(heightDepth).add(mistDepth);
+  const factor = float(1).sub(exp(depth.negate()));
+  // the colour of the sky just above the horizon in this direction
+  const horizon = pmremTexture(o.sky, vec3(dir.x, dir.y.max(0.03).add(0.04), dir.z), float(0.55)).rgb;
+  const toSun = dot(dir.xz.normalize(), o.sunDir.xz.normalize()).mul(0.5).add(0.5);
+  const sunward = pow(toSun, 6.0);
+  const glow = pow(max(dot(dir, o.sunDir), 0.0), 24.0);
+  const warm = vec3(1.08, 0.94, 0.78);
+  const cool = vec3(0.82, 0.92, 1.12);
+  // the sun's disc smeared into the blurred sky would turn the haze white: cap its brightness
+  const raw = horizon.mul(mix(cool, warm, sunward)).mul(o.brightness);
+  const lum = dot(raw, vec3(0.2126, 0.7152, 0.0722));
+  const col = raw.div(lum.div(mix(0.35, 0.75, sunward)).max(1.0)).add(o.sunColor.mul(glow.mul(0.25)));
+  return fog(col, factor);
 }
 
 /** Shared state of the sunlit patches: the canopy's height, how much shade it casts, and whether it is on. */

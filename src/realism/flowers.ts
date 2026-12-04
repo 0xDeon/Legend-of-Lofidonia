@@ -1,10 +1,9 @@
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, max, mix, mx_noise_float, normalGeometry, normalize, positionGeometry,
-  positionWorld, pow, sign, sin, smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
+  abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, mix, mx_noise_float, normalGeometry, normalize, positionGeometry, positionWorld, sign, sin, smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { fbm, rng } from '../world/noise';
-import { sunLit } from './atmosphere';
+import { translucent } from './atmosphere';
 
 const mkV2 = () => uniform(new THREE.Vector2());
 const mkV3 = () => uniform(new THREE.Vector3());
@@ -335,9 +334,7 @@ function layer(q: number, cap: number, o: Parameters<typeof createFlowerField>[0
   mat.roughnessNode = mix(0.62, 0.48, petalV);
   mat.metalness = 0;
   // light through petals and leaves when looking toward the sun
-  const view = normalize(positionWorld.sub(cameraPosition));
-  const through = pow(max(dot(view, o.sunDir), 0.0), 3.0);
-  mat.emissiveNode = colV.mul(o.sunColor).mul(through.mul(mix(0.35, 1.1, petalV))).mul(sunLit(positionWorld, o.sunDir));
+  translucent(mat, mix(0.25, 0.6, petalV), 2.5, 0.25);
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;

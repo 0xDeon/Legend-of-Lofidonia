@@ -1,11 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
-  attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, max, mix, normalize, positionGeometry, positionWorld, pow, sin,
-  smoothstep, time, uniform, vec2, vec3, vec4,
+  attribute, cameraPosition, cameraViewMatrix, cos, float, fract, length, mix, normalize, positionGeometry, sin, smoothstep, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../world/noise';
 import { createForest, type TreeModel } from './forest';
-import { sunLit } from './atmosphere';
+import { translucent } from './atmosphere';
 
 const mkV2 = () => uniform(new THREE.Vector2());
 const mkV3 = () => uniform(new THREE.Vector3());
@@ -202,8 +201,8 @@ function fallingPetals(o: { windDir: ReturnType<typeof mkV2>; sunDir: ReturnType
   mat.colorNode = col;
   mat.roughness = 0.5;
   mat.metalness = 0;
-  const view = normalize(positionWorld.sub(cameraPosition));
-  mat.emissiveNode = col.mul(o.sunColor).mul(pow(max(dot(view, o.sunDir), 0.0), 3.0).mul(0.9)).mul(sunLit(positionWorld, o.sunDir)).add(col.mul(0.04));
+  translucent(mat, 0.5, 3, 0.3);
+  mat.emissiveNode = col.mul(0.04);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   return mesh;
