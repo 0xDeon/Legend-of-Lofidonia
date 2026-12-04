@@ -1,12 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
-  unpackRGBToNormal, packNormalToRGB, dot, float, mix, mrt, mx_noise_float, normalView, output, pass, positionGeometry, positionLocal, positionWorld, cameraPosition, renderOutput, sample, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, length, screenUV,
+  unpackRGBToNormal, packNormalToRGB, float, mix, mrt, mx_noise_float, normalView, output, pass, positionGeometry, positionLocal, positionWorld, cameraPosition, renderOutput, sample, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, length, screenUV,
 } from 'three/tsl';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { dof } from 'three/examples/jsm/tsl/display/DepthOfFieldNode.js';
-import { film } from 'three/examples/jsm/tsl/display/FilmNode.js';
-import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSMShadowNode } from 'three/examples/jsm/csm/CSMShadowNode.js';
@@ -15,6 +13,8 @@ import { createMeadow } from './meadow';
 import { createForest } from './forest';
 import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
+import { loadSky, SKIES } from './sky';
+import { realismGrade } from './grade';
 import { createDapple, createDust, createShafts, hazeFog, translucent } from './atmosphere';
 
 /**
@@ -108,40 +108,6 @@ function buildGround() {
 }
 
 // ---------------------------------------------------------------- sky and sun
-async function loadSky() {
-  const loader = new HDRLoader().setDataType(THREE.FloatType);
-  const hdr = await loader.loadAsync(`${ASSETS}/${q.get('hdri') ?? (DAY ? 'kloofendal_48d_partly_cloudy_puresky' : FOREST ? 'grasslands_sunset' : 'belfast_sunset_puresky')}.hdr`);
-  hdr.mapping = THREE.EquirectangularReflectionMapping;
-  // the sun is the brightest texel: aim the light from there, so shadows agree with the sky
-  const { data, width, height } = hdr.image as { data: Float32Array; width: number; height: number };
-  let best = 0;
-  let bi = 0;
-  for (let i = 0; i < width * height; i++) {
-    const l = data[i * 4] * 0.2126 + data[i * 4 + 1] * 0.7152 + data[i * 4 + 2] * 0.0722;
-    if (l > best) (best = l), (bi = i);
-  }
-  const u = ((bi % width) + 0.5) / width;
-  const v = 1 - (Math.floor(bi / width) + 0.5) / height;
-  const phi = (u - 0.5) * Math.PI * 2;
-  const theta = (v - 0.5) * Math.PI;
-  const dir = new THREE.Vector3(Math.cos(theta) * Math.cos(phi), Math.sin(theta), Math.cos(theta) * Math.sin(phi)).normalize();
-  // the light comes from the sun in the photo; only lifted a little if it sits right on the horizon,
-  // so long shadows still land on the ground (the forest mood keeps its high sun for shafts)
-  dir.y = Math.max(dir.y, FOREST ? 0.55 : 0.07);
-  dir.normalize();
-  // the sun's colour, from the texels round the brightest one, normalised to its brightest channel
-  const sum = [0, 0, 0];
-  const cx = bi % width;
-  const cy = Math.floor(bi / width);
-  for (let y = -6; y <= 6; y++)
-    for (let x = -6; x <= 6; x++) {
-      const j = (Math.min(height - 1, Math.max(0, cy + y)) * width + ((cx + x + width) % width)) * 4;
-      for (let c = 0; c < 3; c++) sum[c] += data[j + c];
-    }
-  const top = Math.max(...sum);
-  const sunColor = new THREE.Color(sum[0] / top, sum[1] / top, sum[2] / top);
-  return { hdr, sunDir: dir, sunColor };
-}
 
 // ---------------------------------------------------------------- wind (shared by every plant)
 const windDir = uniform(new THREE.Vector2(0.8, 0.6).normalize());
@@ -232,7 +198,7 @@ function scatter(list: Awaited<ReturnType<typeof parts>>, count: number, place: 
 async function main() {
   const hud = document.getElementById('hud')!;
   await renderer.init();
-  const { hdr, sunDir, sunColor } = await loadSky();
+  const { hdr, sunDir, sunColor } = await loadSky(q.get('hdri') ?? (DAY ? SKIES.day : FOREST ? SKIES.forest : SKIES.golden), { base: ASSETS, minSunY: FOREST ? 0.55 : 0.07 });
   const GOLD = !DAY && !FOREST;
   scene.background = hdr;
   scene.environment = hdr;
@@ -482,17 +448,7 @@ async function main() {
     const focused = q.get('dof') === '0' ? withBloom : mix(withBloom, blurred as unknown as typeof withBloom, smoothstep(focusDist * 0.45, focusDist * 0.15, viewDist));
     // grade after tone mapping: a little warmth in the highlights, cooler shadows, gentle vignette
     const mapped = renderOutput(focused);
-    const lum = dot(mapped.rgb, vec3(0.2126, 0.7152, 0.0722));
-    // split tone: cool teal shadows, warm gold highlights (much stronger in the forest mood)
-    const split = FOREST
-      ? mix(mapped.rgb.mul(vec3(0.8, 0.98, 1.02)), mapped.rgb.mul(vec3(1.14, 1.0, 0.76)), smoothstep(0.08, 0.6, lum))
-      : GOLD
-        ? mix(mapped.rgb.mul(vec3(0.88, 0.97, 1.1)).add(vec3(0.004, 0.007, 0.012)), mapped.rgb.mul(vec3(1.1, 1.0, 0.84)), smoothstep(0.08, 0.7, lum))
-        : mix(mapped.rgb.mul(vec3(0.96, 1.0, 1.05)), mapped.rgb.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.2, 0.8, lum));
-    // a touch more saturation, as Grassworks and neon-zenith grade (golden hour keeps a tighter palette)
-    const graded = mix(vec3(dot(split, vec3(0.2126, 0.7152, 0.0722))), split, GOLD ? 1.02 : 1.12);
-    const vig = smoothstep(1.15, 0.35, length(screenUV.sub(0.5).mul(vec2(1.0, 0.8))));
-    final = film(vec4(graded.mul(mix(GOLD ? 0.7 : 0.8, 1.0, vig)), 1.0), float(GOLD ? 0.045 : 0.06));
+    final = realismGrade(mapped, FOREST ? 'forest' : GOLD ? 'golden' : 'day');
     post.outputColorTransform = false;
   }
   post.outputNode = final;
