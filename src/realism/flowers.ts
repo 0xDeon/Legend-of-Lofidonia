@@ -12,13 +12,13 @@ type V2 = ReturnType<typeof mkV2>;
 type V3 = ReturnType<typeof mkV3>;
 type C3 = ReturnType<typeof mkC3>;
 
-export type FlowerKind = 'lily' | 'whiteRose' | 'redRose';
+export type FlowerKind = 'lily' | 'whiteRose' | 'redRose' | 'spiderLily';
 
 /** Where each field lies on the realism map (glades cut into the woods). */
 export const FIELDS: { kind: FlowerKind; x: number; z: number; r: number; ground: [number, number, number] }[] = [
   { kind: 'lily', x: -72, z: 34, r: 22, ground: [0.5, 0.52, 0.45] },
   { kind: 'whiteRose', x: 42, z: -76, r: 20, ground: [0.5, 0.48, 0.42] },
-  { kind: 'redRose', x: 78, z: 40, r: 20, ground: [0.28, 0.03, 0.03] },
+  { kind: 'spiderLily', x: 78, z: 40, r: 20, ground: [0.3, 0.04, 0.03] },
 ];
 
 // part ids stored in the template's `info.x`
@@ -110,9 +110,10 @@ function lily(q: number) {
       b.grid(q === 0 ? 4 : 1, q === 0 ? 6 : 2, (u, v) => {
         const x = (u - 0.5) * 2;
         const along = Lt * (v - 0.18 * v ** 4);
-        const rr = 0.005 + Lt * (0.1 * v + 0.62 * v ** 3);
+        const rr = 0.005 + Lt * (0.1 * v + 0.78 * v ** 3);
         const w = 0.024 * (Lt / 0.12) * Math.pow(Math.sin(Math.PI * Math.min(v * 0.9 + 0.1, 1)), 0.75);
-        return base.clone().addScaledVector(A, along).addScaledVector(R, rr - x * x * w * 0.35).addScaledVector(T, x * w);
+        const wave = Math.sin(x * 2.2 + v * 9) * 0.0022 * v * Math.abs(x);
+        return base.clone().addScaledVector(A, along).addScaledVector(R, rr - x * x * w * 0.35 + wave).addScaledVector(T, x * w);
       }, PETAL);
     }
     if (q === 0)
@@ -121,6 +122,58 @@ function lily(q: number) {
         const R = B.clone().multiplyScalar(Math.cos(phi)).addScaledVector(C, Math.sin(phi));
         const T = B.clone().multiplyScalar(-Math.sin(phi)).addScaledVector(C, Math.cos(phi));
         b.grid(1, 3, (u, v) => base.clone().addScaledVector(A, 0.085 * v).addScaledVector(R, 0.014 * v * v).addScaledVector(T, (u - 0.5) * (v > 0.75 ? 0.006 : 0.0015)), ANTHER);
+      }
+  }
+  return { geo: b.geometry(), H };
+}
+
+/**
+ * Red spider lily (Lycoris radiata): a bare green scape topped by a ring of florets, each with six
+ * narrow, wavy tepals curled right back and six long stamens sweeping out and up past them, so the
+ * head reads as a red firework. It flowers leafless; the leaves come after.
+ */
+function spiderLily(q: number) {
+  const b = new Builder();
+  const H = 0.48;
+  const stemC = (v: number) => new THREE.Vector3(0.02 * v * v, v * H, 0);
+  const top = stemC(1);
+  if (q < 2) b.tube(q ? 3 : 5, q ? 2 : 6, (v) => 0.0045 - v * 0.0012, stemC);
+  const florets = q === 0 ? 6 : q === 1 ? 5 : 4;
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let k = 0; k < florets; k++) {
+    const az = (k / florets) * Math.PI * 2 + 0.4;
+    // short pedicel out and up from the scape's top
+    const out = new THREE.Vector3(Math.cos(az), 0.55, Math.sin(az)).normalize();
+    const base = top.clone().addScaledVector(out, 0.022);
+    if (q === 0) b.tube(3, 1, () => 0.0018, (v) => top.clone().addScaledVector(out, 0.022 * v));
+    const A = out.clone().lerp(up, 0.3).normalize();
+    const B = new THREE.Vector3().crossVectors(A, up).normalize();
+    const C = new THREE.Vector3().crossVectors(B, A).normalize();
+    for (let i = 0; i < 6; i++) {
+      const phi = (i * Math.PI) / 3 + k;
+      const R = B.clone().multiplyScalar(Math.cos(phi)).addScaledVector(C, Math.sin(phi));
+      const T = B.clone().multiplyScalar(-Math.sin(phi)).addScaledVector(C, Math.cos(phi));
+      const L = 0.042 * (i % 2 ? 0.92 : 1);
+      b.grid(q === 0 ? 2 : 1, q === 0 ? 7 : 3, (u, v) => {
+        const x = (u - 0.5) * 2;
+        // the tepal leaves along the floret's axis, then curls back on itself
+        const th = 0.5 + 2.4 * v * v;
+        const along = A.clone().multiplyScalar(Math.cos(th)).addScaledVector(R, Math.sin(th));
+        const w = 0.0055 * Math.pow(Math.sin(Math.PI * Math.min(v * 0.9 + 0.1, 1)), 0.6);
+        const wave = Math.sin(v * 22 + i) * 0.0016 * v;
+        return base.clone().addScaledVector(along, L * v).addScaledVector(T, x * w).addScaledVector(R, wave);
+      }, PETAL, 1);
+    }
+    if (q === 0)
+      for (let i = 0; i < 6; i++) {
+        const phi = (i * Math.PI) / 3 + k + 0.5;
+        const R = B.clone().multiplyScalar(Math.cos(phi)).addScaledVector(C, Math.sin(phi));
+        const T = B.clone().multiplyScalar(-Math.sin(phi)).addScaledVector(C, Math.cos(phi));
+        // long filaments sweeping out along the floret and arching up, a pollen-tipped anther at the end
+        b.grid(1, 5, (u, v) => {
+          const p = base.clone().addScaledVector(A, 0.085 * v).addScaledVector(R, 0.012 * v).addScaledVector(up, 0.03 * v * v);
+          return p.addScaledVector(T, (u - 0.5) * (v > 0.9 ? 0.005 : 0.0011));
+        }, ANTHER);
       }
   }
   return { geo: b.geometry(), H };
@@ -186,10 +239,11 @@ function rose(q: number) {
   return { geo: b.geometry(), H };
 }
 
-type Look = { base: THREE.Color; tip: THREE.Color; anther: THREE.Color; leaf: [THREE.Color, THREE.Color]; cupAO: number };
+type Look = { base: THREE.Color; tip: THREE.Color; anther: THREE.Color; leaf: [THREE.Color, THREE.Color]; cupAO: number; filament?: THREE.Color };
 const LOOKS: Record<FlowerKind, Look> = {
   lily: { base: new THREE.Color(0.32, 0.4, 0.1), tip: new THREE.Color(0.86, 0.86, 0.8), anther: new THREE.Color(0.5, 0.16, 0.02), leaf: [new THREE.Color(0.03, 0.08, 0.012), new THREE.Color(0.08, 0.16, 0.03)], cupAO: 0.7 },
   whiteRose: { base: new THREE.Color(0.62, 0.58, 0.34), tip: new THREE.Color(0.86, 0.84, 0.78), anther: new THREE.Color(0.6, 0.45, 0.1), leaf: [new THREE.Color(0.02, 0.06, 0.012), new THREE.Color(0.05, 0.11, 0.025)], cupAO: 0.5 },
+  spiderLily: { base: new THREE.Color(0.22, 0.0, 0.008), tip: new THREE.Color(0.62, 0.012, 0.03), anther: new THREE.Color(0.45, 0.28, 0.06), filament: new THREE.Color(0.5, 0.01, 0.025), leaf: [new THREE.Color(0.04, 0.09, 0.02), new THREE.Color(0.07, 0.14, 0.03)], cupAO: 0.6 },
   redRose: { base: new THREE.Color(0.025, 0.0, 0.003), tip: new THREE.Color(0.36, 0.006, 0.022), anther: new THREE.Color(0.6, 0.45, 0.1), leaf: [new THREE.Color(0.02, 0.06, 0.012), new THREE.Color(0.05, 0.11, 0.025)], cupAO: 0.35 },
 };
 
@@ -214,7 +268,7 @@ export function createFlowerField(opts: {
   bands?: [number, number];
 }) {
   const f = opts.field;
-  const isLily = f.kind === 'lily';
+  const isLily = f.kind === 'lily' || f.kind === 'spiderLily';
   // lilies per m², rose bushes per m², inside the field's ragged edge and thick in clumps
   const dens = (isLily ? 6 : 2.6) * (opts.density ?? 1);
   const plants: number[] = [];
@@ -266,7 +320,7 @@ export function createFlowerField(opts: {
 function layer(q: number, cap: number, o: Parameters<typeof createFlowerField>[0]) {
   const f = o.field;
   const look = LOOKS[f.kind];
-  const t = f.kind === 'lily' ? lily(q) : rose(q);
+  const t = f.kind === 'lily' ? lily(q) : f.kind === 'spiderLily' ? spiderLily(q) : rose(q);
   const geo = new THREE.InstancedBufferGeometry();
   geo.index = t.geo.index;
   for (const k of ['position', 'normal', 'info']) geo.setAttribute(k, t.geo.attributes[k]);
@@ -326,10 +380,11 @@ function layer(q: number, cap: number, o: Parameters<typeof createFlowerField>[0
   const rim = smoothstep(0.55, 1.0, abs(info.w)).mul(g);
   const midrib = smoothstep(0.35, 0.0, abs(info.w)).mul(smoothstep(0.75, 0.1, g)).mul(f.kind === 'lily' ? 0.5 : 0.0);
   const petal = mix(c(look.base), c(look.tip), smoothstep(0.0, 0.55, g)).mul(mix(look.cupAO, 1.0, depth)).mul(mix(0.86, 1.06, h2)).mul(float(1).add(rim.mul(0.25)));
-  const petalC = mix(petal, c(look.base), midrib);
+  const veins = smoothstep(0.75, 1.0, abs(sin(info.w.mul(f.kind === 'spiderLily' ? 9.0 : 23.0)))).mul(smoothstep(0.9, 0.2, g)).mul(0.12);
+  const petalC = mix(petal, c(look.base), midrib).mul(float(1).sub(veins));
   const leaf = mix(c(look.leaf[0]), c(look.leaf[1]), h1);
   const stem = c(look.leaf[0]).mul(1.3);
-  const anther = mix(vec3(0.2, 0.3, 0.06), c(look.anther), step(0.75, g));
+  const anther = mix(look.filament ? c(look.filament) : vec3(0.2, 0.3, 0.06), c(look.anther), step(look.filament ? 0.9 : 0.75, g));
   const col = mix(mix(stem, leaf, step(0.5, part)), mix(petalC, anther, step(2.5, part)), step(1.5, part));
   const groundAO = mix(mix(0.25, 1.0, smoothstep(0.0, 0.45, hN)), float(1), isPetal);
   const colV = varying(col.mul(groundAO));
