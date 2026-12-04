@@ -17,6 +17,7 @@ import { loadSky, SKIES } from './sky';
 import { realismGrade } from './grade';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
+import { ALPINE, DEADWOOD, DESERT, MARSH } from './biomes';
 import { createGroundCover, DEFAULT_COVER } from './cover';
 import { createDapple, createDust, createShafts, hazeFog, translucent } from './atmosphere';
 
@@ -272,7 +273,10 @@ async function main() {
     if ((heroTree.x - x) ** 2 + (heroTree.z - z) ** 2 < 10 * 10) continue;
     spots.push({ x, z });
   }
-  const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU, renderer: q.get('impostors') === '0' ? undefined : renderer });
+  // ?treeset=desert|alpine|marsh|deadwood: try the game's biome tree sets in place of the woods
+  const SETS = { desert: DESERT, alpine: ALPINE, marsh: MARSH, deadwood: DEADWOOD } as const;
+  const treeSet = SETS[q.get('treeset') as keyof typeof SETS];
+  const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU, models: treeSet, snow: q.get('treeset') === 'alpine' ? float(1) : undefined, renderer: q.get('impostors') === '0' ? undefined : renderer });
   add('forest', forest.group);
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push }));
   for (const f of fields) add('fields', f.group);

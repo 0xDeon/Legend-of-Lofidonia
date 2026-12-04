@@ -11,7 +11,15 @@ const mkV3 = () => uniform(new THREE.Vector3());
 const mkC3 = () => uniform(new THREE.Color());
 
 /** One tree model: an EZ-Tree preset and seed, a height range, and optional changes to its options. */
-export type TreeModel = { preset: string; seed: number; height: [number, number]; tweak?: (o: Tree['options']) => void };
+export type TreeModel = {
+  preset: string;
+  seed: number;
+  /** Height range (m); for a model that lies down, its length. */
+  height: [number, number];
+  tweak?: (o: Tree['options']) => void;
+  /** Laid on its side (fallen logs). */
+  lie?: boolean;
+};
 
 /** The handful of tree models the whole forest is built from (EZ-Tree presets, different seeds). */
 const DEFAULT_MODELS: TreeModel[] = [
@@ -168,6 +176,8 @@ export function createForest(opts: {
   cardTilt?: number;
   /** Moss on the upward faces of the trunk and limbs. */
   moss?: boolean;
+  /** 0..1: snow on the faces that look up (leaves and bark). */
+  snow?: THREE.Node<'float'>;
   /** Largest lean of a tree off vertical (radians). */
   lean?: number;
   /** Distances (m) where trees switch to the middle level and to impostor cards. */
@@ -244,7 +254,12 @@ export function createForest(opts: {
       const la = r() * Math.PI * 2;
       tilt.setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), (opts.lean ?? 0) * r());
       const p = new THREE.Vector3(s.x, opts.heightAt(s.x, s.z) - 0.15, s.z);
-      mats.push(new THREE.Matrix4().compose(p, tilt.clone().multiply(qq), new THREE.Vector3(k, k * (0.92 + r() * 0.16), k)));
+      const rot = tilt.clone().multiply(qq);
+      if (m.lie) {
+        rot.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+        p.y += (box.max.x - box.min.x) * 0.3 * k;
+      }
+      mats.push(new THREE.Matrix4().compose(p, rot, new THREE.Vector3(k, m.lie ? k : k * (0.92 + r() * 0.16), k)));
       pos.push(p);
       cols.push(opts.tint ? opts.tint(r) : new THREE.Color(1, 1, 1));
     }
@@ -290,7 +305,7 @@ export function createForest(opts: {
   };
 }
 
-type LeafOpts = { windDir: ReturnType<typeof mkV2>; leaves?: { map: THREE.Texture; lo: THREE.Color; hi: THREE.Color } };
+type LeafOpts = { windDir: ReturnType<typeof mkV2>; snow?: THREE.Node<'float'>; leaves?: { map: THREE.Texture; lo: THREE.Color; hi: THREE.Color } };
 
 /** Leaves (or blossom cards): sway, colour varied across the forest, darker low in the crown and seen from below. */
 function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts) {
@@ -313,7 +328,8 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
   const h = positionGeometry.y.div(modelH).clamp(0, 1);
   const low = mix(0.5, 1.0, smoothstep(0.25, 0.75, h));
   const under = mix(1.0, 0.72, smoothstep(0.1, -0.6, normalWorld.y));
-  m.colorNode = vec4(col.mul(low).mul(under), alpha);
+  const lit = col.mul(low).mul(under);
+  m.colorNode = vec4(o.snow ? mix(lit, vec3(0.9, 0.93, 0.97), smoothstep(0.15, 0.6, normalWorld.y).mul(o.snow)) : lit, alpha);
   // sway: the crown rocks slowly, each leaf flutters; both grow toward the top of the tree
   const wp = positionLocal;
   const rock = sin(time.mul(0.9).add(wp.x.mul(0.05)).add(wp.z.mul(0.04))).mul(0.18);
@@ -344,7 +360,7 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
 }
 
 /** Bark: the EZ-Tree scan, tinted; optionally moss on the faces that look up, thickest low on the trunk. */
-function barkMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: { barkTint?: THREE.Color; moss?: boolean }) {
+function barkMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: { barkTint?: THREE.Color; moss?: boolean; snow?: THREE.Node<'float'> }) {
   const tint = o.barkTint ? src.color.clone().multiply(o.barkTint) : src.color;
   const roughnessMap = (src as unknown as { roughnessMap: THREE.Texture | null }).roughnessMap;
   const m = new THREE.MeshStandardNodeMaterial({ map: src.map, normalMap: src.normalMap, roughnessMap, color: tint, metalness: 0 });
@@ -355,6 +371,10 @@ function barkMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: { barkTin
     const low = smoothstep(0.75, 0.1, positionGeometry.y.div(modelH));
     const moss = mix(vec3(0.05, 0.085, 0.018), vec3(0.12, 0.16, 0.035), mx_noise_float(positionGeometry.mul(6.0)).mul(0.5).add(0.5));
     m.colorNode = mix(bark, moss, up.mul(patch).mul(low.mul(0.7).add(0.3)).clamp(0, 0.9));
+  }
+  if (o.snow) {
+    const base = m.colorNode ?? texture(src.map!, uv()).rgb.mul(vec3(tint.r, tint.g, tint.b));
+    m.colorNode = mix(base as ReturnType<typeof vec3>, vec3(0.9, 0.93, 0.97), smoothstep(0.3, 0.8, normalWorld.y).mul(o.snow));
   }
   return m;
 }

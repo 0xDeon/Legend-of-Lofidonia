@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { cameraPosition, float, int, length, mix, mx_noise_float, normalMap, positionWorld, smoothstep, texture, vec3 } from 'three/tsl';
+import { cameraPosition, cameraViewMatrix, normalWorldGeometry, vec4, float, int, length, mix, mx_noise_float, positionWorld, smoothstep, texture, vec3 } from 'three/tsl';
 
 type F = THREE.Node<'float'>;
 type V3 = THREE.Node<'vec3'>;
@@ -103,7 +103,7 @@ export function realismGround(o: { base?: string; weights?: GroundWeights; tint?
     sand: { scale: 0.25, mul: [1, 0.97, 0.9], rough: 0.9 },
     snow: { scale: 0.2, mul: [1, 1, 1], rough: 0.6 },
     rock: { scale: 0.15, mul: [0.8, 0.8, 0.78], rough: 0.85 },
-    trail: { scale: 0.4, mul: [0.8, 0.76, 0.68], rough: 0.95 },
+    trail: { scale: 0.4, mul: [0.55, 0.52, 0.47], rough: 0.95 },
   };
   if (o.weights && Object.values(o.weights).some(Boolean)) {
     const diff = biomeArray(base, 'diff');
@@ -123,6 +123,9 @@ export function realismGround(o: { base?: string; weights?: GroundWeights; tint?
   const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   mat.colorNode = color;
   mat.roughnessNode = rough;
-  mat.normalNode = normalMap(nrm, float(0.8));
+  // tangent-space map projected on world xz: tangent +x, bitangent +z, so no UVs or tangents needed
+  const t = nrm.mul(2).sub(1);
+  const nW = vec3(0, 0, 0).add(vec3(1, 0, 0).mul(t.x.mul(0.8))).add(vec3(0, 0, 1).mul(t.y.mul(0.8))).add(normalWorldGeometry.mul(t.z)).normalize();
+  mat.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
   return mat;
 }
