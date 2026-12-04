@@ -13,6 +13,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { fbm, rng } from '../world/noise';
 import { createMeadow } from './meadow';
+import { createForest } from './forest';
+import { createDust, createShafts } from './atmosphere';
 
 /**
  * Realism slice: one small meadow valley at golden hour, built only from scanned (Poly Haven, CC0)
@@ -23,13 +25,15 @@ import { createMeadow } from './meadow';
 const q = new URLSearchParams(location.search);
 /** ?sky=day: clear midday sky (to compare with Grassworks); default is golden hour. */
 const DAY = q.get('sky') === 'day';
+/** The forest mood from the reference video: dark under the canopy, teal haze, gold sun patches. */
+const FOREST = (q.get('mood') ?? (q.get('view') === 'forest' ? 'forest' : '')) === 'forest';
 const ASSETS = '/realism';
 
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = q.get('tm') === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = Number(q.get('exp') ?? 0.75);
+renderer.toneMappingExposure = Number(q.get('exp') ?? (FOREST ? 0.68 : 0.75));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
@@ -102,7 +106,7 @@ async function loadSky() {
   const theta = (v - 0.5) * Math.PI;
   const dir = new THREE.Vector3(Math.cos(theta) * Math.cos(phi), Math.sin(theta), Math.cos(theta) * Math.sin(phi)).normalize();
   // keep a low golden-hour sun even if the brightest texel sits on the horizon
-  dir.y = Math.max(dir.y, 0.12);
+  dir.y = Math.max(dir.y, FOREST ? 0.55 : 0.12);
   dir.normalize();
   return { hdr, sunDir: dir };
 }
@@ -201,18 +205,18 @@ async function main() {
   const { hdr, sunDir } = await loadSky();
   scene.background = hdr;
   scene.environment = hdr;
-  scene.environmentIntensity = Number(q.get('env') ?? 0.7);
-  scene.backgroundIntensity = 1;
+  scene.environmentIntensity = Number(q.get('env') ?? (FOREST ? 0.3 : 0.7));
+  scene.backgroundIntensity = FOREST ? 0.55 : 1;
   sunDirU.value.copy(sunDir);
-  scene.fog = new THREE.FogExp2(DAY ? new THREE.Color(0.72, 0.8, 0.9) : new THREE.Color(0.78, 0.66, 0.52), Number(q.get('fog') ?? (DAY ? 0.0012 : 0.0022)));
+  scene.fog = new THREE.FogExp2(FOREST ? new THREE.Color(0.16, 0.24, 0.25) : DAY ? new THREE.Color(0.72, 0.8, 0.9) : new THREE.Color(0.78, 0.66, 0.52), Number(q.get('fog') ?? (FOREST ? 0.014 : DAY ? 0.0012 : 0.0022)));
 
-  const sun = new THREE.DirectionalLight(DAY ? new THREE.Color(1, 0.96, 0.9) : new THREE.Color(1, 0.78, 0.55), Number(q.get('sun') ?? 3.2));
+  const sun = new THREE.DirectionalLight(DAY ? new THREE.Color(1, 0.96, 0.9) : new THREE.Color(1, 0.78, 0.55), Number(q.get('sun') ?? (FOREST ? 4.5 : 3.2)));
   sun.position.copy(sunDir).multiplyScalar(120);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
-  sc.left = sc.bottom = -55;
-  sc.right = sc.top = 55;
+  sc.left = sc.bottom = -45;
+  sc.right = sc.top = 45;
   sc.far = 400;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
@@ -241,32 +245,49 @@ async function main() {
       return fbm(x * 0.06 + 40, z * 0.06, 2) > 0.15 ? { x, z, s: 1.4 + r() * 0.8 } : null;
     }, 23, 0.6, false),
   );
+  // forest: a clearing in the middle, a few lone trees in it, woods thickening outward; trees kept
+  // at least ~5 m apart so you can walk between them
+  const spots: { x: number; z: number }[] = [];
+  const fr = rng(808);
+  const CLEAR = 24;
+  for (let tries = 0; spots.length < Number(q.get('trees') ?? 800) && tries < 90000; tries++) {
+    const a = fr() * Math.PI * 2;
+    const d = 10 + Math.sqrt(fr()) * 170;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    const want = d < CLEAR ? 0.02 : THREE.MathUtils.smoothstep(d, CLEAR, CLEAR + 40) * (0.45 + 0.55 * THREE.MathUtils.smoothstep(fbm(x * 0.02 + 9, z * 0.02, 3), -0.4, 0.3));
+    if (fr() > want) continue;
+    if (spots.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 4.8 * 4.8)) continue;
+    spots.push({ x, z });
+  }
+  const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU });
+  scene.add(forest.group);
+  console.warn(`forest: ${spots.length} trees, ${(forest.verts / 1e6).toFixed(1)}M verts`);
+  if (FOREST) {
+    // light shafts where the sun gets through: between trees at the clearing's edge and in the woods
+    const shaftR = rng(19);
+    const shaftSpots: { x: number; z: number; y: number }[] = [];
+    for (let tries = 0; shaftSpots.length < 26 && tries < 4000; tries++) {
+      const a = shaftR() * Math.PI * 2;
+      const d = 12 + shaftR() * 50;
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      if (spots.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 3 * 3)) continue;
+      shaftSpots.push({ x, z, y: heightAt(x, z) - 1 });
+    }
+    scene.add(createShafts({ spots: shaftSpots, sunDir }));
+    scene.add(createDust({ count: 2500, box: 24, sunDir: sunDirU }));
+  }
+  const trees = spots.slice(0, 60).map((t) => new THREE.Vector3(t.x, 0, t.z));
   const ferns = await parts('fern_02');
-  const trees = [new THREE.Vector3(-13, 0, 17), new THREE.Vector3(21, 0, 31), new THREE.Vector3(34, 0, -9), new THREE.Vector3(-30, 0, -24)];
   scene.add(
-    scatter(ferns, 160, (r) => {
+    scatter(ferns, 260, (r) => {
       const t = trees[Math.floor(r() * trees.length)];
       const a = r() * Math.PI * 2;
-      const d = 1.5 + r() * 5;
+      const d = 1.2 + r() * 4;
       return { x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d, s: 1 + r() * 0.7 };
     }, 31, 0.35),
   );
-  const tree = await new GLTFLoader().loadAsync(`${ASSETS}/island_tree_01/island_tree_01.gltf`);
-  tree.scene.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    m.castShadow = m.receiveShadow = true;
-    const mats = Array.isArray(m.material) ? m.material : [m.material];
-    for (const mt of mats as THREE.MeshStandardMaterial[]) if (mt.transparent) ((mt.transparent = false), (mt.alphaTest = 0.4), (mt.side = THREE.DoubleSide));
-  });
-  const tr = rng(5);
-  for (const t of trees) {
-    const c = tree.scene.clone();
-    c.position.set(t.x, heightAt(t.x, t.z) - 0.1, t.z);
-    c.scale.setScalar(2.4 + tr() * 1.0);
-    c.rotation.y = tr() * Math.PI * 2;
-    scene.add(c);
-  }
   const rocks = await parts('rock_moss_set_01');
   const rr = rng(9);
   for (let i = 0; i < 9; i++) {
@@ -298,6 +319,15 @@ async function main() {
       const at = s.clone().multiplyScalar(-14);
       camera.position.set(at.x, heightAt(at.x, at.z) + 1.6, at.z);
       controls.target.set(s.x * 20, heightAt(s.x * 20, s.z * 20) + 1, s.z * 20);
+    },
+    // at the forest edge, looking out across the clearing toward the sun
+    forest: () => {
+      // in the woods, sun from the side so its shafts slant across the view
+      const across = new THREE.Vector3(-sunFlat.z, 0, sunFlat.x);
+      const at = across.clone().multiplyScalar(-58);
+      camera.position.set(at.x, heightAt(at.x, at.z) + 1.7, at.z);
+      const look = at.clone().add(sunFlat.clone().multiplyScalar(-6)).add(across.clone().multiplyScalar(22));
+      controls.target.set(look.x, heightAt(look.x, look.z) + 1.6, look.z);
     },
     // knee height in the grass, like the Grassworks video
     low: () => {
@@ -333,7 +363,10 @@ async function main() {
     // grade after tone mapping: a little warmth in the highlights, cooler shadows, gentle vignette
     const mapped = renderOutput(focused);
     const lum = dot(mapped.rgb, vec3(0.2126, 0.7152, 0.0722));
-    const split = mix(mapped.rgb.mul(vec3(0.96, 1.0, 1.05)), mapped.rgb.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.2, 0.8, lum));
+    // split tone: cool teal shadows, warm gold highlights (much stronger in the forest mood)
+    const split = FOREST
+      ? mix(mapped.rgb.mul(vec3(0.8, 0.98, 1.02)), mapped.rgb.mul(vec3(1.14, 1.0, 0.76)), smoothstep(0.08, 0.6, lum))
+      : mix(mapped.rgb.mul(vec3(0.96, 1.0, 1.05)), mapped.rgb.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.2, 0.8, lum));
     // a touch more saturation, as Grassworks and neon-zenith grade
     const graded = mix(vec3(dot(split, vec3(0.2126, 0.7152, 0.0722))), split, 1.12);
     const vig = smoothstep(1.15, 0.35, length(screenUV.sub(0.5).mul(vec2(1.0, 0.8))));
@@ -347,6 +380,8 @@ async function main() {
   renderer.setAnimationLoop(() => {
     controls.update();
     push.value.copy(controls.target);
+    sun.target.position.copy(controls.target);
+    sun.position.copy(controls.target).addScaledVector(sunDir, 150);
     post.render();
     frames++;
     const now = performance.now();
