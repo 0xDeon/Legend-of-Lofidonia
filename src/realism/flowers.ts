@@ -3,7 +3,7 @@ import {
   abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, max, mix, mx_noise_float, normalGeometry, normalize, positionGeometry,
   positionWorld, pow, sign, sin, smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
-import { rng } from '../world/noise';
+import { fbm, rng } from '../world/noise';
 import { sunLit } from './atmosphere';
 
 const mkV2 = () => uniform(new THREE.Vector2());
@@ -194,8 +194,6 @@ const LOOKS: Record<FlowerKind, Look> = {
   redRose: { base: new THREE.Color(0.025, 0.0, 0.003), tip: new THREE.Color(0.36, 0.006, 0.022), anther: new THREE.Color(0.6, 0.45, 0.1), leaf: [new THREE.Color(0.02, 0.06, 0.012), new THREE.Color(0.05, 0.11, 0.025)], cupAO: 0.35 },
 };
 
-type Ring = { patch: number; perM2: number; q: number; from: number; to: number };
-
 /**
  * A field of one kind of flower, built the way the meadow is: every plant is procedural, instanced in
  * camera-centred patches that wrap as you move, in three levels of detail with dithered borders; the
@@ -214,64 +212,78 @@ export function createFlowerField(opts: {
 }) {
   const f = opts.field;
   const isLily = f.kind === 'lily';
-  // lilies per m², rose bushes per m²
+  // lilies per m², rose bushes per m², inside the field's ragged edge and thick in clumps
   const dens = isLily ? 6 : 2.6;
-  const rings: Ring[] = [
-    { patch: 28, perM2: dens, q: 0, from: 0, to: 12 },
-    { patch: 92, perM2: dens, q: 1, from: 12, to: 44 },
-    { patch: 180, perM2: dens * 0.45, q: 2, from: 44, to: 88 },
-  ];
+  const plants: number[] = [];
+  const r = rng(707 + f.x);
+  const area = Math.PI * f.r * f.r;
+  for (let i = 0; i < area * dens; i++) {
+    const a = r() * Math.PI * 2;
+    const d = Math.sqrt(r()) * f.r;
+    const x = f.x + Math.cos(a) * d;
+    const z = f.z + Math.sin(a) * d;
+    const edge = d + fbm(x * 0.07, z * 0.07 + 9, 2) * 5;
+    const inField = THREE.MathUtils.smoothstep(f.r - edge, 0, 6);
+    const n = fbm(x * (isLily ? 0.22 : 0.35), z * (isLily ? 0.22 : 0.35) + 4, 2);
+    const clump = isLily ? THREE.MathUtils.smoothstep(n, -0.35, 0.35) * 0.7 + 0.3 : THREE.MathUtils.smoothstep(n, -0.15, 0.3) * 0.85 + 0.15;
+    if (r() > inField * clump) continue;
+    plants.push(x, z, r(), r());
+  }
+  const N = plants.length / 4;
+  // full plants up close, simpler ones in the middle distance, heads only far away
+  const BANDS = [10, 30, f.r + 90];
+  const layers = [0, 1, 2].map((q) => layer(q, N, opts));
   const group = new THREE.Group();
-  rings.forEach((ring, i) => group.add(layer(ring, i, opts)));
-  const C = new THREE.Vector2(f.x, f.z);
+  for (const l of layers) group.add(l.mesh);
+  const last = new THREE.Vector3(1e9, 0, 0);
   return {
     group,
-    /** Hides the field when the camera is too far for any ring to reach it. */
+    plants: N,
+    /** Sorts the plants into detail levels by distance; hides the field when it is out of reach. */
     update(cam: THREE.Vector3) {
-      group.visible = C.distanceTo(new THREE.Vector2(cam.x, cam.z)) < f.r + 90;
+      if (last.distanceToSquared(cam) < 1) return;
+      last.copy(cam);
+      const counts = [0, 0, 0];
+      for (let i = 0; i < N; i++) {
+        const d = Math.hypot(plants[i * 4] - cam.x, plants[i * 4 + 1] - cam.z);
+        const q = d < BANDS[0] ? 0 : d < BANDS[1] ? 1 : d < BANDS[2] ? 2 : -1;
+        if (q < 0) continue;
+        layers[q].seeds.set(plants.slice(i * 4, i * 4 + 4), counts[q] * 4);
+        counts[q]++;
+      }
+      layers.forEach((l, q) => {
+        l.geo.instanceCount = counts[q];
+        l.attr.needsUpdate = true;
+        l.mesh.visible = counts[q] > 0;
+      });
     },
   };
 }
 
-function layer(ring: Ring, li: number, o: Parameters<typeof createFlowerField>[0]) {
+function layer(q: number, cap: number, o: Parameters<typeof createFlowerField>[0]) {
   const f = o.field;
   const look = LOOKS[f.kind];
-  const t = f.kind === 'lily' ? lily(ring.q) : rose(ring.q);
-  const count = Math.round(ring.patch * ring.patch * ring.perM2);
+  const t = f.kind === 'lily' ? lily(q) : rose(q);
   const geo = new THREE.InstancedBufferGeometry();
   geo.index = t.geo.index;
   for (const k of ['position', 'normal', 'info']) geo.setAttribute(k, t.geo.attributes[k]);
-  const seeds = new Float32Array(count * 4);
-  const r = rng(707 + li * 13 + f.x);
-  for (let i = 0; i < seeds.length; i++) seeds[i] = r();
-  geo.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4));
-  geo.instanceCount = count;
+  const seeds = new Float32Array(Math.max(cap, 1) * 4);
+  const attr = new THREE.InstancedBufferAttribute(seeds, 4);
+  attr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('seed', attr);
+  geo.instanceCount = 0;
 
+  // seed: world x, z, then two random numbers
   const S = attribute<'vec4'>('seed', 'vec4');
   const h1 = fract(S.z.mul(17.13).add(S.w.mul(3.71)));
-  const h2 = fract(S.z.mul(41.7).add(S.x.mul(9.3)));
-  const h3 = fract(S.w.mul(23.9).add(S.y.mul(5.1)));
+  const h2 = fract(S.z.mul(41.7).add(S.w.mul(9.3)));
+  const h3 = fract(S.w.mul(23.9).add(S.z.mul(5.1)));
   const info = attribute<'vec4'>('info', 'vec4');
 
-  const cam = cameraPosition.xz;
-  const P = float(ring.patch);
-  const xz = cam.add(fract(S.xy.sub(cam.div(P))).sub(0.5).mul(P));
-  const dist = length(xz.sub(cam));
+  const xz = S.xy;
   const ground = texture(o.heightTex, xz.add(o.extent).div(o.extent * 2)).level(float(0)).r;
 
-  // inside the field's ragged edge, in clumps, in this ring (borders dithered plant by plant)
-  const centre = vec2(f.x, f.z);
-  const edge = length(xz.sub(centre)).add(mx_noise_float(vec3(xz.mul(0.07), 9.0)).mul(5.0));
-  const inField = smoothstep(f.r, f.r - 6, edge);
-  const clump = f.kind === 'lily'
-    ? smoothstep(-0.35, 0.35, mx_noise_float(vec3(xz.mul(0.22), 4.0))).mul(0.7).add(0.3)
-    : smoothstep(-0.15, 0.3, mx_noise_float(vec3(xz.mul(0.35), 4.0))).mul(0.85).add(0.15);
-  const band = 3.0;
-  const inner = ring.from === 0 ? float(1) : step(float(ring.from - band / 2).add(h2.mul(band)), dist);
-  const outer = step(dist, float(ring.to - band / 2).add(h3.mul(band)));
-  const alive = step(h1, inField.mul(clump)).mul(inner).mul(outer);
-
-  const sc = mix(0.75, 1.2, S.z).mul(alive).mul(ring.q === 2 ? 1.25 : 1);
+  const sc = mix(0.75, 1.2, S.z).mul(q === 2 ? 1.25 : 1);
   const yaw = h3.mul(6.2832);
   const cy = cos(yaw);
   const sy = sin(yaw);
@@ -331,5 +343,5 @@ function layer(ring: Ring, li: number, o: Parameters<typeof createFlowerField>[0
   mesh.frustumCulled = false;
   mesh.castShadow = false;
   mesh.receiveShadow = true;
-  return mesh;
+  return { mesh, geo, attr, seeds };
 }

@@ -27,7 +27,7 @@ const DEFAULT_MODELS: TreeModel[] = [
 type Spot = { x: number; z: number };
 
 /** Distance bands (m) for the three detail levels. */
-const BANDS = [45, 110];
+const BANDS = [40, 90];
 
 /**
  * Builds one EZ-Tree model and records where each branch level's triangles end in the index
@@ -141,7 +141,7 @@ export function createForest(opts: {
     const geos: [THREE.BufferGeometry, THREE.BufferGeometry][] = [
       [fullBark, fullLeaves],
       [midBark, thinLeaves(fullLeaves, 3, 1.55)],
-      [farBark, thinLeaves(fullLeaves, 8, 2.4)],
+      [farBark, thinLeaves(fullLeaves, 16, 3.2)],
     ];
     const lods: Lod[] = geos.map(([b, l], level) => {
       const meshes = [new THREE.InstancedMesh(b, barkMat, n), new THREE.InstancedMesh(l, leafMat, n)];

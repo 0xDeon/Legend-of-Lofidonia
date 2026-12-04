@@ -44,9 +44,10 @@ export function createMeadow(opts: {
 }) {
   const k = opts.scale ?? 1;
   const layers: Layer[] = [
-    { patch: 36, count: Math.round(320000 * k), segs: 6, from: 0, to: 14, widen: 1 },
-    { patch: 72, count: Math.round(330000 * k), segs: 4, from: 14, to: 30, widen: 1.8 },
-    { patch: 170, count: Math.round(260000 * k), segs: 2, from: 30, to: 80, widen: 3.2 },
+    // patches sized just past each ring's outer edge, so few blades are spent outside it
+    { patch: 33, count: Math.round(265000 * k), segs: 5, from: 0, to: 14, widen: 1 },
+    { patch: 64, count: Math.round(230000 * k), segs: 3, from: 14, to: 30, widen: 1.9 },
+    { patch: 164, count: Math.round(190000 * k), segs: 1, from: 30, to: 80, widen: 3.6 },
   ];
   const group = new THREE.Group();
   for (const [i, l] of layers.entries()) group.add(layer(l, i, opts));

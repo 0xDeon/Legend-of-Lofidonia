@@ -31,6 +31,8 @@ const DAY = q.get('sky') === 'day';
 /** The forest mood from the reference video: dark under the canopy, teal haze, gold sun patches. */
 const FOREST = (q.get('mood') ?? (q.get('view') === 'forest' ? 'forest' : '')) === 'forest';
 const ASSETS = '/realism';
+/** ?hide=grass,forest,...: leave systems out, to measure what each costs. */
+const HIDE = new Set((q.get('hide') ?? '').split(','));
 
 /** ?rs=: render scale on top of the device pixel ratio (quality setting, default 1.0). */
 const RENDER_SCALE = Number(q.get('rs') ?? 1);
@@ -47,6 +49,10 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
+const add = (name: string, o: THREE.Object3D) => {
+  o.name = name;
+  if (!HIDE.has(name)) scene.add(o);
+};
 const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 1500);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -248,7 +254,7 @@ async function main() {
   scene.add(sun, sun.target);
   sunColU.value.copy(sun.color);
 
-  scene.add(buildGround());
+  add('ground', buildGround());
 
   // grass: Grassworks-style meadow following the camera; height comes from a baked map
   const EXT = 350;
@@ -260,11 +266,11 @@ async function main() {
   heightTex.magFilter = heightTex.minFilter = THREE.LinearFilter;
   heightTex.needsUpdate = true;
   const push = uniform(new THREE.Vector3());
-  scene.add(createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: Number(q.get('n') ?? 1), lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }] }));
+  add('grass', createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: Number(q.get('n') ?? 1), lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }] }));
   // flowers in drifts, ferns and rocks where the land rises
-  const flowers = [...(await parts('celandine_01')), ...(await parts('dandelion_01'))].filter((p) => p.geo.attributes.position.count <= 5000);
-  scene.add(
-    scatter(flowers, 1400, (r) => {
+  const flowers = (q.get('small') ?? 'celandine_01,dandelion_01').split(',').length && (await Promise.all((q.get('small') ?? 'celandine_01,dandelion_01').split(',').map((id) => parts(id)))).flat().filter((p) => p.geo.attributes.position.count <= 5000);
+  add('smallflowers',
+    scatter(flowers, 500, (r) => {
       const x = (r() - 0.5) * 60;
       const z = (r() - 0.5) * 60;
       return fbm(x * 0.06 + 40, z * 0.06, 2) > 0.15 ? { x, z, s: 1.4 + r() * 0.8 } : null;
@@ -275,7 +281,7 @@ async function main() {
   const spots: { x: number; z: number }[] = [];
   const fr = rng(808);
   const CLEAR = 24;
-  for (let tries = 0; spots.length < Number(q.get('trees') ?? 800) && tries < 90000; tries++) {
+  for (let tries = 0; spots.length < Number(q.get('trees') ?? 320) && tries < 90000; tries++) {
     const a = fr() * Math.PI * 2;
     const d = 10 + Math.sqrt(fr()) * 170;
     const x = Math.cos(a) * d;
@@ -289,15 +295,15 @@ async function main() {
     spots.push({ x, z });
   }
   const forest = createForest({ heightAt, spots, windDir, sunDir: sunDirU, sunColor: sunColU });
-  scene.add(forest.group);
+  add('forest', forest.group);
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push }));
-  for (const f of fields) scene.add(f.group);
+  for (const f of fields) add('fields', f.group);
   // sunlit patches everywhere outside the woods' own canopy (?dapple=0 turns them off, a number sets shade cover)
   const dappleCover = Number(q.get('dapple') ?? (FOREST ? 0 : 0.55));
   const dapple = dappleCover > 0 ? createDapple({ windDir, coverage: dappleCover }) : null;
-  if (dapple) scene.add(dapple);
+  if (dapple) add('dapple', dapple);
   const grove = createCherryGrove({ heightAt, windDir, sunDir: sunDirU, sunColor: sunColU });
-  scene.add(grove.group);
+  add('grove', grove.group);
   if (FOREST) {
     // light shafts where the sun gets through: between trees at the clearing's edge and in the woods
     const shaftR = rng(19);
@@ -321,8 +327,8 @@ async function main() {
   }
   const trees = spots.slice(0, 60).map((t) => new THREE.Vector3(t.x, 0, t.z));
   const ferns = await parts('fern_02');
-  scene.add(
-    scatter(ferns, 260, (r) => {
+  add('ferns',
+    scatter(ferns, 100, (r) => {
       const t = trees[Math.floor(r() * trees.length)];
       const a = r() * Math.PI * 2;
       const d = 1.2 + r() * 4;
@@ -449,6 +455,9 @@ async function main() {
   let last = performance.now();
   let prevFrame = last;
   let frameMs = 0;
+  let frameCount = 0;
+  const deltas: number[] = [];
+  const median = () => [...deltas].sort((a, b) => a - b)[deltas.length >> 1] ?? 0;
   let calls = 0;
   let tris = 0;
   (window as unknown as { __stats: () => object }).__stats = () => ({
@@ -458,14 +467,18 @@ async function main() {
     renderScale: RENDER_SCALE,
     msaa: MSAA,
     maxAnisotropy: maxAniso,
-    frameMs: +frameMs.toFixed(1),
+    frameMs: +median().toFixed(2),
+    frames: frameCount,
     drawCalls: calls,
     triangles: tris,
     treeVerts: forest.verts + grove.verts,
   });
   renderer.setAnimationLoop(() => {
     const t0 = performance.now();
-    frameMs = frameMs ? frameMs * 0.9 + (t0 - prevFrame) * 0.1 : t0 - prevFrame;
+    deltas.push(t0 - prevFrame);
+    if (deltas.length > 120) deltas.shift();
+    frameMs = median();
+    frameCount++;
     prevFrame = t0;
     controls.update();
     push.value.copy(controls.target);
