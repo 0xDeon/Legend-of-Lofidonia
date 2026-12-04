@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { float, length, max, mix, mx_noise_float, normalWorldGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { cameraViewMatrix, float, length, max, mix, mx_noise_float, mx_noise_vec3, normalWorldGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CSMShadowNode } from 'three/examples/jsm/csm/CSMShadowNode.js';
 import { fbm, rng } from '../world/noise';
@@ -14,6 +14,7 @@ import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
 import { loadSky, SKIES } from './sky';
 import { createNightSky, navyNight } from './nightSky';
+import { createRipples, createSplashes } from './ripples';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
 import { hazeFog, translucent } from './atmosphere';
@@ -205,9 +206,26 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     for (const t of biomeSpots[name]) if (!SOFT[name].includes(t.model ?? -1)) colliders.add(t.x, t.z, 0.5);
     return f;
   });
-  // open water in the marsh, dark and glassy, the sky in it
-  const waterMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, metalness: 0, roughness: 0.05 });
+  // open water in the marsh, dark and glassy, the sky in it; rings spread where anyone wades, and
+  // the wind stirs a fine chop over it
+  const ripples = createRipples(256, 32);
+  const splashes = createSplashes();
+  if (import.meta.env.DEV) Object.assign(window, { __ripples: ripples });
+  scene.add(splashes.mesh);
+  const waterMat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, metalness: 0, roughness: 0.04 });
   waterMat.colorNode = vec3(0.025, 0.04, 0.035);
+  {
+    const rUV = positionWorld.xz.sub(ripples.centre).div(ripples.extent * 2).add(0.5);
+    const e = 1 / 256;
+    const cellM = (ripples.extent * 2) / 256;
+    const rh = (o: [number, number]) => texture(ripples.texture, rUV.add(vec2(...o))).r;
+    const ring = vec2(rh([e, 0]).sub(rh([-e, 0])), rh([0, e]).sub(rh([0, -e]))).div(2 * cellM);
+    const wind1 = mx_noise_vec3(vec3(positionWorld.xz.mul(0.6).add(time.mul(vec2(0.25, 0.1))), time.mul(0.3))).xy;
+    const wind2 = mx_noise_vec3(vec3(positionWorld.xz.mul(2.1).sub(time.mul(vec2(0.15, 0.3))), time.mul(0.5))).xy;
+    const slope = ring.add(wind1.mul(0.03)).add(wind2.mul(0.015));
+    const nWorld = vec3(slope.x.negate(), 1, slope.y.negate()).normalize();
+    waterMat.normalNode = cameraViewMatrix.mul(vec4(nWorld, 0)).xyz.normalize();
+  }
   waterMat.opacityNode = smoothstep(0.25, 0.55, regions.sample(positionWorld.xz).z).mul(0.92);
   const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 640, 1, 1).rotateX(-Math.PI / 2), waterMat);
   water.position.set(-230, MARSH_WATER, 0);
@@ -287,6 +305,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   scene.add(hub.group);
 
   const windNow = new THREE.Vector2();
+  let lastDt = 1 / 60;
   return {
     colliders,
     /** Resolves once the sky (and so the sun's direction) has loaded. */
@@ -299,7 +318,16 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     setSneaking: wildlife.setSneaking,
     env,
     forceWeather: (_: 'rain' | 'snow' | 'storm') => {},
+    /** Someone moving at `speed` (m/s) through the marsh water at (x, z): rings, a wake, splashes. */
+    wade(x: number, z: number, speed: number) {
+      if (speed < 0.2) return;
+      ripples.addDrop(x, z, Math.min(speed, 8) * 0.003 * lastDt * 60);
+      if (speed > 4 && Math.random() < lastDt * speed * 2) splashes.burst(x, MARSH_WATER, z, speed, 3 + Math.floor(Math.random() * 4));
+    },
     update(t: number, focus: THREE.Vector3, dt = 1 / 60, camera?: THREE.Camera) {
+      lastDt = dt;
+      ripples.update(dt, focus);
+      splashes.update(dt);
       postMood.gold.value = env.gold;
       push.value.copy(focus);
       if (camera) for (const u of updaters) u.update(camera.position);

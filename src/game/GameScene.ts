@@ -192,6 +192,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     const g = heightAt(x, z);
     return dragFactor(snowDepth(x, z, g), waterDepth(x, z, g));
   };
+  /** Rings and splashes on the marsh water round anyone wading through it. */
+  const wadeAt = (x: number, z: number, speed: number) => {
+    if (waterDepth(x, z, heightAt(x, z)) > 0.05) valley.wade(x, z, speed);
+  };
   function toggleRide() {
     if (!hero || deadUntil) return;
     if (riding) {
@@ -463,6 +467,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     const c0 = world.colliders.resolve(f.state.x, f.state.z, r);
     const p = stables.pushOut(c0.x, c0.z, r);
     f.state = { ...f.state, x: p.x, z: p.z };
+    wadeAt(f.state.x, f.state.z, f.state.speed);
     if (!f.char) return;
     const ground = heightAt(f.state.x, f.state.z);
     if (horse) {
@@ -1091,6 +1096,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       }
       if (import.meta.env.DEV) (window as unknown as { __t: number }).__t = t + timeShift;
       world.update(t + timeShift, focus, dt, camera);
+      wadeAt(player.x, player.z, Math.abs(player.speed));
       underwaterEl.classList.toggle('is-on', world.underwater);
       if (player.mode === 'swim' && !swimHinted) {
         swimHinted = true;
