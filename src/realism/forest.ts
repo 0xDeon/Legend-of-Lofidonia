@@ -320,15 +320,16 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
   const tex = texture(map, uv());
   // mipmaps average sparse alpha below the cutoff, so far crowns go bare: scale alpha back up per mip level
   const texSize = (map.image as { width?: number } | undefined)?.width ?? 512;
-  const lod = log2(max(length(fwidth(uv().mul(texSize))), 1)).clamp(0, 7);
+  const lod = log2(max(length(fwidth(uv().mul(uniform(texSize)))), 1)).clamp(0, 7);
   const alpha = tex.a.mul(lod.mul(0.4).add(1));
   const tint = o.leaves ? new THREE.Color(1, 1, 1) : src.color;
   // deeper, less yellow leaves than the library default, varied across the forest
   const vary = mx_noise_float(vec3(positionWorld.xz.mul(0.02), 4.0)).mul(0.5).add(0.5);
   const range = o.leaves ? [o.leaves.lo, o.leaves.hi] : [new THREE.Color(0.62, 0.72, 0.5), new THREE.Color(0.85, 0.9, 0.62)];
-  const col = tex.rgb.mul(vec3(tint.r, tint.g, tint.b)).mul(mix(vec3(range[0].r, range[0].g, range[0].b), vec3(range[1].r, range[1].g, range[1].b), vary));
+  // per-model values are uniforms, not constants, so every model shares one compiled shader
+  const col = tex.rgb.mul(uniform(tint.clone())).mul(mix(uniform(range[0].clone()), uniform(range[1].clone()), vary));
   // the bottom of the crown sits in its own shade, and a leaf seen from below is darker
-  const h = positionGeometry.y.div(modelH).clamp(0, 1);
+  const h = positionGeometry.y.div(uniform(modelH)).clamp(0, 1);
   const low = mix(0.72, 1.0, smoothstep(0.25, 0.75, h));
   const under = mix(1.0, 0.86, smoothstep(0.1, -0.6, normalWorld.y));
   const lit = col.mul(low).mul(under);
@@ -378,7 +379,7 @@ function barkMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: { barkTin
     const bark = texture(src.map!, uv()).rgb.mul(vec3(tint.r, tint.g, tint.b));
     const up = smoothstep(0.05, 0.65, normalWorld.y);
     const patch = smoothstep(-0.2, 0.35, mx_noise_float(positionGeometry.mul(1.3)));
-    const low = smoothstep(0.75, 0.1, positionGeometry.y.div(modelH));
+    const low = smoothstep(0.75, 0.1, positionGeometry.y.div(uniform(modelH)));
     const moss = mix(vec3(0.05, 0.085, 0.018), vec3(0.12, 0.16, 0.035), mx_noise_float(positionGeometry.mul(6.0)).mul(0.5).add(0.5));
     m.colorNode = mix(bark, moss, up.mul(patch).mul(low.mul(0.7).add(0.3)).clamp(0, 0.9));
   }
