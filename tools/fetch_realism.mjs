@@ -1,0 +1,34 @@
+// Downloads the realism slice's CC0 assets from Poly Haven into public/realism (gitignored).
+// Usage: node tools/fetch_realism.mjs
+import { mkdirSync, existsSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+const OUT = 'public/realism';
+const MODELS = { grass_medium_01: '1k', grass_medium_02: '1k', island_tree_01: '1k', boulder_01: '1k', rock_moss_set_01: '1k', celandine_01: '1k', dandelion_01: '1k', fern_02: '1k' };
+const TEXTURES = { forrest_ground_01: '2k', aerial_grass_rock: '2k' };
+const HDRIS = { grasslands_sunset: '4k' };
+const UA = { 'User-Agent': 'realism-slice-fetch' };
+
+async function get(url, to) {
+  if (existsSync(to)) return;
+  mkdirSync(dirname(to), { recursive: true });
+  const r = await fetch(url, { headers: UA });
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  writeFileSync(to, Buffer.from(await r.arrayBuffer()));
+  console.log('got', to);
+}
+const files = async (id) => (await fetch(`https://api.polyhaven.com/files/${id}`, { headers: UA })).json();
+
+for (const [id, res] of Object.entries(MODELS)) {
+  const g = (await files(id)).gltf[res].gltf;
+  await get(g.url, join(OUT, id, `${id}.gltf`));
+  for (const [rel, f] of Object.entries(g.include)) await get(f.url, join(OUT, id, rel));
+}
+for (const [id, res] of Object.entries(TEXTURES)) {
+  const f = await files(id);
+  for (const [map, key] of [['diff', 'Diffuse'], ['nor', 'nor_gl'], ['arm', 'arm']]) await get(f[key][res].jpg.url, join(OUT, id, `${map}.jpg`));
+}
+for (const [id, res] of Object.entries(HDRIS)) {
+  const f = await files(id);
+  await get(f.hdri[res].hdr.url, join(OUT, `${id}.hdr`));
+}

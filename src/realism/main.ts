@@ -1,0 +1,349 @@
+import * as THREE from 'three/webgpu';
+import {
+  unpackRGBToNormal, packNormalToRGB, dot, float, max, mix, mrt, mx_noise_float, normalView, output, pass, positionGeometry,
+  positionLocal, positionWorld, cameraPosition, pow, renderOutput, sample, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4,
+  normalize, length, screenUV,
+} from 'three/tsl';
+import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
+import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
+import { dof } from 'three/examples/jsm/tsl/display/DepthOfFieldNode.js';
+import { film } from 'three/examples/jsm/tsl/display/FilmNode.js';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { fbm, rng } from '../world/noise';
+import { createBlades } from './blades';
+
+/**
+ * Realism slice: one small meadow valley at golden hour, built only from scanned (Poly Haven, CC0)
+ * assets, lit by a real sky, on the WebGPU renderer with a film-style post stack. A test bed for the
+ * look, separate from the game.
+ */
+
+const q = new URLSearchParams(location.search);
+const ASSETS = '/realism';
+const GRASS_N = Number(q.get('n') ?? 600000);
+const GRASS_R = 42;
+
+const renderer = new THREE.WebGPURenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = Number(q.get('exp') ?? 0.75);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 1500);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+// ---------------------------------------------------------------- land
+const heightAt = (x: number, z: number) => {
+  const rolling = fbm(x * 0.012 + 4, z * 0.012 - 2, 4) * 5;
+  const hills = Math.max(0, Math.hypot(x, z) - 90) * 0.12 * (0.6 + fbm(x * 0.01, z * 0.01, 3));
+  return rolling + hills;
+};
+
+const tex = (url: string, srgb = false, rep = 1) => {
+  const t = new THREE.TextureLoader().load(url);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rep, rep);
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+
+function buildGround() {
+  const size = 700;
+  const geo = new THREE.PlaneGeometry(size, size, 350, 350).rotateX(-Math.PI / 2);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)));
+  geo.computeVertexNormals();
+  const near = { d: tex(`${ASSETS}/forrest_ground_01/diff.jpg`, true), n: tex(`${ASSETS}/forrest_ground_01/nor.jpg`), a: tex(`${ASSETS}/forrest_ground_01/arm.jpg`) };
+  const far = { d: tex(`${ASSETS}/aerial_grass_rock/diff.jpg`, true), n: tex(`${ASSETS}/aerial_grass_rock/nor.jpg`) };
+  const mat = new THREE.MeshStandardNodeMaterial();
+  const wp = positionWorld.xz;
+  const uvNear = wp.mul(0.33);
+  const uvFar = wp.mul(0.045);
+  // near: forest floor under the grass; far: a meadow seen from above, so the land reads as grass where the clumps end
+  const k = smoothstep(26.0, 48.0, length(wp));
+  const macro = mx_noise_float(vec3(wp.mul(0.03), 0.0)).mul(0.5).add(0.5);
+  const dNear = texture(near.d, uvNear).rgb.mul(vec3(0.8, 0.85, 0.7));
+  // two scales of the aerial scan, pulled toward one meadow colour, so no tile repeats across the hills
+  const dFar = mix(texture(far.d, uvFar).rgb.add(texture(far.d, wp.mul(0.0113).add(0.37)).rgb).mul(0.5), vec3(0.2, 0.2, 0.09), 0.45).mul(vec3(0.85, 0.95, 0.75));
+  mat.colorNode = mix(dNear, dFar, k).mul(mix(0.78, 1.1, macro));
+  void near.n;
+  mat.roughnessNode = mix(texture(near.a, uvNear).g, float(0.95), k);
+  mat.metalness = 0;
+  const m = new THREE.Mesh(geo, mat);
+  m.receiveShadow = true;
+  return m;
+}
+
+// ---------------------------------------------------------------- sky and sun
+async function loadSky() {
+  const loader = new HDRLoader().setDataType(THREE.FloatType);
+  const hdr = await loader.loadAsync(`${ASSETS}/grasslands_sunset.hdr`);
+  hdr.mapping = THREE.EquirectangularReflectionMapping;
+  // the sun is the brightest texel: aim the light from there, so shadows agree with the sky
+  const { data, width, height } = hdr.image as { data: Float32Array; width: number; height: number };
+  let best = 0;
+  let bi = 0;
+  for (let i = 0; i < width * height; i++) {
+    const l = data[i * 4] * 0.2126 + data[i * 4 + 1] * 0.7152 + data[i * 4 + 2] * 0.0722;
+    if (l > best) (best = l), (bi = i);
+  }
+  const u = ((bi % width) + 0.5) / width;
+  const v = 1 - (Math.floor(bi / width) + 0.5) / height;
+  const phi = (u - 0.5) * Math.PI * 2;
+  const theta = (v - 0.5) * Math.PI;
+  const dir = new THREE.Vector3(Math.cos(theta) * Math.cos(phi), Math.sin(theta), Math.cos(theta) * Math.sin(phi)).normalize();
+  // keep a low golden-hour sun even if the brightest texel sits on the horizon
+  dir.y = Math.max(dir.y, 0.12);
+  dir.normalize();
+  return { hdr, sunDir: dir };
+}
+
+// ---------------------------------------------------------------- wind (shared by every plant)
+const windDir = uniform(new THREE.Vector2(0.8, 0.6).normalize());
+const sunDirU = uniform(new THREE.Vector3(0, 1, 0));
+const sunColU = uniform(new THREE.Color(1, 0.8, 0.55));
+const wp2 = positionLocal.xz;
+const drift = windDir.mul(time.mul(3.5));
+// broad gusts roll across the field, finer ripples ride on them
+const gust = smoothstep(
+  -0.3,
+  0.65,
+  mx_noise_float(vec3(wp2.sub(drift).mul(0.05), time.mul(0.1))).mul(0.75).add(mx_noise_float(vec3(wp2.sub(drift.mul(1.7)).mul(0.22), 3.0)).mul(0.25)),
+);
+
+/** A plant material: sways with the wind (more toward its top) and glows when the sun is behind it. */
+function plantMaterial(src: THREE.MeshStandardMaterial, heightRef: number, flex: number) {
+  const m = new THREE.MeshStandardNodeMaterial();
+  m.map = src.map;
+  m.normalMap = src.normalMap;
+  m.roughnessMap = src.roughnessMap;
+  m.metalness = 0;
+  m.roughness = 1;
+  m.side = THREE.DoubleSide;
+  m.alphaTest = 0.45;
+  m.transparent = false;
+  m.alphaToCoverage = true;
+  const h = positionGeometry.y.div(heightRef).clamp(0, 1.5);
+  const flutter = sin(time.mul(4.7).add(wp2.x.mul(1.3)).add(wp2.y.mul(0.9))).mul(0.07);
+  const amt = gust.mul(0.5).add(0.06).add(flutter).mul(h.mul(h)).mul(flex);
+  m.positionNode = positionLocal.add(vec3(windDir.x.mul(amt), amt.mul(amt).mul(-0.35), windDir.y.mul(amt)));
+  const t = texture(src.map!, uv());
+  // a gust lays blades over and shows their paler side
+  m.colorNode = vec4(t.rgb.mul(mix(float(1), vec3(1.22, 1.2, 1.05), gust.mul(h).mul(0.6))), t.a);
+  // sunlight through the leaves when looking toward the sun
+  const view = normalize(positionWorld.sub(cameraPosition));
+  const through = pow(max(dot(view, sunDirU), 0.0), 5.0);
+  m.emissiveNode = t.rgb.mul(sunColU).mul(through.mul(h.mul(0.8).add(0.2)).mul(0.9));
+  return m;
+}
+
+/** Meshes from a Poly Haven model, each re-centred on its own base. */
+async function parts(id: string) {
+  const g = await new GLTFLoader().loadAsync(`${ASSETS}/${id}/${id}.gltf`);
+  const out: { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; h: number }[] = [];
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+    geo.computeBoundingBox();
+    const b = geo.boundingBox!;
+    geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+    out.push({ geo, mat: mesh.material as THREE.MeshStandardMaterial, h: b.max.y - b.min.y });
+  });
+  return out;
+}
+
+type Placer = (r: () => number) => { x: number; z: number; s: number } | null;
+
+function scatter(list: Awaited<ReturnType<typeof parts>>, count: number, place: Placer, seed: number, flex: number, shadows = true) {
+  const r = rng(seed);
+  const per = Math.ceil(count / list.length);
+  const group = new THREE.Group();
+  const m4 = new THREE.Matrix4();
+  const q4 = new THREE.Quaternion();
+  const col = new THREE.Color();
+  for (const p of list) {
+    const im = new THREE.InstancedMesh(p.geo, plantMaterial(p.mat, p.h, flex), per);
+    let n = 0;
+    for (let tries = 0; n < per && tries < per * 20; tries++) {
+      const at = place(r);
+      if (!at) continue;
+      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * Math.PI * 2);
+      m4.compose(new THREE.Vector3(at.x, heightAt(at.x, at.z) - 0.03, at.z), q4, new THREE.Vector3(at.s, at.s * (0.85 + r() * 0.35), at.s));
+      im.setMatrixAt(n, m4);
+      // green to sun-bleached straw, clump by clump
+      const dry = r();
+      im.setColorAt(n, col.setRGB(1, 1, 1).lerp(new THREE.Color(1.15, 1.0, 0.7), dry * dry * 0.6).multiplyScalar(0.85 + r() * 0.25));
+      n++;
+    }
+    im.count = n;
+    im.castShadow = shadows;
+    im.receiveShadow = true;
+    im.frustumCulled = false;
+    group.add(im);
+  }
+  return group;
+}
+
+async function main() {
+  const hud = document.getElementById('hud')!;
+  await renderer.init();
+  const { hdr, sunDir } = await loadSky();
+  scene.background = hdr;
+  scene.environment = hdr;
+  scene.environmentIntensity = Number(q.get('env') ?? 0.9);
+  scene.backgroundIntensity = 1;
+  sunDirU.value.copy(sunDir);
+  scene.fog = new THREE.FogExp2(new THREE.Color(0.78, 0.66, 0.52), Number(q.get('fog') ?? 0.0022));
+
+  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.78, 0.55), Number(q.get('sun') ?? 3.2));
+  sun.position.copy(sunDir).multiplyScalar(120);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  const sc = sun.shadow.camera as THREE.OrthographicCamera;
+  sc.left = sc.bottom = -55;
+  sc.right = sc.top = 55;
+  sc.far = 400;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
+  scene.add(sun, sun.target);
+  sunColU.value.copy(sun.color);
+
+  scene.add(buildGround());
+
+  // grass: individual blades, thick in the meadow with thinner, shorter patches
+  const patchy = (x: number, z: number) => THREE.MathUtils.smoothstep(fbm(x * 0.07 + 7, z * 0.07, 3) * 0.6 + fbm(x * 0.35, z * 0.35, 2) * 0.4, -0.45, 0.2);
+  const blades = createBlades({ count: GRASS_N, radius: GRASS_R, heightAt, density: (x, z) => 0.35 + patchy(x, z) * 0.65, windDir, sunDir: sunDirU, sunColor: sunColU });
+  scene.add(blades.mesh);
+  // flowers in drifts, ferns and rocks where the land rises
+  const flowers = [...(await parts('celandine_01')), ...(await parts('dandelion_01'))].filter((p) => p.geo.attributes.position.count <= 5000);
+  scene.add(
+    scatter(flowers, 1400, (r) => {
+      const x = (r() - 0.5) * 60;
+      const z = (r() - 0.5) * 60;
+      return fbm(x * 0.06 + 40, z * 0.06, 2) > 0.15 ? { x, z, s: 1.4 + r() * 0.8 } : null;
+    }, 23, 0.6, false),
+  );
+  const ferns = await parts('fern_02');
+  const trees = [new THREE.Vector3(-13, 0, 17), new THREE.Vector3(21, 0, 31), new THREE.Vector3(34, 0, -9), new THREE.Vector3(-30, 0, -24)];
+  scene.add(
+    scatter(ferns, 160, (r) => {
+      const t = trees[Math.floor(r() * trees.length)];
+      const a = r() * Math.PI * 2;
+      const d = 1.5 + r() * 5;
+      return { x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d, s: 1 + r() * 0.7 };
+    }, 31, 0.35),
+  );
+  const tree = await new GLTFLoader().loadAsync(`${ASSETS}/island_tree_01/island_tree_01.gltf`);
+  tree.scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.castShadow = m.receiveShadow = true;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mt of mats as THREE.MeshStandardMaterial[]) if (mt.transparent) ((mt.transparent = false), (mt.alphaTest = 0.4), (mt.side = THREE.DoubleSide));
+  });
+  const tr = rng(5);
+  for (const t of trees) {
+    const c = tree.scene.clone();
+    c.position.set(t.x, heightAt(t.x, t.z) - 0.1, t.z);
+    c.scale.setScalar(2.4 + tr() * 1.0);
+    c.rotation.y = tr() * Math.PI * 2;
+    scene.add(c);
+  }
+  const rocks = await parts('rock_moss_set_01');
+  const rr = rng(9);
+  for (let i = 0; i < 9; i++) {
+    const p = rocks[i % rocks.length];
+    const mat = p.mat.clone();
+    const m = new THREE.Mesh(p.geo, mat);
+    const a = rr() * Math.PI * 2;
+    const d = 8 + rr() * 34;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    m.position.set(x, heightAt(x, z) - 0.25, z);
+    m.rotation.y = rr() * Math.PI * 2;
+    m.scale.setScalar(0.5 + rr() * 0.9);
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+  }
+
+  // camera: low in the grass, looking toward the sun so the meadow is backlit
+  const sunFlat = new THREE.Vector3(sunDir.x, 0, sunDir.z).normalize();
+  const views: Record<string, () => void> = {
+    back: () => {
+      const at = sunFlat.clone().multiplyScalar(-9);
+      camera.position.set(at.x, heightAt(at.x, at.z) + 1.25, at.z);
+      const look = sunFlat.clone().multiplyScalar(30);
+      controls.target.set(look.x, heightAt(look.x, look.z) + 2.0, look.z);
+    },
+    side: () => {
+      const s = new THREE.Vector3(-sunFlat.z, 0, sunFlat.x);
+      const at = s.clone().multiplyScalar(-14);
+      camera.position.set(at.x, heightAt(at.x, at.z) + 1.6, at.z);
+      controls.target.set(s.x * 20, heightAt(s.x * 20, s.z * 20) + 1, s.z * 20);
+    },
+    high: () => {
+      camera.position.set(-sunFlat.x * 30, heightAt(-sunFlat.x * 30, -sunFlat.z * 30) + 9, -sunFlat.z * 30);
+      controls.target.set(0, 1, 0);
+    },
+  };
+  (views[q.get('view') ?? 'back'] ?? views.back)();
+  controls.update();
+
+  // ---------------------------------------------------------------- post: AO, bloom, depth of field, grade, grain
+  const post = new THREE.RenderPipeline(renderer);
+  let final;
+  if (q.get('post') === '0') {
+    final = pass(scene, camera);
+  } else {
+    const scenePass = pass(scene, camera);
+    scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView) }));
+    const color = scenePass.getTextureNode('output');
+    const depth = scenePass.getTextureNode('depth');
+    const nrm = scenePass.getTextureNode('normal');
+    const aoPass = ao(depth, sample((u) => unpackRGBToNormal(nrm.sample(u))), camera);
+    aoPass.resolutionScale = 0.5;
+    const lit = vec4(color.rgb.mul(aoPass.getTextureNode().sample(screenUV).r.mul(0.85).add(0.15)), color.a);
+    const withBloom = lit.add(bloom(lit, 0.08, 0.4, 0.9));
+    const focused = dof(withBloom, scenePass.getViewZNode(), Number(q.get('focus') ?? 12), 0.12, 0.6);
+    // grade after tone mapping: a little warmth in the highlights, cooler shadows, gentle vignette
+    const mapped = renderOutput(focused);
+    const lum = dot(mapped.rgb, vec3(0.2126, 0.7152, 0.0722));
+    const graded = mix(mapped.rgb.mul(vec3(0.96, 1.0, 1.05)), mapped.rgb.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.2, 0.8, lum));
+    const vig = smoothstep(1.15, 0.35, length(screenUV.sub(0.5).mul(vec2(1.0, 0.8))));
+    final = film(vec4(graded.mul(mix(0.8, 1.0, vig)), 1.0), float(0.06));
+    post.outputColorTransform = false;
+  }
+  post.outputNode = final;
+
+  let frames = 0;
+  let last = performance.now();
+  renderer.setAnimationLoop(() => {
+    controls.update();
+    post.render();
+    frames++;
+    const now = performance.now();
+    if (now - last > 1000) {
+      hud.textContent = `${frames} fps  ${(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2'}  grass ${GRASS_N}`;
+      frames = 0;
+      last = now;
+    }
+  });
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+  (window as unknown as { __ready: boolean }).__ready = true;
+}
+
+void main();
