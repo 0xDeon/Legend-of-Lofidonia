@@ -20,6 +20,17 @@ export function createApp(container: HTMLElement): App {
   const forceWebGL = new URLSearchParams(location.search).get('webgl') === '1';
   const MSAA = quality().msaa;
   const renderer = new THREE.WebGPURenderer({ antialias: MSAA > 1, samples: MSAA, alpha: true, powerPreference: 'high-performance', forceWebGL });
+  let opaque = false;
+  const setOpaque = (on: boolean) => {
+    const device = (renderer.backend as unknown as { device?: object }).device;
+    type Ctx = { getConfiguration(): object | null; configure(c: object): void };
+    const ctx = device && (renderer.domElement.getContext('webgpu') as unknown as Ctx | null);
+    if (on === opaque) return;
+    opaque = on;
+    if (!ctx) return;
+    const cfg = ctx.getConfiguration();
+    if (cfg) ctx.configure({ ...cfg, alphaMode: on ? 'opaque' : 'premultiplied' });
+  };
   const ready = renderer.init().catch(() => {
     container.innerHTML =
       '<p class="no-webgl">Lophidonia needs WebGPU or WebGL 2. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
@@ -139,6 +150,8 @@ export function createApp(container: HTMLElement): App {
     view.scene.matrixAutoUpdate = false;
     updateVisible(view.scene, false);
     const t2 = performance.now();
+    // the sky can arrive after prepare()
+    if (!!view.scene.background !== opaque) setOpaque(!!view.scene.background);
     if (post) post.render(view.scene, view.camera);
     else renderer.render(view.scene, view.camera);
     if (import.meta.env.DEV) stats.push([t1 - t0, t2 - t1, performance.now() - t2, raw * 1000]);
@@ -169,6 +182,9 @@ export function createApp(container: HTMLElement): App {
       await ready;
       if (!view) return;
       const v = view;
+      // a view with its own sky is opaque: otherwise pixels that keep some alpha (leaf edges when there
+      // is no MSAA or post pass) let the page behind the canvas show through as a bright fringe
+      setOpaque(!!v.scene.background);
       const hidden: THREE.Object3D[] = [];
       v.scene.traverse((o) => {
         if (!o.visible && !(o as THREE.Light).isLight) {
