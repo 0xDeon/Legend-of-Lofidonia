@@ -16,6 +16,7 @@ import { createCherryGrove, GROVE } from './cherry';
 import { loadSky, SKIES } from './sky';
 import { realismGrade } from './grade';
 import { realismGround } from './ground';
+import { createRocks, type RockSpot } from './rocks';
 import { createDapple, createDust, createShafts, hazeFog, translucent } from './atmosphere';
 
 /**
@@ -311,22 +312,17 @@ async function main() {
       return { x: t.x + Math.cos(a) * d, z: t.z + Math.sin(a) * d, s: 1 + r() * 0.7 };
     }, 31, 0.35),
   );
-  const rocks = await parts('rock_moss_set_01');
+  // scanned rocks: scattered boulders, mossy stones round the tree trunks
   const rr = rng(9);
-  for (let i = 0; i < 9; i++) {
-    const p = rocks[i % rocks.length];
-    const mat = p.mat.clone();
-    const m = new THREE.Mesh(p.geo, mat);
+  const rockSpots: RockSpot[] = [];
+  for (let i = 0; i < 40; i++) {
     const a = rr() * Math.PI * 2;
-    const d = 8 + rr() * 34;
-    const x = Math.cos(a) * d;
-    const z = Math.sin(a) * d;
-    m.position.set(x, heightAt(x, z) - 0.25, z);
-    m.rotation.y = rr() * Math.PI * 2;
-    m.scale.setScalar(0.5 + rr() * 0.9);
-    m.castShadow = m.receiveShadow = true;
-    scene.add(m);
+    const d = 8 + rr() * 120;
+    rockSpots.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: 0.4 + rr() * rr() * 2.6, model: i % 7 });
   }
+  for (const t of trees.slice(0, 30)) rockSpots.push({ x: t.x + (rr() - 0.5) * 3, z: t.z + (rr() - 0.5) * 3, s: 0.3 + rr() * 0.6, model: 1 + Math.floor(rr() * 6) });
+  const rocks = await createRocks({ spots: rockSpots, heightAt, base: ASSETS });
+  add('rocks', rocks.group);
 
   // camera: low in the grass, looking toward the sun so the meadow is backlit
   const sunFlat = new THREE.Vector3(sunDir.x, 0, sunDir.z).normalize();
@@ -468,6 +464,7 @@ async function main() {
     push.value.copy(controls.target);
     forest.update(camera.position);
     grove.update(camera.position);
+    rocks.update(camera.position);
     for (const f of fields) f.update(camera.position);
     sun.target.position.copy(controls.target);
     // the canopy hangs 7 m up along the sun ray, so its pools of light land where you look
@@ -493,6 +490,7 @@ async function main() {
   });
   forest.update(camera.position);
   grove.update(camera.position);
+  rocks.update(camera.position);
   for (const f of fields) f.update(camera.position);
   console.warn(`forest: ${spots.length} trees, ${(forest.fullVerts / 1e6).toFixed(1)}M verts at full detail, ${(forest.verts / 1e6).toFixed(1)}M with LOD`);
   (window as unknown as { __ready: boolean }).__ready = true;
