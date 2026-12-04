@@ -11,6 +11,7 @@ import { film } from 'three/examples/jsm/tsl/display/FilmNode.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { CSMShadowNode } from 'three/examples/jsm/csm/CSMShadowNode.js';
 import { fbm, rng } from '../world/noise';
 import { createMeadow } from './meadow';
 import { createForest } from './forest';
@@ -31,9 +32,14 @@ const DAY = q.get('sky') === 'day';
 const FOREST = (q.get('mood') ?? (q.get('view') === 'forest' ? 'forest' : '')) === 'forest';
 const ASSETS = '/realism';
 
-const renderer = new THREE.WebGPURenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+/** ?rs=: render scale on top of the device pixel ratio (quality setting, default 1.0). */
+const RENDER_SCALE = Number(q.get('rs') ?? 1);
+const MSAA = Number(q.get('msaa') ?? 4);
+const pixelRatio = () => Math.min(devicePixelRatio, 2) * RENDER_SCALE;
+const renderer = new THREE.WebGPURenderer({ antialias: MSAA > 1, samples: MSAA });
+renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight);
+console.warn(`resolution: canvas ${renderer.domElement.width}x${renderer.domElement.height}, css ${innerWidth}x${innerHeight}, devicePixelRatio ${devicePixelRatio}, render scale ${RENDER_SCALE} (was capped at ${Math.min(devicePixelRatio, 1.5)})`);
 renderer.toneMapping = q.get('tm') === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = Number(q.get('exp') ?? (FOREST ? 0.68 : 0.75));
 renderer.shadowMap.enabled = true;
@@ -56,7 +62,7 @@ const tex = (url: string, srgb = false, rep = 1) => {
   const t = new THREE.TextureLoader().load(url);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rep, rep);
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   return t;
 };
@@ -223,13 +229,22 @@ async function main() {
   const sun = new THREE.DirectionalLight(DAY ? new THREE.Color(1, 0.96, 0.9) : new THREE.Color(1, 0.78, 0.55), Number(q.get('sun') ?? (FOREST ? 4.5 : 3.2)));
   sun.position.copy(sunDir).multiplyScalar(120);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
+  const SHADOW = Number(q.get('shadow') ?? 4096);
+  sun.shadow.mapSize.set(SHADOW, SHADOW);
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
-  sc.left = sc.bottom = -45;
-  sc.right = sc.top = 45;
-  sc.far = 400;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.03;
+  sc.near = 1;
+  sc.far = 600;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.02;
+  // cascades: the first covers a few metres round the player at full map resolution
+  const csm = q.get('csm') === '0' ? null : new CSMShadowNode(sun, { cascades: 3, maxFar: 140, mode: 'practical', lightMargin: 120 });
+  if (csm) {
+    csm.fade = true;
+    sun.shadow.shadowNode = csm;
+  } else {
+    sc.left = sc.bottom = -45;
+    sc.right = sc.top = 45;
+  }
   scene.add(sun, sun.target);
   sunColU.value.copy(sun.color);
 
@@ -382,22 +397,39 @@ async function main() {
   (views[q.get('view') ?? 'back'] ?? views.back)();
   controls.update();
 
+  // every texture at the GPU's maximum anisotropy, so ground and bark stay crisp at grazing angles
+  const maxAniso = renderer.getMaxAnisotropy();
+  scene.traverse((o) => {
+    const mats = (o as THREE.Mesh).material;
+    for (const m of Array.isArray(mats) ? mats : mats ? [mats] : []) {
+      for (const v of Object.values(m)) {
+        if (v instanceof THREE.Texture && v.anisotropy !== maxAniso) {
+          v.anisotropy = maxAniso;
+          v.needsUpdate = true;
+        }
+      }
+    }
+  });
+
   // ---------------------------------------------------------------- post: AO, bloom, depth of field, grade, grain
   const post = new THREE.RenderPipeline(renderer);
   let final;
   if (q.get('post') === '0') {
-    final = pass(scene, camera);
+    final = pass(scene, camera, { samples: MSAA });
   } else {
-    const scenePass = pass(scene, camera);
+    const scenePass = pass(scene, camera, { samples: MSAA });
     scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView) }));
     const color = scenePass.getTextureNode('output');
     const depth = scenePass.getTextureNode('depth');
     const nrm = scenePass.getTextureNode('normal');
     const aoPass = ao(depth, sample((u) => unpackRGBToNormal(nrm.sample(u))), camera);
-    aoPass.resolutionScale = 0.5;
+    aoPass.resolutionScale = 1;
     const lit = vec4(color.rgb.mul(aoPass.getTextureNode().sample(screenUV).r.mul(0.85).add(0.15)), color.a);
     const withBloom = lit.add(bloom(lit, 0.08, 0.4, 0.9));
-    const focused = dof(withBloom, scenePass.getViewZNode(), Number(q.get('focus') ?? 12), 0.12, 0.6);
+    // depth of field only softens what is much nearer or farther than the subject (was a 0.12 m slab,
+    // which blurred nearly the whole frame at half resolution)
+    const focusDist = Number(q.get('focus') ?? camera.position.distanceTo(controls.target));
+    const focused = q.get('dof') === '0' ? withBloom : dof(withBloom, scenePass.getViewZNode(), focusDist, Number(q.get('dofRange') ?? Math.max(20, focusDist * 1.5)), 0.6);
     // grade after tone mapping: a little warmth in the highlights, cooler shadows, gentle vignette
     const mapped = renderOutput(focused);
     const lum = dot(mapped.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -415,7 +447,26 @@ async function main() {
 
   let frames = 0;
   let last = performance.now();
+  let prevFrame = last;
+  let frameMs = 0;
+  let calls = 0;
+  let tris = 0;
+  (window as unknown as { __stats: () => object }).__stats = () => ({
+    canvas: `${renderer.domElement.width}x${renderer.domElement.height}`,
+    css: `${innerWidth}x${innerHeight}`,
+    devicePixelRatio,
+    renderScale: RENDER_SCALE,
+    msaa: MSAA,
+    maxAnisotropy: maxAniso,
+    frameMs: +frameMs.toFixed(1),
+    drawCalls: calls,
+    triangles: tris,
+    treeVerts: forest.verts + grove.verts,
+  });
   renderer.setAnimationLoop(() => {
+    const t0 = performance.now();
+    frameMs = frameMs ? frameMs * 0.9 + (t0 - prevFrame) * 0.1 : t0 - prevFrame;
+    prevFrame = t0;
     controls.update();
     push.value.copy(controls.target);
     forest.update(camera.position);
@@ -426,10 +477,12 @@ async function main() {
     dapple?.position.copy(controls.target).addScaledVector(sunDir, 7 / Math.max(sunDir.y, 0.05));
     sun.position.copy(controls.target).addScaledVector(sunDir, 150);
     post.render();
+    calls = renderer.info.render.drawCalls;
+    tris = renderer.info.render.triangles;
     frames++;
     const now = performance.now();
     if (now - last > 1000) {
-      hud.textContent = `${frames} fps  ${(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2'}  trees ${(forest.verts / 1e6).toFixed(1)}M verts`;
+      hud.textContent = `${frames} fps  ${frameMs.toFixed(1)} ms  ${(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2'}  ${renderer.domElement.width}x${renderer.domElement.height}  ${calls} draws  ${(tris / 1e6).toFixed(2)}M tris  trees ${((forest.verts + grove.verts) / 1e6).toFixed(1)}M verts`;
       frames = 0;
       last = now;
     }
@@ -437,7 +490,9 @@ async function main() {
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pixelRatio());
     renderer.setSize(innerWidth, innerHeight);
+    if (csm?.camera) csm.updateFrustums();
   });
   forest.update(camera.position);
   grove.update(camera.position);

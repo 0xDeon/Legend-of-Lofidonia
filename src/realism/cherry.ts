@@ -147,7 +147,14 @@ export function createCherryGrove(opts: {
   });
   const group = new THREE.Group();
   group.add(trees.group, fallingPetals(opts));
-  return { group, update: trees.update, spots };
+  return {
+    group,
+    update: trees.update,
+    spots,
+    get verts() {
+      return trees.verts;
+    },
+  };
 }
 
 /**
