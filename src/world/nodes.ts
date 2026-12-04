@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
 import { dot, float, floor, fract, length, max, mix, sin, smoothstep, step, texture, vec2, vec3, vec4 } from 'three/tsl';
-import { BLOSSOM } from './blossomField';
+import { BLOSSOM, BLOSSOM_PLOTS } from './blossomField';
 import { WORLD_HALF } from './worldgen';
 import { worldTextures } from './worldTextures';
 
@@ -42,6 +42,13 @@ export function blossomAt(p: V2, jit: V3 = vec3(0)): V4 {
   const picked = pick.div(max(float(1), pick.x.add(pick.y).add(pick.z)));
   const thick = smoothstep(0.22, 0.42, gNoise(p.mul(0.06).add(13)).mul(0.75).add(gNoise(p.mul(0.3)).mul(0.25)));
   return vec4(picked, zone.mul(thick));
+}
+
+/** 1 inside a Blossom plot (realism flowers or the cherry grove), fading to 0 over its ragged edge. */
+export function plotMask(p: V2): F {
+  let k: F = float(0);
+  for (const b of BLOSSOM_PLOTS) k = max(k, smoothstep(b.r + 4, b.r - 2, length(p.sub(vec2(b.x, b.z)))));
+  return k;
 }
 
 export const blossomTint = (pick: V3): V3 =>

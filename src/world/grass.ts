@@ -5,7 +5,7 @@ import {
 import { rng } from './noise';
 import { wind } from './wind';
 import { onQualityChange, quality } from '../engine/quality';
-import { blossomAt, blossomTint, gNoise, type F, type V2, type V3, type V4 } from './nodes';
+import { blossomAt, blossomTint, gNoise, plotMask, type F, type V2, type V3, type V4 } from './nodes';
 
 /** Slots for spots where grass lies flat (small animals). */
 export const CLEARINGS = 32;
@@ -265,9 +265,10 @@ function buildMeadowBlades(sh: Shared) {
     .mul(smoothstep(0.35, 0.7, g.a)).mul(dry.mul(-0.4).add(1));
   // in the flower fields the grass stays short, so the flowers stand above it
   const bloom = blossomAt(centre, vec3(0));
-  const tall = tall0.mul(bloom.w.oneMinus());
+  const plot = plotMask(centre);
+  const tall = tall0.mul(bloom.w.oneMinus()).mul(plot.oneMinus());
   const h = S.w.mul(S.w).mul(0.55).add(0.26)
-    .mul(mix(0.75, 1.2, g.a)).mul(mix(0.8, 1.2, clump)).mul(mix(float(1), S.y.add(2.6), tall)).mul(mix(1.0, 0.5, bloom.w))
+    .mul(mix(0.75, 1.2, g.a)).mul(mix(0.8, 1.2, clump)).mul(mix(float(1), S.y.add(2.6), tall)).mul(mix(1.0, 0.5, bloom.w)).mul(mix(1.0, 0.6, plot))
     .mul(alive).mul(mix(0.12, 1.0, sh.cleared(centre)));
   const w = S.z.mul(0.022).add(0.026).mul(mix(1.0, 0.75, dry)).mul(mix(1.0, 0.8, tall)).mul(smoothstep(8.0, PATCH * 0.5, dist).mul(2.2).add(1)).mul(alive);
   const root = vec3(centre.x, sh.heightAt(centre).sub(0.04), centre.y);

@@ -4,7 +4,7 @@ import { rng } from './noise';
 import { flowerScale, skin, wrapped, type Shared } from './grass';
 import { quality } from '../engine/quality';
 import { BLOSSOM } from './blossomField';
-import { blossomAt, gNoise, type F, type V2, type V3 } from './nodes';
+import { blossomAt, gNoise, plotMask, type F, type V2, type V3 } from './nodes';
 import { wind } from './wind';
 import { WATER_LEVEL } from './worldgen';
 
@@ -77,7 +77,7 @@ export function createBlossom(sh: Shared) {
   const r2 = fract(S.z.mul(7.3).add(S.w.mul(3.1)));
   const bl = blossomAt(centre, S.xyz.sub(0.5).mul(0.12));
   const ground = sh.heightAt(centre);
-  const alive = step(S.w, bl.w).mul(step(WATER_LEVEL + 0.4, ground)).mul(smoothstep(PATCH * 0.5, PATCH * 0.42, dist)).mul(step(0.5, sh.cleared(centre)));
+  const alive = step(S.w, bl.w).mul(step(WATER_LEVEL + 0.4, ground)).mul(smoothstep(PATCH * 0.5, PATCH * 0.42, dist)).mul(step(0.5, sh.cleared(centre))).mul(step(plotMask(centre), 0.05));
   const lily = bl.x;
   const white = bl.y;
   const pink = bl.z;

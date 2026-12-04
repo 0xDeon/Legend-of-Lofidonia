@@ -23,6 +23,7 @@ import { createNightSky } from './sky';
 import { createTerrainLight } from './terrainLight';
 import { fbm, noise2, rng } from './noise';
 import { quality } from '../engine/quality';
+import { createBlossomFields } from './regions/blossomFields';
 import type { Climate } from './worldgen';
 import { HUB_HEIGHT, HUB_RADIUS, WATER_LEVEL, WORLD_HALF, climateAt, heightAt, slopeAt, trailDistanceAt } from './terrain';
 import { placeSignposts } from './signposts';
@@ -508,6 +509,8 @@ export function buildWorld(scene: THREE.Scene) {
   scene.add(wildlife.group);
   scene.add(grass.mesh);
   const blossom = createBlossom(grass.uniforms);
+  const blossomFields = createBlossomFields(heightAt);
+  scene.add(blossomFields.group);
   scene.add(blossom.mesh);
   void addVegetation(scene, colliders, fields, wildlife);
   void placeSignposts(scene, colliders, heightAt, (x, z) => {
@@ -539,6 +542,7 @@ export function buildWorld(scene: THREE.Scene) {
         // the hero's chest, seen from the camera, for the see-through foliage
         seeThroughFocus.value.set(focus.x, focus.y + 1.1, focus.z).applyMatrix4(camera.matrixWorldInverse);
         weather.update(t, dt, focus, camera);
+        blossomFields.update(camera.position, focus, sun, weather.sunDir);
         const e = weather.env;
         const overcast = e.overcast;
         sky.update(t, camera, weather.sunDir, e.night, overcast);
