@@ -4,6 +4,8 @@ import { createCritters } from './critters';
 
 // the animated models stream from the web server; the behaviour runs on the stand-ins
 vi.mock('./models', () => ({ makeAnimal: () => new Promise(() => {}) }));
+// no Web Audio here
+vi.mock('../../game/animalAudio', () => ({ animalSounds: { track() {}, forget() {} } }));
 
 const world: WildWorld = { heightAt: () => 1, meadow: () => 1, snow: () => 0, waterLevel: -1 };
 
@@ -44,10 +46,22 @@ test('a killed animal can be gathered once, and does not come straight back', ()
   frame.sneaking = true;
   const killed = critters.hit((a) => Math.hypot(a.x - prey.x, a.z - prey.z) < 0.01, 999, frame.t, { x: prey.x + 1, z: prey.z });
   expect(killed.killed).toHaveLength(1);
-  frame.t += 1;
+  run(1);
   const got = critters.gather(prey.x, prey.z, frame.t);
   expect(got).toHaveLength(1);
   expect(critters.gather(prey.x, prey.z, frame.t + 1)).toHaveLength(0);
+});
+
+test('a killed animal topples over in about half a second, whatever clock the caller strikes it on', () => {
+  const { critters, frame, run } = setup();
+  run(60);
+  const prey = critters.nearest(0, 0, 100)! as unknown as { x: number; z: number; root: THREE.Object3D };
+  // the game's clock runs minutes behind the world's time of day
+  critters.hit((a) => a === (prey as unknown), 999, frame.t - 200, { x: prey.x + 3, z: prey.z });
+  run(0.1);
+  expect(Math.abs(prey.root.rotation.z)).toBeLessThan(0.3);
+  run(1.4);
+  expect(Math.abs(prey.root.rotation.z)).toBeGreaterThan(1.2);
 });
 
 test('a wounded animal runs off, away from the player', () => {

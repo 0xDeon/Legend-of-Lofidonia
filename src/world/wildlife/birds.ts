@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cos, mix, positionGeometry, positionLocal, select, sign, sin, vec3 } from 'three/tsl';
+import { animalSounds } from '../../game/animalAudio';
 import { rand, ringPoint, type WildFrame, type WildWorld } from './common';
 import { makeAnimal, type AnimalRig } from './models';
 
@@ -263,6 +264,7 @@ export function createBirds(world: WildWorld) {
               b.flapT = rand(0, 1);
             }
             if (d > 60 || show < 0.3) for (const b of members) b.mode = 'gone';
+            else animalSounds.takeoff(lead.pos, members.length);
           }
         }
         let allGone = true;
@@ -290,6 +292,7 @@ export function createBirds(world: WildWorld) {
             b.spread = 0;
             b.wing = 0.25;
             b.visible = 1;
+            animalSounds.idle(b, g % 2 ? 'dove' : 'pigeon', b.pos, t);
           } else if (b.mode === 'fly') {
             allGone = false;
             b.timer -= dt;

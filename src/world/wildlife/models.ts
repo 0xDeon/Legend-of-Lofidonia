@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /** Which clip plays for each thing an animal does. Names are matched after any "Armature|" prefix. */
-export type ClipSet = { idle: string[]; walk: string; run: string; trot?: string; eat?: string; die?: string };
+export type ClipSet = { idle: string[]; walk: string; run: string; trot?: string; eat?: string; die?: string; hit?: string };
 
 type Spec = {
   url: string;
@@ -20,7 +20,7 @@ export const ANIMALS = {
   hare: { url: '/models/animals/hare/scene.gltf', size: 0.55, axis: 'y', yaw: 0, clips: { idle: ['Idle'], walk: 'walk', run: 'run' } },
   rat: { url: '/models/animals/rat/scene.gltf', size: 0.5, axis: 'z', yaw: 0, clips: { idle: ['idle_A1', 'idle_A2', 'idle_A3'], walk: 'walk_A1', run: 'run_A1' } },
   chipmunk: { url: '/models/animals/chipmunk/scene.gltf', size: 0.36, axis: 'x', yaw: -Math.PI / 2, clips: { idle: ['GltfAnimation 0'], walk: 'GltfAnimation 0', run: 'GltfAnimation 0' } },
-  elk: { url: '/models/animals/elk/scene.gltf', size: 2.1, axis: 'y', yaw: 0, clips: { idle: ['Stand_Breathing_01'], walk: 'Walk', run: 'Run', eat: 'Stand_Eating_01', die: 'Death_Stand_R01' } },
+  elk: { url: '/models/animals/elk/scene.gltf', size: 2.1, axis: 'y', yaw: 0, clips: { idle: ['Stand_Breathing_01'], walk: 'Walk', run: 'Run', eat: 'Stand_Eating_01', die: 'Death_Stand_R01', hit: 'Hit_Stand_L01' } },
   pigeon: { url: '/models/animals/pigeon/scene.gltf', size: 0.32, axis: 'y', yaw: 0, clips: { idle: ['Animation'], walk: 'Animation', run: 'Animation' } },
   dove: { url: '/models/animals/dove/scene.gltf', size: 0.55, axis: 'x', yaw: 0, clips: { idle: ['Take 001'], walk: 'Take 001', run: 'Take 001' } },
 } satisfies Record<string, Spec>;
@@ -40,9 +40,11 @@ const inPlaceCache = new WeakMap<GLTF, InPlace[]>();
  * Some models walk forward inside their clips (root motion). The game moves the animal itself, so that
  * travel would carry the body ahead and snap it back every loop. Take the steady first-to-last drift out of
  * any position track that has one, keeping the bob and sway, and remember how far it went.
+ * Clips named in `keep` (one-shots such as a death, where the body really drops) are left whole.
  */
-export function inPlaceClips(clips: THREE.AnimationClip[]): InPlace[] {
+export function inPlaceClips(clips: THREE.AnimationClip[], keep: string[] = []): InPlace[] {
   return clips.map((clip) => {
+    if (keep.some((k) => k.toLowerCase() === clipName(clip))) return { clip, node: null, travel: 0 };
     let node: string | null = null;
     let travel = 0;
     const tracks = clip.tracks.map((t) => {
@@ -69,7 +71,7 @@ export function inPlaceClips(clips: THREE.AnimationClip[]): InPlace[] {
 export type AnimalRig = {
   object: THREE.Object3D;
   /** Cross-fade to an activity; walk/run take a playback rate. */
-  play(what: 'idle' | 'walk' | 'trot' | 'run' | 'eat' | 'die', rate?: number): void;
+  play(what: 'idle' | 'walk' | 'trot' | 'run' | 'eat' | 'die' | 'hit', rate?: number): void;
   /**
    * Advance the animation. With `dist` (metres from the player) far animals animate at a lower rate,
    * and past a distance set by their size they are neither posed nor drawn (unless `cull` is false).
@@ -105,7 +107,7 @@ export async function makeAnimal(name: AnimalName): Promise<AnimalRig> {
 
   const mixer = new THREE.AnimationMixer(model);
   let clips = inPlaceCache.get(gltf);
-  if (!clips) inPlaceCache.set(gltf, (clips = inPlaceClips(gltf.animations)));
+  if (!clips) inPlaceCache.set(gltf, (clips = inPlaceClips(gltf.animations, [spec.clips.die, spec.clips.hit].filter((n): n is string => !!n))));
   const list = clips;
   const pick = (n: string) => list.find((c) => clipName(c.clip) === n.toLowerCase()) ?? list[0];
   const find = (n: string) => pick(n).clip;
@@ -140,15 +142,32 @@ export async function makeAnimal(name: AnimalName): Promise<AnimalRig> {
     play(what, rate = 1) {
       const c = spec.clips;
       if (what === 'idle' && c.idle.includes(currentKey)) return;
+      if (currentKey === 'die') {
+        if (what === 'die') return;
+        // back from the dead (a new animal in this one's place): start clean
+        mixer.stopAllAction();
+        current = null;
+        currentKey = '';
+      }
+      if (what === 'hit') {
+        // a flinch, once; whatever plays next fades in over it
+        if (!c.hit) return;
+        const h = action(c.hit);
+        h.reset().setLoop(THREE.LoopOnce, 1).play();
+        if (current && current !== h) current.crossFadeTo(h, 0.08, false);
+        current = h;
+        currentKey = 'hit';
+        return;
+      }
       if (what === 'die') {
-        // play once and hold the last frame; models without a death clip just stop
+        // play once and hold the last frame; models without a death clip wind down where they are
         const d = c.die ? action(c.die) : null;
         if (d) {
           d.reset().setLoop(THREE.LoopOnce, 1).play();
           d.clampWhenFinished = true;
           if (current && current !== d) current.crossFadeTo(d, 0.15, false);
-        } else current?.stop();
-        current = d;
+          current = d;
+        } else current?.halt(0.35);
         currentKey = 'die';
         return;
       }

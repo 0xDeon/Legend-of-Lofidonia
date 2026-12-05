@@ -31,7 +31,6 @@ import { createCombatFx } from './combatFx';
 import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
 import { ARROW_DAMAGE, ARROW_SPEED, createBow, segmentNear } from './bow';
-import { ANIMAL_SIZE } from '../world/wildlife/critters';
 import { net, type SessionStart } from '../net/client';
 import { createRemotePlayers } from '../net/remotePlayers';
 
@@ -288,14 +287,19 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     return player.grounded && (player.mode === 'ground' || player.mode === 'crouch');
   }
 
-  /** Where the crosshair points: march along the camera ray to the ground, up to 200 m. */
+  /** Where the crosshair points: march along the camera ray to the ground, up to 200 m, or the animal in the way. */
   function aimTarget(out: THREE.Vector3) {
     camera.getWorldDirection(aimDir);
     out.copy(camera.position);
-    for (let d = 0; d < 200; d += 1.5) {
+    let d = 0;
+    while (d < 200) {
+      d += 1.5;
       out.addScaledVector(aimDir, 1.5);
       if (out.y < heightAt(out.x, out.z)) break;
     }
+    // game under the crosshair: aim at it, not at the ground beyond (the arrow would be lobbed over)
+    const prey = world.hunt.ray(camera.position, aimDir, d);
+    if (prey < d) out.copy(camera.position).addScaledVector(aimDir, prey + 0.1);
     return out;
   }
 
@@ -617,6 +621,17 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       __followers: () => followers.map((f) => ({ x: f.state.x, z: f.state.z, speed: f.state.speed, mounted: !!f.horse && f.horse !== 'loading' })),
       __pos: () => [player.x, player.z, player.speed],
       __stables: stables,
+      __hunt: world.hunt,
+      __camera: camera,
+      __equip: (w: Weapon) => equip(w),
+      /** Put the crosshair on world point x, y, z (as a player would) and loose at `power` draw. */
+      __shootAt: (x: number, y: number, z: number, power = 1) => {
+        camera.lookAt(x, y, z);
+        camera.updateMatrixWorld();
+        draw = power;
+        loose();
+        return aimTarget(new THREE.Vector3()).toArray();
+      },
     });
   let huntHinted = (() => {
     try {
@@ -975,12 +990,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         hero?.release();
       }
       bow.update(t, dt, heightAt, (a, b, dmg) => {
-        const shot = world.hunt.hit((an) => {
-          const s = segmentNear(a, b, an);
-          const g = heightAt(an.x, an.z);
-          const size = ANIMAL_SIZE[an.kind];
-          return s.dist < size.r && s.y > g - 0.1 && s.y < g + size.h;
-        }, dmg, t, a);
+        const shot = world.hunt.shoot(a, b, dmg, t);
         scoreGame(shot.killed);
         const struck = shot.struck;
         if (struck) {
