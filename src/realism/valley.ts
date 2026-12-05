@@ -294,7 +294,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
 
   const updaters: { update(cam: THREE.Vector3): void }[] = [forest, ...biomeForests, grove, ...fields];
 
-  const pollen = mood === 'night' ? null : createPollen({ count: Q.post ? 700 : 300, box: 24, sunDir: sunDirU, sunColor: sunColU, windDir });
+  const pollen = mood === 'night' ? null : createPollen({ count: Q.post ? 700 : 200, box: 24, sunDir: sunDirU, sunColor: sunColU, windDir });
   if (pollen) scene.add(pollen.sprite);
   const rr = rng(9);
   const rockSpots: RockSpot[] = [];
@@ -356,9 +356,10 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     sunColU.value.copy(sun.color).multiplyScalar(Math.min(1, M.sun / 3.2));
     scene.fogNode = hazeFog({ sky: hdr, sunDir: sunDirU, sunColor: sunColU, heightTex, extent: EXT, falloff: 0.09, ...M.haze, brightness: scene.backgroundIntensity });
     // beams through the gaps in the cherry crowns, for the falling petals to drift through
-    if (mood !== 'night') {
+    // large additive beams overdraw heavily on weak GPUs: medium and up only
+    if (mood !== 'night' && Q.post) {
       const r = rng(907);
-      const spots = Array.from({ length: Q.post ? 14 : 7 }, () => {
+      const spots = Array.from({ length: 14 }, () => {
         const a = r() * Math.PI * 2;
         const d = Math.sqrt(r()) * GROVE.r * 0.8;
         const x = GROVE.x + Math.cos(a) * d;
