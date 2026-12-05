@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, cameraViewMatrix, cos, cross, float, fract, length, max, mix, mx_noise_float, normalize, positionGeometry, pow, sin, select, smoothstep, step, texture, time, uniform, uniformArray, varying, vec2, vec3, vec4,
+  abs, attribute, cameraPosition, cameraViewMatrix, cos, cross, float, Fn, fract, length, Loop, max, mix, mx_noise_float, normalize, positionGeometry, pow, sin, select, smoothstep, step, texture, time, uniform, uniformArray, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../world/noise';
 import { translucent } from './atmosphere';
@@ -106,9 +106,18 @@ function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0], clea
   let short = float(1) as unknown as ReturnType<typeof length>;
   for (const w of o.lawns ?? []) short = short.mul(mix(1.0, w.k, smoothstep(w.r, w.r - 6, length(xz.sub(vec2(w.x, w.z))))));
   // pressed flat where an animal lies, so a kill is never lost in the grass
-  for (let i = 0; clear && i < (o.clearings?.length ?? 0); i++) {
-    const c = clear.element(i) as unknown as ReturnType<typeof vec3>;
-    short = short.mul(select(c.z.greaterThan(0), mix(0.15, 1.0, smoothstep(c.z.mul(0.5), c.z, length(xz.sub(c.xy)))), float(1)));
+  // one real shader loop, not 32 unrolled copies, to keep the grass shader's build time down
+  if (clear) {
+    const n = o.clearings?.length ?? 0;
+    const pressed = Fn(() => {
+      const k = float(1).toVar();
+      Loop(n, ({ i }) => {
+        const c = clear.element(i) as unknown as ReturnType<typeof vec3>;
+        k.mulAssign(select(c.z.greaterThan(0), mix(0.15, 1.0, smoothstep(c.z.mul(0.5), c.z, length(xz.sub(c.xy)))), float(1)));
+      });
+      return k;
+    })();
+    short = short.mul(pressed);
   }
   const L = float(0.42).add(pow(S.z, 1.4).mul(0.75)).mul(mix(0.65, 1.15, dens)).mul(alive).mul(short);
   const W = float(0.011).add(S.w.mul(0.012)).mul(float(1).add(dist.div(l.to).mul(l.widen - 1)));
