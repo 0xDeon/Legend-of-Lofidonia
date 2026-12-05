@@ -167,7 +167,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     const at = (o: [number, number]) => texture(trails.texture, uvT.add(vec2(...o))).r;
     // the normal leans toward the print's middle on its walls: slope = -gradient of the pressed surface
     const grad = vec2(at([e, 0]).sub(at([-e, 0])), at([0, e]).sub(at([0, -e]))).div(2 * cellM);
-    return { depth: at([0, 0]), slope: grad.mul(0.12) };
+    return { depth: at([0, 0]), slope: grad.mul(0.35) };
   })();
   const ground = new THREE.Mesh(
     geo,

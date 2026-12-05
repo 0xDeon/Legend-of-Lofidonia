@@ -127,11 +127,11 @@ export function realismGround(o: { base?: string; weights?: GroundWeights; tint?
 
   // trodden snow: prints pressed in, their walls shaded, the packed floor duller and darker
   let dentSlope: THREE.Node<'vec2'> | null = null;
-  if (o.dent && o.weights?.snow) {
-    const d = o.dent.depth.mul(o.weights.snow);
-    color = mix(color, color.mul(vec3(0.78, 0.84, 0.95)), d) as unknown as V3;
+  if (o.dent) {
+    const d = o.dent.depth;
+    color = mix(color, color.mul(vec3(0.6, 0.66, 0.78)), d) as unknown as V3;
     rough = mix(rough, float(0.85), d) as unknown as F;
-    dentSlope = o.dent.slope.mul(o.weights.snow);
+    dentSlope = o.dent.slope;
   }
 
   const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
