@@ -20,6 +20,14 @@ export function openDb(file: string) {
       user TEXT NOT NULL, delta INTEGER NOT NULL, why TEXT NOT NULL, at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS ledger_user_at ON ledger (user, at);
+    CREATE TABLE IF NOT EXISTS wallets (
+      user TEXT PRIMARY KEY, address TEXT NOT NULL, cap_bonus INTEGER NOT NULL DEFAULT 0, linked_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS vouchers (
+      user TEXT NOT NULL, address TEXT NOT NULL, kind INTEGER NOT NULL, amount INTEGER NOT NULL,
+      nonce INTEGER NOT NULL, issued_at INTEGER NOT NULL, expires INTEGER NOT NULL, signature TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS relics (user TEXT NOT NULL, kind INTEGER NOT NULL, PRIMARY KEY (user, kind));
   `);
   const key = (name: string) => name.toLowerCase();
   const hashOf = (pass: string, salt: string) => scryptSync(pass, salt, 32).toString('hex');
@@ -104,10 +112,47 @@ export function openDb(file: string) {
       const row = db.prepare('SELECT COALESCE(SUM(delta), 0) AS n FROM ledger WHERE user = ? AND at >= ? AND delta > 0').get(key(user), at) as { n: number };
       return row.n;
     },
+    /** Take points away (claimed on chain); returns the new total. */
+    debit(user: string, n: number, why: string, at: number): number {
+      db.prepare('UPDATE users SET points = points - ? WHERE key = ?').run(n, key(user));
+      db.prepare('INSERT INTO ledger (user, delta, why, at) VALUES (?, ?, ?, ?)').run(key(user), -n, why, at);
+      return this.points(user);
+    },
+    linkWallet(user: string, address: string, capBonus: number, at: number) {
+      db.prepare('INSERT OR REPLACE INTO wallets (user, address, cap_bonus, linked_at) VALUES (?, ?, ?, ?)').run(key(user), address, capBonus, at);
+    },
+    wallet(user: string): { address: string; capBonus: number } | null {
+      const row = db.prepare('SELECT address, cap_bonus FROM wallets WHERE user = ?').get(key(user)) as { address: string; cap_bonus: number } | undefined;
+      return row ? { address: row.address, capBonus: row.cap_bonus } : null;
+    },
+    addVoucher(user: string, v: Voucher) {
+      db.prepare('INSERT INTO vouchers (user, address, kind, amount, nonce, issued_at, expires, signature) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+        key(user), v.address, v.kind, v.amount, v.nonce, v.issuedAt, v.expiresMs, v.signature,
+      );
+    },
+    /** The newest voucher of `kind` (and `amount`, if given) issued at or after `since`. */
+    lastVoucher(user: string, kind: number, since: number, amount?: number): Voucher | null {
+      const row = db
+        .prepare(`SELECT * FROM vouchers WHERE user = ? AND kind = ? AND issued_at >= ?${amount === undefined ? '' : ' AND amount = ?'} ORDER BY nonce DESC LIMIT 1`)
+        .get(...([key(user), kind, since, ...(amount === undefined ? [] : [amount])] as [string, number, number])) as
+        | { address: string; kind: number; amount: number; nonce: number; issued_at: number; expires: number; signature: string }
+        | undefined;
+      return row ? { address: row.address, kind: row.kind, amount: row.amount, nonce: row.nonce, issuedAt: row.issued_at, expiresMs: row.expires, signature: row.signature } : null;
+    },
+    lastNonce(user: string): number {
+      return (db.prepare('SELECT COALESCE(MAX(nonce), 0) AS n FROM vouchers WHERE user = ?').get(key(user)) as { n: number }).n;
+    },
+    earnRelic(user: string, kind: number) {
+      db.prepare('INSERT OR IGNORE INTO relics (user, kind) VALUES (?, ?)').run(key(user), kind);
+    },
+    hasRelic(user: string, kind: number): boolean {
+      return Boolean(db.prepare('SELECT 1 FROM relics WHERE user = ? AND kind = ?').get(key(user), kind));
+    },
     close() {
       db.close();
     },
   };
 }
 
+export type Voucher = { address: string; kind: number; amount: number; nonce: number; issuedAt: number; expiresMs: number; signature: string };
 export type Db = ReturnType<typeof openDb>;

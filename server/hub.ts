@@ -1,10 +1,22 @@
 import { randomInt } from 'node:crypto';
 import type { Db } from './db.ts';
-import { DAILY_SHARD_CAP, createKillGate, dayStart } from './economy.ts';
+import { DAILY_SHARD_CAP, RELIC_ITEMS, VOUCHER_MAX_SHARDS, VOUCHER_TTL_MS, createKillGate, dayStart } from './economy.ts';
+import { perkFor, type Holding } from './holders.ts';
+import { CLAIM_KIND, type Claim } from './voucher.ts';
 import { MAX_PARTY, NAME_RULE, POINTS, type ClientMsg, type Member, type Mode, type ServerMsg } from '../src/net/protocol.ts';
 
 /** One open connection; `user` is set once it has signed in. */
 export type Conn = { send(msg: ServerMsg): void; user?: string };
+
+/** On-chain side of the hub: who signs claims, and how wallets and holdings are checked. */
+export type Economy = {
+  issuer: string;
+  signer: { sign(c: Claim): Uint8Array };
+  verifyLink(address: string, message: string, signature: string): Promise<boolean>;
+  holdings(address: string): Promise<Holding>;
+};
+
+const ADDRESS = /^0x[0-9a-fA-F]{64}$/;
 
 type Party = { id: number; leader: string; members: string[]; session: { mode: Mode; host: string } | null };
 
@@ -12,7 +24,7 @@ type Party = { id: number; leader: string; members: string[]; session: { mode: M
  * Presence, friends, party invites and in-game relay. Accounts and friendships live in the database;
  * who is online, parties and invites live only in memory.
  */
-export function createHub(db: Db, now: () => number = Date.now) {
+export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
   const online = new Map<string, Conn>(); // by lower-case name
   const parties = new Map<number, Party>();
   const partyOf = new Map<string, number>(); // lower-case name -> party id
@@ -93,7 +105,50 @@ export function createHub(db: Db, now: () => number = Date.now) {
     pushParty(p);
   }
 
-  function handle(conn: Conn, m: ClientMsg) {
+  /** Sign a claim for `me`'s wallet, record it, and send it. */
+  function issue(conn: Conn, me: string, address: string, kind: number, amount: number) {
+    const at = now();
+    const claim = { issuer: eco!.issuer, player: address, kind, amount, nonce: Math.max(db.lastNonce(me) + 1, at), expiresMs: at + VOUCHER_TTL_MS };
+    const signature = Buffer.from(eco!.signer.sign(claim)).toString('hex');
+    db.addVoucher(me, { address, kind, amount, nonce: claim.nonce, issuedAt: at, expiresMs: claim.expiresMs, signature });
+    conn.send({ t: 'voucher', kind, amount, nonce: claim.nonce, expiresMs: claim.expiresMs, signature, issuer: eco!.issuer });
+  }
+
+  function resend(conn: Conn, v: { kind: number; amount: number; nonce: number; expiresMs: number; signature: string }) {
+    conn.send({ t: 'voucher', kind: v.kind, amount: v.amount, nonce: v.nonce, expiresMs: v.expiresMs, signature: v.signature, issuer: eco!.issuer });
+  }
+
+  async function linkWallet(conn: Conn, me: string, m: Extract<ClientMsg, { t: 'wallet.link' }>) {
+    const address = String(m.address).toLowerCase();
+    if (!ADDRESS.test(address)) return conn.send({ t: 'err', msg: 'That is not a Sui address.' });
+    const message = String(m.message);
+    if (!message.toLowerCase().includes(address) || !message.includes(me)) return conn.send({ t: 'err', msg: 'The signed message must name your wallet and your account.' });
+    if (!(await eco!.verifyLink(address, message, String(m.signature)))) return conn.send({ t: 'err', msg: 'That signature is not from this wallet.' });
+    const perk = perkFor(await eco!.holdings(address).catch(() => ({ yetis: 0, bestTier: null, lofi: 0n })));
+    db.linkWallet(me, address, perk.dailyCapBonus, now());
+    conn.send({ t: 'wallet', address, perk });
+  }
+
+  function claimShards(conn: Conn, me: string, address: string) {
+    const at = now();
+    const today = db.lastVoucher(me, CLAIM_KIND.shards, dayStart(at));
+    if (today) return today.expiresMs > at ? resend(conn, today) : conn.send({ t: 'err', msg: 'Shards can be claimed once a day.' });
+    const amount = Math.min(db.points(me), VOUCHER_MAX_SHARDS);
+    if (amount <= 0) return conn.send({ t: 'err', msg: 'No shards to claim yet.' });
+    const total = db.debit(me, amount, 'claim', at);
+    conn.send({ t: 'points', total, gained: 0, why: 'claim' });
+    issue(conn, me, address, CLAIM_KIND.shards, amount);
+  }
+
+  function claimRelic(conn: Conn, me: string, address: string, relic: number) {
+    if (!db.hasRelic(me, relic)) return conn.send({ t: 'err', msg: 'That relic has not been found yet.' });
+    const at = now();
+    const pending = db.lastVoucher(me, CLAIM_KIND.relic, 0, relic);
+    if (pending && pending.expiresMs > at) return resend(conn, pending);
+    issue(conn, me, address, CLAIM_KIND.relic, relic);
+  }
+
+  function handle(conn: Conn, m: ClientMsg): void | Promise<void> {
     if (m.t === 'register') {
       if (!NAME_RULE.test(m.user)) return conn.send({ t: 'auth.err', msg: 'Usernames are 3 to 16 letters, numbers or _.' });
       if (typeof m.pass !== 'string' || m.pass.length < 6) return conn.send({ t: 'auth.err', msg: 'Passwords need at least 6 characters.' });
@@ -229,10 +284,26 @@ export function createHub(db: Db, now: () => number = Date.now) {
           if (!gate.allow(String(m.kind), at)) return;
         }
         for (const u of p.members) {
-          const gained = Math.min(n, DAILY_SHARD_CAP - db.earnedSince(u, dayStart(at)));
+          const cap = DAILY_SHARD_CAP + (db.wallet(u)?.capBonus ?? 0);
+          const gained = Math.min(n, cap - db.earnedSince(u, dayStart(at)));
           if (gained > 0) to(u, { t: 'points', total: db.credit(u, gained, String(m.kind), at), gained, why: String(m.kind) });
         }
         return;
+      }
+      case 'story.collect': {
+        const relic = RELIC_ITEMS[String(m.item)];
+        if (relic) db.earnRelic(me, relic);
+        return;
+      }
+      case 'wallet.link':
+        if (!eco) return conn.send({ t: 'err', msg: 'Wallets are not available on this server.' });
+        return linkWallet(conn, me, m);
+      case 'claim.shards':
+      case 'claim.relic': {
+        if (!eco) return conn.send({ t: 'err', msg: 'Claims are not available on this server.' });
+        const wallet = db.wallet(me);
+        if (!wallet) return conn.send({ t: 'err', msg: 'Link a wallet first.' });
+        return m.t === 'claim.shards' ? claimShards(conn, me, wallet.address) : claimRelic(conn, me, wallet.address, Number(m.relic));
       }
       case 'relay': {
         const p = partyFor(me);
@@ -257,7 +328,7 @@ export function createHub(db: Db, now: () => number = Date.now) {
 
   return {
     /** Feed one raw message from a connection. Bad input is ignored. */
-    message(conn: Conn, raw: string) {
+    message(conn: Conn, raw: string): void | Promise<void> {
       let m: ClientMsg;
       try {
         m = JSON.parse(raw);
@@ -265,7 +336,7 @@ export function createHub(db: Db, now: () => number = Date.now) {
         return;
       }
       if (!m || typeof m !== 'object' || typeof (m as { t?: unknown }).t !== 'string') return;
-      handle(conn, m);
+      return handle(conn, m);
     },
     close,
   };

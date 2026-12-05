@@ -1,3 +1,5 @@
+import type { Perk } from '../src/net/protocol.ts';
+
 /** Read-only mainnet check of what Lofi the Yeti gear an address holds: Mystic Yetis and $LOFI. */
 
 export const MYSTIC_YETI = '0xb07b09b016d28f989b6adda8069096da0c0a0ff6490f6e0866858c023b061bee::mystic_yeti::MysticYeti';
@@ -8,7 +10,6 @@ const PERSONAL_KIOSK_CAP = '0x0cb4bcc0560340eb1a1b929cabe56b33fc6449820ec8c1980d
 export const MAINNET_GRAPHQL = 'https://graphql.mainnet.sui.io/graphql';
 
 export type Holding = { yetis: number; bestTier: number | null; lofi: bigint };
-export type Perk = { flurryTint: boolean; yetiCompanion: boolean; dailyCapBonus: number };
 type Query = (query: string) => Promise<any>;
 
 type YetiContents = { type?: { repr?: string }; json?: { attributes?: { map?: { contents?: { key: string; value: string }[] } } } };

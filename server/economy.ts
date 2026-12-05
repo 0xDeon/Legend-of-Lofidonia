@@ -6,6 +6,12 @@ export const EXPEDITION_FOES: Record<string, number> = { ghoul: 17, brute: 2 };
 /** A camp foe comes back this long after it dies (RESPAWN in src/game/enemies.ts). */
 export const FOE_RESPAWN_MS = 35_000;
 
+/** Most shards one wallet may claim on chain per UTC day (Shards.per_player_daily). */
+export const VOUCHER_MAX_SHARDS = 1500;
+export const VOUCHER_TTL_MS = 86_400_000;
+/** Story items that are relics on chain (Relics kinds). */
+export const RELIC_ITEMS: Record<string, number> = { 'Hilt of Dawnsplitter': 1, 'Blade of Dawnsplitter': 2, 'Heart-stone of Dawnsplitter': 3 };
+
 export const dayStart = (at: number) => at - (at % 86_400_000);
 
 /**
