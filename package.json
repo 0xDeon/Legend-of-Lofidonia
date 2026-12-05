@@ -11,6 +11,7 @@
     "server": "node server/index.ts"
   },
   "dependencies": {
+    "@mysten/sui": "^3.1.1",
     "three": "^0.170.0",
     "ws": "^8.18.0"
   },
