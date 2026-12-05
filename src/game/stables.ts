@@ -332,8 +332,8 @@ export function seatRider(rider: Character, body: HorseBody, yaw: number, speed 
   // the reins: hands low and close, a fist apart just over the pommel
   const rx = f.forward.z;
   const rz = -f.forward.x;
-  reinL.copy(f.seat).addScaledVector(f.forward, 0.4).add(hip.set(-rx * 0.1, 0.13, -rz * 0.1));
-  reinR.copy(f.seat).addScaledVector(f.forward, 0.4).add(hip.set(rx * 0.1, 0.13, rz * 0.1));
+  reinL.copy(f.seat).addScaledVector(f.forward, 0.34).add(hip.set(-rx * 0.09, 0.07, -rz * 0.09));
+  reinR.copy(f.seat).addScaledVector(f.forward, 0.34).add(hip.set(rx * 0.09, 0.07, rz * 0.09));
   rider.setStirrups({ l: f.l, r: f.r, forward: f.forward, handL: reinL, handR: reinR, lean: sp.pitch });
 }
 

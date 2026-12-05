@@ -464,6 +464,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   let stirrups: Ride | null = null;
   const kneePole = new THREE.Vector3();
   const SIDE_AXIS = new THREE.Vector3(1, 0, 0);
+  /** Riding: how far (rad) the feet tip toes-up in the stirrups. */
+  const HEELS_DOWN = -0.35;
   const tq = new THREE.Quaternion();
   const tp = new THREE.Quaternion();
   const tm = new THREE.Quaternion();
@@ -542,7 +544,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     if (g.idle) g.idle.timeScale = 1;
     // stop an emote or fidget when we start moving
     if (speed > 0.6 && overlayOn && overlayCancels) endOverlay();
-    if (speed < 0.25 && !overlayOn) {
+    // no shrugs or chatter in the saddle
+    if (speed < 0.25 && !overlayOn && !stirrups) {
       idleTime += 1 / 60;
       if (idleTime > nextFidget && FIDGETS.length) {
         idleTime = 0;
@@ -919,6 +922,9 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
           // the knee goes well out to the side (and a little forward) so the leg wraps the barrel
           kneePole.copy(thigh.getWorldPosition(kneePole)).addScaledVector(stirrups.forward, 0.8).add(kneeSide.copy(target).sub(thigh.getWorldPosition(kneeTmp)).setY(0).normalize().multiplyScalar(1.0));
           reach(thigh, calf, foot, target, kneePole);
+          // heels down in the stirrup: the foot tipped toes-up
+          root.updateMatrixWorld(true);
+          turnInModel(foot, SIDE_AXIS, HEELS_DOWN);
         }
       }
 

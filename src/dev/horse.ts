@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { createCharacter } from '../characters/character';
 import type { Species } from '../data/types';
 import { makeHorse, seatRider } from '../game/stables';
+import { HEROES } from '../data/roster';
 
 const q = new URLSearchParams(location.search);
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -31,9 +32,11 @@ rig.drive(Number(q.get('speed') ?? 0), Number(q.get('drag') ?? 1));
 let rider: Awaited<ReturnType<typeof createCharacter>> | null = null;
 const model = q.get('rider');
 if (model) {
-  const sp = { id: 'x', name: 'x', model, height: Number(q.get('h') ?? 2.35), lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#fff', '#fff'] }] } as Species;
+  // the roster's own hero when there is one (its clips and stance), else a bare stand-in
+  const sp = HEROES.find((h) => h.model === model) ?? { id: 'x', name: 'x', model, height: Number(q.get('h') ?? 2.35), lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#fff', '#fff'] }] } as Species;
   rider = await createCharacter(sp, sp.skins[0]);
   scene.add(rider.root);
+  Object.assign(window, { __rider: rider });
 }
 function step(dt: number) {
   rig.update(dt);
