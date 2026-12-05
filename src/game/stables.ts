@@ -93,7 +93,7 @@ export function horseWithers(height: number) {
 
 /** How far below the seat the stirrups hang for a rider of `height`: the legs bent a little. */
 export function stirrupDrop(height: number) {
-  return height * 0.32;
+  return height * 0.27;
 }
 
 /**
@@ -268,9 +268,9 @@ export async function makeHorse(): Promise<{ rig: HorseRig; body: HorseBody }> {
         (passenger as unknown as THREE.Object3D).getWorldPosition(seat);
         seat.y += 0.04;
         right.set(fwd.z, 0, -fwd.x);
-        l.copy(seat).addScaledVector(right, -(half * k + 0.12)).addScaledVector(fwd, 0.06);
+        l.copy(seat).addScaledVector(right, -(half * k + 0.12)).addScaledVector(fwd, 0.14);
         l.y -= drop;
-        r.copy(seat).addScaledVector(right, half * k + 0.12).addScaledVector(fwd, 0.06);
+        r.copy(seat).addScaledVector(right, half * k + 0.12).addScaledVector(fwd, 0.14);
         r.y -= drop;
       }
       return { seat, forward: fwd, l, r };
@@ -329,11 +329,11 @@ export function seatRider(rider: Character, body: HorseBody, yaw: number, speed 
     // root = seat - (pelvis - root): the hips land on the seat, a little above the leather
     rider.root.position.sub(hip.sub(rootAt)).add(hip.set(0, 0.07, 0));
   }
-  // the reins: just ahead of the pommel, either side of the withers
+  // the reins: hands low and close, a fist apart just over the pommel
   const rx = f.forward.z;
   const rz = -f.forward.x;
-  reinL.copy(f.seat).addScaledVector(f.forward, 0.42).add(hip.set(-rx * 0.12, 0.2, -rz * 0.12));
-  reinR.copy(f.seat).addScaledVector(f.forward, 0.42).add(hip.set(rx * 0.12, 0.2, rz * 0.12));
+  reinL.copy(f.seat).addScaledVector(f.forward, 0.4).add(hip.set(-rx * 0.1, 0.13, -rz * 0.1));
+  reinR.copy(f.seat).addScaledVector(f.forward, 0.4).add(hip.set(rx * 0.1, 0.13, rz * 0.1));
   rider.setStirrups({ l: f.l, r: f.r, forward: f.forward, handL: reinL, handR: reinR, lean: sp.pitch });
 }
 

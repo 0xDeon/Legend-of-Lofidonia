@@ -44,7 +44,7 @@ test('each horse is sized to its rider: withers at nine tenths of the rider, a p
   expect(horseWithers(0.9)).toBe(1.5);
 });
 
-test("stirrups hang for the rider's legs", () => {
-  expect(stirrupDrop(1.75)).toBeCloseTo(0.56);
+test("stirrups ride short enough to bend the knee: thigh along the barrel, lower leg hanging below", () => {
+  expect(stirrupDrop(1.75)).toBeCloseTo(0.4725);
   expect(stirrupDrop(2.1)).toBeGreaterThan(stirrupDrop(1.75));
 });
