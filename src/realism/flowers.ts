@@ -359,7 +359,10 @@ function layer(q: number, cap: number, o: Parameters<typeof createFlowerField>[0
 
   const Hs = float(t.H).mul(sc);
   const hN = positionGeometry.y.div(t.H).clamp(0, 1.2);
-  const off = bend.mul(hN.mul(hN)).mul(Hs);
+  // the heads swing on their own, a beat behind the stem: downwind with the gusts, and a slow sway across it
+  const across = vec2(o.windDir.y.negate(), o.windDir.x);
+  const swing = o.windDir.mul(sin(time.mul(h2.mul(0.8).add(1.5)).add(h1.mul(20.0))).mul(0.05).add(gust.mul(0.07))).add(across.mul(sin(time.mul(h3.mul(0.6).add(1.1)).add(h2.mul(13.0))).mul(0.04)));
+  const off = bend.mul(hN.mul(hN)).add(swing.mul(smoothstep(0.65, 1.0, hN))).mul(Hs);
   const local = rot(positionGeometry).mul(sc);
   const root = vec3(xz.x, ground.sub(0.02), xz.y);
   const mat = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide });

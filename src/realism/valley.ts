@@ -19,7 +19,8 @@ import { createTrails } from './trails';
 import { mirrorPass } from './mirror';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
-import { hazeFog, translucent } from './atmosphere';
+import { createShafts, hazeFog, translucent } from './atmosphere';
+import { createPollen } from './drift';
 import { toonFill, toonLevel } from '../characters/toon';
 import { ALPINE, DEADWOOD, DESERT, MARSH } from './biomes';
 import type { TreeModel } from './forest';
@@ -290,6 +291,9 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   unmirrored(grove.group);
 
   const updaters: { update(cam: THREE.Vector3): void }[] = [forest, ...biomeForests, grove, ...fields];
+
+  const pollen = mood === 'night' ? null : createPollen({ count: Q.post ? 700 : 300, box: 24, sunDir: sunDirU, sunColor: sunColU, windDir });
+  if (pollen) scene.add(pollen.sprite);
   const rr = rng(9);
   const rockSpots: RockSpot[] = [];
   for (let i = 0; i < Math.round(40 * props); i++) {
@@ -349,6 +353,21 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     // the light the plants' translucency reads: dimmed with the key light, so leaves never glow by moonlight
     sunColU.value.copy(sun.color).multiplyScalar(Math.min(1, M.sun / 3.2));
     scene.fogNode = hazeFog({ sky: hdr, sunDir: sunDirU, sunColor: sunColU, heightTex, extent: EXT, falloff: 0.09, ...M.haze, brightness: scene.backgroundIntensity });
+    // beams through the gaps in the cherry crowns, for the falling petals to drift through
+    if (mood !== 'night') {
+      const r = rng(907);
+      const spots = Array.from({ length: Q.post ? 14 : 7 }, () => {
+        const a = r() * Math.PI * 2;
+        const d = Math.sqrt(r()) * GROVE.r * 0.8;
+        const x = GROVE.x + Math.cos(a) * d;
+        const z = GROVE.z + Math.sin(a) * d;
+        return { x, z, y: heightAt(x, z) };
+      });
+      const shafts = createShafts({ spots, sunDir: sunDir, tint: sun.color.clone().lerp(new THREE.Color(1, 0.9, 0.75), 0.5), strength: mood === 'golden' ? 0.09 : 0.06 });
+      shafts.name = 'shafts';
+      unmirrored(shafts);
+      scene.add(shafts);
+    }
   });
 
   const wildlife = createWildlife({ heightAt, meadow: (x, z) => 1 - biomeAt(x, z).desert, snow: (x, z) => biomeAt(x, z).alpine, waterLevel: -100 }, []);
@@ -408,6 +427,10 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       hub.update(t, dt, windNow, camera as THREE.PerspectiveCamera | undefined, env.night);
       wildlife.update(t, dt, focus, env, windNow, camera as THREE.PerspectiveCamera | undefined);
       if (night && camera) night.update(dt, camera);
+      if (pollen) {
+        pollen.fade.value = (1 - Math.min(1, env.rain * 2)) * (1 - env.snow);
+        pollen.resize(innerHeight);
+      }
     },
   };
 }

@@ -155,9 +155,11 @@ function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0]) {
   const xv = varying(x);
   const rib = float(1).add(pow(float(1).sub(abs(xv)), 8.0).mul(0.28));
   const streak = sin(xv.mul(11.0).add(varying(h2).mul(30.0))).mul(0.05).add(0.95);
-  mat.colorNode = varying(col).mul(rib).mul(streak);
+  // gusts lay the blades over and show their paler, glossier undersides: bands of silver roll downwind
+  const sheen = varying(gust.mul(smoothstep(0.2, 0.9, t)));
+  mat.colorNode = mix(varying(col).mul(rib).mul(streak), vec3(0.42, 0.46, 0.3), sheen.mul(0.22));
   // sheen toward the tip, matte at the root
-  mat.roughnessNode = mix(0.9, 0.62, varying(t));
+  mat.roughnessNode = mix(0.9, 0.62, varying(t)).sub(sheen.mul(0.22));
   mat.metalness = 0;
   // light through the blade when looking toward the sun
   translucent(mat, varying(t).mul(0.55), 3, 0.15);
