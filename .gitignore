@@ -13,3 +13,5 @@ assets/audio/
 assets/animals/
 assets/terrain/
 server/data/
+move/*/build/
+.secrets/
