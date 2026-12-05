@@ -927,19 +927,16 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         prevYaw = player.yaw;
         prevSpeed = player.speed;
         if (aiming) {
-          // archer's stance: side-on, bow shoulder toward the mark, so the bow and the draw are in view
-          hero.root.rotation.y = player.yaw + 1.1;
+          // archer's stance: the aim rig turns the body side-on, bow shoulder toward the mark
           camera.getWorldDirection(aimDir);
           hero.setAim({ dir: aimDir, draw });
         } else hero.setAim(null);
         hero.update(t < stopUntil ? dt * 0.05 : dt);
         if (weapon === 'bow' && player.mode !== 'swim') {
           hero.root.updateMatrixWorld(true);
-          if (aiming) {
-            const hand = hero.root.getObjectByName('hand_l')!.getWorldPosition(new THREE.Vector3());
-            const nock = hero.root.getObjectByName('hand_r')!.getWorldPosition(new THREE.Vector3());
-            bow.hold(hand, aimDir, nock, t - lastShot > 0.25);
-          } else {
+          const held = hero.bowPose();
+          if (held) bow.hold(held, t - lastShot > 0.25);
+          else {
             bowFacing.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
             const back = hero.root.getObjectByName('spine_03')!.getWorldPosition(new THREE.Vector3()).addScaledVector(bowFacing, -0.24);
             bow.sling(back, bowFacing);

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { createClimbRig, reach, type ClimbFrame } from './climb';
-import { createAimRig, type AimFrame } from './archer';
+import { createAimRig, type AimFrame, type BowPose } from './archer';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -8,6 +8,7 @@ import type { Skin, Species } from '../data/types';
 import { addShellFur } from './fur';
 import { applyToon } from './toon';
 import { createSecondaryMotion, faceForward, gaitBlend, type Drive } from './motion';
+import { createDeathLayer, type DeathBlow } from './death';
 
 export type ClipKind =
   | 'idle' | 'walk' | 'run' | 'attack' | 'swim' | 'swimIdle' | 'crouch' | 'crawl' | 'roll' | 'jump' | 'punch' | 'fall';
@@ -148,6 +149,33 @@ function stridePhase(clip: THREE.AnimationClip, rig: THREE.Object3D | null): num
   phaseCache.set(clip, p);
   return p;
 }
+const headingCache = new WeakMap<THREE.AnimationClip, number>();
+/**
+ * Which way a death clip drops the body: from the hips at the start to the head at the end, as an angle about +y
+ * in the rig's own space (0 = +z, its facing).
+ */
+function fallHeading(clip: THREE.AnimationClip, rig: THREE.Object3D): number {
+  let h = headingCache.get(clip);
+  if (h !== undefined) return h;
+  h = Math.PI;
+  const pelvis = rig.getObjectByName('pelvis');
+  const head = rig.getObjectByName('Head');
+  if (pelvis && head) {
+    const mixer = new THREE.AnimationMixer(rig);
+    mixer.clipAction(clip).play();
+    mixer.setTime(0);
+    rig.updateMatrixWorld(true);
+    const a = rig.worldToLocal(pelvis.getWorldPosition(new THREE.Vector3()));
+    mixer.setTime(clip.duration - 1e-3);
+    rig.updateMatrixWorld(true);
+    const b = rig.worldToLocal(head.getWorldPosition(new THREE.Vector3())).sub(a);
+    if (Math.hypot(b.x, b.z) > 1e-3) h = Math.atan2(b.x, b.z);
+    mixer.stopAllAction();
+    mixer.uncacheRoot(rig);
+  }
+  headingCache.set(clip, h);
+  return h;
+}
 const speedCache = new WeakMap<THREE.AnimationClip, number>();
 /**
  * How fast a gait clip's feet travel over the ground at normal playback, in library metres per second:
@@ -233,10 +261,19 @@ export type Character = {
    * `lean` radians forward (into speed, and as the horse moves under it); null to stop.
    */
   setStirrups(s: Ride | null): void;
-  /** Drawing a bow: arms posed along `frame.dir` (null to stop). */
+  /** Drawing a bow: arms posed along `frame.dir` (null to stop; the pose eases out). */
   setAim(frame: AimFrame | null): void;
+  /** Where the bow is held this frame (after `update`), or null when it is not up. */
+  bowPose(): BowPose | null;
   /** Close a hand into a fist around a held weapon (the animation clips leave fingers open). */
   setGrip(side: 'l' | 'r', on: boolean): void;
+  /**
+   * Die: play death clip `name` (from `from` seconds, at `rate`) with the blow's weight on top: the body whips
+   * away from it, turns to fall along it, lands without going through the ground, bounces and settles.
+   */
+  die(name: string, blow: DeathBlow, rate?: number, from?: number): void;
+  /** Back on its feet (a respawn). */
+  revive(): void;
   /** Brief red hit flash. */
   flash(): void;
   /** Let go of the current locking clip early (fades back to the loops), e.g. moving out of a swing's recovery. */
@@ -705,6 +742,9 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
   let lift = 0;
   let grounding = true;
+  const restX = model.position.x;
+  const restZ = model.position.z;
+  const death = createDeathLayer(model, root, species.height);
   let flashT = 0;
   const flashMats: THREE.MeshStandardMaterial[] = [];
   model.traverse((o) => {
@@ -842,6 +882,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       return emoteAction !== null;
     },
     update(dt) {
+      // a body that has come to rest costs nothing more
+      if (death.settled) return;
       strideT += dt;
       stride = 1 + Math.sin(strideT * 0.41 + seedN) * 0.045 + Math.sin(strideT * 0.97 + seedN * 2) * 0.02;
       blend(dt);
@@ -849,10 +891,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       for (const f of furs) f.update(furT);
       mixer.update(dt);
       drive.gait = 1 - overlayW;
-      secondary?.apply(dt, drive);
+      if (!death.active) secondary?.apply(dt, drive);
       if (climbFrame && climbRig) climbRig.apply(climbFrame, climbMove ? 0.6 : 1);
-      else if (aimFrame && aimRig) aimRig.apply(aimFrame);
-      if (grounding && !climbFrame) plantFeet();
+      else if (!death.active) aimRig?.apply(aimFrame, dt);
+      if (grounding && !climbFrame && !death.active) plantFeet();
       if (stirrups) {
         // the torso leans over the horse's neck as it goes faster, and gives as the horse moves under it
         root.updateMatrixWorld(true);
@@ -885,6 +927,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
         const k = flashT / 0.18;
         for (const m of flashMats) m.emissive.copy(m.userData.baseEmissive).lerp(new THREE.Color('#ff3b2f'), k);
       }
+      if (death.active) {
+        death.apply(dt, restX, restZ, baseY);
+        return;
+      }
       if (!feet.length) return;
       if (!grounding) {
         lift += (0 - lift) * Math.min(1, dt * 8);
@@ -897,6 +943,22 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     },
     flash() {
       flashT = 0.18;
+    },
+    die(name, blow, rate = 1, from = 0) {
+      const clip = clipByName.get(name);
+      if (!clip) return;
+      aimFrame = null;
+      oneShot(name, rate, true, true);
+      if (from > 0 && overlay) overlay.time = Math.min(from, clip.duration * 0.6);
+      death.start(blow, fallHeading(clip, phaseRig ?? model), lift);
+    },
+    revive() {
+      if (!death.active) return;
+      death.stop();
+      model.position.x = restX;
+      model.position.z = restZ;
+      holdOverlay = false;
+      endOverlay();
     },
     setGrip() {},
     setGrounding(on: boolean) {
@@ -925,6 +987,9 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     },
     setAim(frame) {
       aimFrame = frame;
+    },
+    bowPose() {
+      return aimRig?.pose() ?? null;
     },
     dispose() {
       mixer.stopAllAction();

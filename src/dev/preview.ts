@@ -28,10 +28,16 @@ const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 10
 if (q.get('feet')) {
   camera.position.set(0, 0.06, h * 0.75);
   camera.lookAt(0, 0.1, 0);
+} else if (q.get('cam')) {
+  // ?cam=azimuth,elevation,distance,lookHeight (radians, metres): orbit the character
+  const [az, el, d, ly] = q.get('cam')!.split(',').map(Number);
+  camera.position.set(Math.sin(az) * Math.cos(el) * d, ly + Math.sin(el) * d, Math.cos(az) * Math.cos(el) * d);
+  camera.lookAt(0, ly, 0);
 } else {
   camera.position.set(0, h * 0.3, h * 2.6);
   camera.lookAt(0, h * 0.45, 0);
 }
+(window as unknown as { __cam: THREE.Camera }).__cam = camera;
 const STY: Record<string, Record<string, string>> = { yeti_warrior: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run' }, frosty_yeti: { idle: 'Idle_Loop', walk: 'Mutant_Walk', run: 'Jog_Fwd_Loop' }, kelvin: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Sprint_Loop' }, paladin: { idle: 'Loco_IdleB', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' }, goblin: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' } };
 const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, sink: Number(q.get('sink') ?? 0), name: 'x', lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#ffffff', '#ffffff'] }], clips: { ...STY[(q.get('m') ?? '').replace('chars/', '')], ...(q.get('idle') ? { idle: q.get('idle')! } : {}), ...(q.get('run') ? { run: q.get('run')! } : {}) } } as Species;
 const c = await createCharacter(species, species.skins[0]);
@@ -77,13 +83,11 @@ const bowRig = aimDraw !== null ? (await import('../game/bow')).createBow(scene)
 const aimYaw = Number(q.get('yaw') ?? 0);
 const aimDir = new THREE.Vector3(Math.sin(aimYaw), 0.05, Math.cos(aimYaw)).normalize();
 renderer.setAnimationLoop(() => {
-  if (bowRig) c.setAim({ dir: aimDir, draw: Number(aimDraw) });
+  if (bowRig) c.setAim({ dir: aimDir, draw: (window as unknown as { __draw?: number }).__draw ?? Number(aimDraw) });
   if (!t && !rest) c.update(clock.getDelta());
   if (bowRig) {
-    c.root.updateMatrixWorld(true);
-    const hand = c.root.getObjectByName('hand_l')!.getWorldPosition(new THREE.Vector3());
-    const nock = c.root.getObjectByName('hand_r')!.getWorldPosition(new THREE.Vector3());
-    bowRig.hold(hand, aimDir, nock, true);
+    const held = c.bowPose();
+    if (held) bowRig.hold(held, true);
     bowRig.update(0, 0.0001, () => -10, () => false);
   }
   renderer.render(scene, camera);
