@@ -1,0 +1,47 @@
+{
+  "mock_lofi": {
+    "packageId": "0xaa334a2a36bed13b61e66158f7993e05a2e15171cf9c3860ab7f615ca98cf887",
+    "digest": "5hskFuJFfdZHiwzTRB67waF7dwzLtMnX1CwUqt86ZEjo",
+    "objects": {
+      "UpgradeCap": "0xc4773071d66bc1a7a8661b056a0b365f930852d3fdf7138bbb0a6e84ae71205c",
+      "Currency<LOFI>": "0xd557c8267ed0b68a8effb1589561b498feb654a4ed468d0aac34d31050283ed9",
+      "MetadataCap<LOFI>": "0xd856573ddbcbbd59e53136b034bedcceba0f13ebdde5ac020466e9a644df05dc",
+      "Faucet": "0xeae37b916ec7cfecf02789664df401b2063aa63987fcc76e430d4f95eaf9b5ed"
+    }
+  },
+  "lophidonia": {
+    "packageId": "0xb19ee7a8432ff43357896a9e98892abeac62b51cd112c98ca2333fe6c45e1575",
+    "digest": "D21mREzo5yyrHeQuhMreyzqc367h4apMFPfCpukrtvcM",
+    "objects": {
+      "MetadataCap<SHARD>": "0x1b2ef0e9571f670e8d59a2ec674ad32b5b5f58177e076f20d4ffc34ae2abb7e4",
+      "UpgradeCap": "0x1e5c6367d32caf122000a7cfe43946c5ff44566b6ba09dd73c04215fe2f37b39",
+      "Shop": "0x4194189e9c176cfd021cad4d4ac21fbb30a743463d2ce9b92d414d249c3bf3e4",
+      "Shards": "0x529044e55a712cc9bf87afa8bb198e332a736ceb44e075cf0e7682720cb46de2",
+      "TransferPolicyCap<Horse>": "0x5ba125a449495b0e28d25b4bca9bb2fc55c58bed5c37a74777030d95bc89f897",
+      "Currency<SHARD>": "0x5babab30f51fb37904a41ca65423f369e72594efaa53d16667472290bf35c173",
+      "Publisher": [
+        "0x848d0d649ef4a4b069d17e29072723834d81d4fa60b8dcd83096fade8595f154",
+        "0xfc3aad2691446a4e9a3fb15816d14d00578c5fb3a055e7d2358905d8c2b2947b"
+      ],
+      "TransferPolicyCap<Cosmetic>": "0x94d7a3abbb77d73c58caba5667fa949172f053290e4e3e243e017b5e7662aff0",
+      "TransferPolicy<Horse>": "0x9af70909628847d711c1e209dbcf9fbbc90cf1424940c97803ac9012997c3837",
+      "TransferPolicy<Cosmetic>": "0x9f24a45212ba43c5060be386f3401d631b27c4c6b18f9ff57259891e595a4f31",
+      "AdminCap": "0xc1645080bc15d23a5d0d2d07a038a9814143e5d53de25529d94b983bfc7ff65b",
+      "Relics": "0xc76d791660db5f91f08ad9a830bab9221fc17784ff23c8c9cbd517c6db111c92"
+    }
+  },
+  "setup": {
+    "digest": "34UKobLUz3fcxTEZ8aaBhyMqc16v8yMs3RiiYStTeUxZ",
+    "signerPublicKey": "87903bfb2ddbbd9a0055383ee4606542271da9773792f227405d6dac585a0b7a",
+    "objects": {
+      "DisplayCap<Cosmetic>": "0x0dc935a8d31a322a7bf3388c2356c94a620520734ce66bf3b42f33cbd2ba3ecb",
+      "DisplayCap<Relic>": "0x1ef22e4d7832697a60b289dbe9de4fc0c40f64645b0c9ccf909ed269b5b5a7b3",
+      "Display<Horse>": "0x285ec907f20a4a6d1f7a91f20bbfe34817e6a449d5ef083da8da69f42c8f3379",
+      "Display<Relic>": "0x2a3e2568b6e13f99fcca22f99aca47fa8185a6d878941c224ace4d5b60653a57",
+      "Issuer": "0x3679657ce229ad03660fb6055c919ef8a3cdb80849cdc1636712caeb4e4e5870",
+      "Vault<LOFI>": "0x4634444d41279d57628bcb5f33c71651ce3f1fdd99ec5b07450bca185caddb9a",
+      "Display<Cosmetic>": "0x5dcedacc1c9ba98f0dd0aedfccda07d995f1e8754d465ec6a0f382e82017ce05",
+      "DisplayCap<Horse>": "0x7c0a2fc798eeab4085fed5b58b1a03f9f78f3389397fefde3bccc2d0c1756197"
+    }
+  }
+}
