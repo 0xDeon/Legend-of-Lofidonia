@@ -40,3 +40,24 @@ test('the field follows the player, keeping prints where they were; a long jump 
   t.update(0, new THREE.Vector3(0, 0, 0));
   expect(t.depthAt(1, 0)).toBe(0);
 });
+
+test('prints never reach the field edge, so the clamped texture cannot smear them across the map', () => {
+  const t = createTrails(64, 8);
+  t.stamp(7.95, 0, 0.5);
+  t.stamp(0, 0, 0.5);
+  // a shift that carries the middle print out to the field's edge
+  t.update(0, new THREE.Vector3(7.9, 0, 1.5));
+  t.update(0.2, new THREE.Vector3(7.9, 0, 1.5));
+  const d = t.texture.image.data as Uint16Array;
+  const n = 64;
+  for (let k = 0; k < n; k++) for (const idx of [k, (n - 1) * n + k, k * n, k * n + n - 1]) expect(d[idx]).toBe(0);
+});
+
+test('the texture follows the field at once when it recentres', () => {
+  const t = createTrails(256, 32);
+  t.stamp(1, 0, 0.3);
+  t.update(0.2, at);
+  const v = t.texture.version;
+  t.update(0, new THREE.Vector3(12, 0, 0));
+  expect(t.texture.version).toBeGreaterThan(v);
+});

@@ -16,6 +16,7 @@ import { loadSky, SKIES } from './sky';
 import { createNightSky, navyNight } from './nightSky';
 import { createRipples, createSplashes } from './ripples';
 import { createTrails } from './trails';
+import { mirrorPass } from './mirror';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
 import { hazeFog, translucent } from './atmosphere';
@@ -267,20 +268,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   if (Q.post && !(import.meta.env.DEV && new URLSearchParams(location.search).get('mirror') === '0')) {
     const mirror = reflector({ resolutionScale: 0.5, bounces: false });
     mirror.target.rotateX(-Math.PI / 2);
-    // the mirror's own render reuses this frame's shadow maps instead of drawing every cascade again
-    const base = mirror.reflector as unknown as { updateBefore(frame: unknown): unknown };
-    const drawMirror = base.updateBefore.bind(base);
-    base.updateBefore = (frame) => {
-      const casters = [sun, ...(csm as unknown as { lights: THREE.DirectionalLight[] }).lights];
-      const was = casters.map((l) => l.shadow.autoUpdate);
-      for (const l of casters) l.shadow.autoUpdate = false;
-      try {
-        return drawMirror(frame);
-      } finally {
-        casters.forEach((l, i) => (l.shadow.autoUpdate = was[i]));
-      }
-    };
-    water.add(mirror.target);
+    mirrorPass(mirror, () => [sun, ...(csm as unknown as { lights: THREE.DirectionalLight[] }).lights]);
     mirror.uvNode = mirror.uvNode!.add(slope.mul(0.04));
     waterHigh = waterMaterial();
     const facing = max(dot(waterNormal, positionViewDirection), 0);

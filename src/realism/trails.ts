@@ -53,7 +53,8 @@ export function createTrails(size = 256, extent = 32) {
         for (let di = -R; di <= R; di++) {
           const i = Math.round(ci) + di;
           const j = Math.round(cj) + dj;
-          if (i < 0 || j < 0 || i >= n || j >= n) continue;
+          // never the outermost cells: the texture clamps to them across the whole map
+          if (i < 1 || j < 1 || i >= n - 1 || j >= n - 1) continue;
           const d = Math.hypot(i - ci, j - cj) * cell;
           const v = smooth(edge, r, d);
           const k = j * n + i;
@@ -79,10 +80,12 @@ export function createTrails(size = 256, extent = 32) {
         if (Math.abs(dx) < n && Math.abs(dz) < n)
           for (let j = Math.max(0, -dz); j < Math.min(n, n - dz); j++)
             for (let i = Math.max(0, -dx); i < Math.min(n, n - dx); i++) out[j * n + i] = field[(j + dz) * n + i + dx];
+        for (let k = 0; k < n; k++) out[k] = out[(n - 1) * n + k] = out[k * n] = out[k * n + n - 1] = 0;
         field = out;
         centre.value.x += dx * cell;
         centre.value.y += dz * cell;
-        dirty = true;
+        // at once: the shader reads the field against the new centre from this frame on
+        upload();
       }
       sinceFade += dt;
       if (sinceFade >= 0.5) {
