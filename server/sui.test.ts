@@ -22,7 +22,7 @@ test('the economy loads from the deployment file and the signer key, or not at a
   expect(loadEconomy(root, 'testnet')).toBeUndefined();
   mkdirSync(join(root, 'deployments'));
   mkdirSync(join(root, '.secrets'));
-  writeFileSync(join(root, 'deployments', 'testnet.json'), JSON.stringify({ setup: { objects: { Issuer: '0x' + '11'.repeat(32) } } }));
+  writeFileSync(join(root, 'deployments', 'testnet.json'), JSON.stringify({ lophidonia: { packageId: '0x' + 'b1'.repeat(32) }, setup: { objects: { Issuer: '0x' + '11'.repeat(32) } } }));
   writeFileSync(join(root, '.secrets', 'signer.key'), '07'.repeat(32));
   const eco = loadEconomy(root, 'testnet')!;
   expect(eco.issuer).toBe('0x' + '11'.repeat(32));

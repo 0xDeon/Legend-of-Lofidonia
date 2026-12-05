@@ -11,14 +11,22 @@ const signer = createSigner(Buffer.alloc(32, 7));
 let db: ReturnType<typeof openDb>;
 afterEach(() => db?.close());
 
+const sponsored: { sender: string; kind: string }[] = [];
+
 function setup(holding = { yetis: 0, bestTier: null as number | null, lofi: 0n }) {
   db = openDb(':memory:');
+  sponsored.length = 0;
   const clock = { t: Date.UTC(2026, 11, 5, 12) };
   const eco: Economy = {
     issuer: ISSUER,
     signer,
     verifyLink: async (_address, _message, signature) => signature === 'good',
     holdings: async () => holding,
+    sponsor: async (sender, kind) => {
+      if (kind === 'bad') throw new Error('shop::steal is not sponsored.');
+      sponsored.push({ sender, kind });
+      return { bytes: 'tx-bytes', signature: 'sponsor-sig' };
+    },
   };
   const hub = createHub(db, () => clock.t, eco);
   const inbox: ServerMsg[] = [];
@@ -91,4 +99,22 @@ test('a Yeti holder earns more shards per day', async () => {
     clock.t += 1000;
   }
   expect(last('points')?.total).toBe(2000);
+});
+
+test('the game pays gas only for a linked wallet, only for allowed actions, and only so often', async () => {
+  const { say, last, clock } = setup();
+  await say({ t: 'sponsor', kind: 'k' });
+  expect(last('err')?.msg).toMatch(/wallet/);
+  await link(say);
+  await say({ t: 'sponsor', kind: 'bad' });
+  expect(last('err')?.msg).toMatch(/not sponsored/);
+  await say({ t: 'sponsor', kind: 'k' });
+  expect(last('sponsored')).toEqual({ t: 'sponsored', bytes: 'tx-bytes', signature: 'sponsor-sig' });
+  expect(sponsored).toEqual([{ sender: WALLET, kind: 'k' }]);
+  for (let i = 0; i < 40; i++) await say({ t: 'sponsor', kind: 'k' });
+  expect(sponsored.length).toBe(30);
+  expect(last('err')?.msg).toMatch(/too many/i);
+  clock.t += 3_600_000;
+  await say({ t: 'sponsor', kind: 'k' });
+  expect(sponsored.length).toBe(31);
 });

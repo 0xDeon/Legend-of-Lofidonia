@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { Db } from './db.ts';
-import { DAILY_SHARD_CAP, RELIC_ITEMS, VOUCHER_MAX_SHARDS, VOUCHER_TTL_MS, createKillGate, dayStart } from './economy.ts';
+import { DAILY_SHARD_CAP, RELIC_ITEMS, SPONSOR_PER_HOUR, VOUCHER_MAX_SHARDS, VOUCHER_TTL_MS, createKillGate, dayStart } from './economy.ts';
 import { perkFor, type Holding } from './holders.ts';
 import { CLAIM_KIND, type Claim } from './voucher.ts';
 import { MAX_PARTY, NAME_RULE, POINTS, type ClientMsg, type Member, type Mode, type ServerMsg } from '../src/net/protocol.ts';
@@ -14,6 +14,8 @@ export type Economy = {
   signer: { sign(c: Claim): Uint8Array };
   verifyLink(address: string, message: string, signature: string): Promise<boolean>;
   holdings(address: string): Promise<Holding>;
+  /** Gas-sponsor a transaction kind for `sender`; throws with the reason when refused. */
+  sponsor(sender: string, kind: string): Promise<{ bytes: string; signature: string }>;
 };
 
 const ADDRESS = /^0x[0-9a-fA-F]{64}$/;
@@ -31,6 +33,7 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
   const invites = new Map<string, Set<string>>(); // invitee (lower) -> inviter display names
   const heroes = new Map<string, string>(); // each player's chosen hero follows them from party to party
   const lastScores = new Map<string, number[]>(); // recent score times per player, to cap spam
+  const sponsorTimes = new Map<string, number[]>(); // recent sponsored transactions per player
   const killGates = new Map<string, ReturnType<typeof createKillGate>>(); // per host, kept across sessions so restarting does not refill the camps
   let nextParty = 1;
   const k = (n: string) => n.toLowerCase();
@@ -146,6 +149,20 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
     const pending = db.lastVoucher(me, CLAIM_KIND.relic, 0, relic);
     if (pending && pending.expiresMs > at) return resend(conn, pending);
     issue(conn, me, address, CLAIM_KIND.relic, relic);
+  }
+
+  async function sponsor(conn: Conn, me: string, address: string, kind: string) {
+    const at = now();
+    const recent = (sponsorTimes.get(k(me)) ?? []).filter((t) => at - t < 3_600_000);
+    if (recent.length >= SPONSOR_PER_HOUR) return conn.send({ t: 'err', msg: 'Too many transactions this hour; try again later.' });
+    try {
+      const r = await eco!.sponsor(address, kind);
+      recent.push(at);
+      sponsorTimes.set(k(me), recent);
+      conn.send({ t: 'sponsored', bytes: r.bytes, signature: r.signature });
+    } catch (e) {
+      conn.send({ t: 'err', msg: e instanceof Error ? e.message : 'Could not sponsor that transaction.' });
+    }
   }
 
   function handle(conn: Conn, m: ClientMsg): void | Promise<void> {
@@ -299,10 +316,12 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
         if (!eco) return conn.send({ t: 'err', msg: 'Wallets are not available on this server.' });
         return linkWallet(conn, me, m);
       case 'claim.shards':
-      case 'claim.relic': {
-        if (!eco) return conn.send({ t: 'err', msg: 'Claims are not available on this server.' });
+      case 'claim.relic':
+      case 'sponsor': {
+        if (!eco) return conn.send({ t: 'err', msg: 'The chain is not available on this server.' });
         const wallet = db.wallet(me);
         if (!wallet) return conn.send({ t: 'err', msg: 'Link a wallet first.' });
+        if (m.t === 'sponsor') return sponsor(conn, me, wallet.address, String(m.kind));
         return m.t === 'claim.shards' ? claimShards(conn, me, wallet.address) : claimRelic(conn, me, wallet.address, Number(m.relic));
       }
       case 'relay': {

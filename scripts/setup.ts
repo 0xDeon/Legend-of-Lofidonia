@@ -22,6 +22,9 @@ if (!existsSync(keyFile)) {
   mkdirSync(join(root, '.secrets'), { recursive: true });
   writeFileSync(keyFile, randomBytes(32).toString('hex'));
 }
+// the gas sponsor's key: fund its address from the faucet (`sui client faucet --address <it>`)
+const sponsorFile = join(root, '.secrets', 'sponsor.key');
+if (!existsSync(sponsorFile)) writeFileSync(sponsorFile, randomBytes(32).toString('hex'));
 const signer = createSigner(Buffer.from(readFileSync(keyFile, 'utf8').trim(), 'hex'));
 const bytes = `vector[${[...signer.publicKey].map((b) => `${b}u8`).join(',')}]`;
 const str = (s: string) => `"${s}"`;
