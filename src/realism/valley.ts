@@ -210,7 +210,9 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   heightTex.magFilter = heightTex.minFilter = THREE.LinearFilter;
   heightTex.needsUpdate = true;
 
-  const meadow = createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, scale: Math.max(0.4, Math.min(1, Q.grassDensity)), lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }, { x: 0, z: 0, r: 26, k: 0.5 }],
+  // grass pressed flat round each animal on the ground (the wildlife fills these slots)
+  const clearings = Array.from({ length: 32 }, () => new THREE.Vector3(0, 0, -1));
+  const meadow = createMeadow({ heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, clearings, scale: Math.max(0.4, Math.min(1, Q.grassDensity)), lawns: [...FIELDS.map((f) => ({ x: f.x, z: f.z, r: f.r, k: 0.62 })), { x: GROVE.x, z: GROVE.z, r: GROVE.r, k: 0.4 }, { x: 0, z: 0, r: 26, k: 0.5 }],
     // no grass on snow or sand; sparse in the dead woods and the marsh, so the water reads open
     density: (xz) => {
       const B = regions.sample(xz);
@@ -239,7 +241,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   // the wind stirs a fine chop over it
   const ripples = createRipples(256, 32);
   const splashes = createSplashes();
-  if (import.meta.env.DEV) Object.assign(window, { __ripples: ripples });
+  if (import.meta.env.DEV) Object.assign(window, { __ripples: ripples, __clearings: clearings });
   scene.add(splashes.mesh);
   const rUV = positionWorld.xz.sub(ripples.centre).div(ripples.extent * 2).add(0.5);
   const e = 1 / 256;
@@ -370,7 +372,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     }
   });
 
-  const wildlife = createWildlife({ heightAt, meadow: (x, z) => 1 - biomeAt(x, z).desert, snow: (x, z) => biomeAt(x, z).alpine, waterLevel: -100 }, []);
+  const wildlife = createWildlife({ heightAt, meadow: (x, z) => 1 - biomeAt(x, z).desert, snow: (x, z) => biomeAt(x, z).alpine, waterLevel: -100 }, clearings);
   scene.add(wildlife.group);
   const hub = buildHub(colliders);
   scene.add(hub.group);

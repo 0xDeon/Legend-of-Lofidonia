@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, cameraViewMatrix, cos, cross, float, fract, length, max, mix, mx_noise_float, normalize, positionGeometry, pow, sin, smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
+  abs, attribute, cameraPosition, cameraViewMatrix, cos, cross, float, fract, length, max, mix, mx_noise_float, normalize, positionGeometry, pow, sin, select, smoothstep, step, texture, time, uniform, uniformArray, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { rng } from '../world/noise';
 import { translucent } from './atmosphere';
@@ -42,6 +42,8 @@ export function createMeadow(opts: {
   lawns?: { x: number; z: number; r: number; k: number }[];
   /** 0..1 chance a blade grows at world xz (default 1 everywhere). */
   density?: (xz: THREE.Node<'vec2'>) => THREE.Node<'float'>;
+  /** Patches pressed flat, live: x, z and radius in each slot (radius <= 0 is empty). Near rings only. */
+  clearings?: THREE.Vector3[];
 }) {
   const k = opts.scale ?? 1;
   const layers: Layer[] = [
@@ -51,11 +53,12 @@ export function createMeadow(opts: {
     { patch: 164, count: Math.round(190000 * k), segs: 1, from: 30, to: 80, widen: 3.6 },
   ];
   const group = new THREE.Group();
-  for (const [i, l] of layers.entries()) group.add(layer(l, i, opts));
+  const clear = opts.clearings?.length ? uniformArray(opts.clearings, 'vec3') : null;
+  for (const [i, l] of layers.entries()) group.add(layer(l, i, opts, l.to <= 30 ? clear : null));
   return group;
 }
 
-function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0]) {
+function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0], clear: ReturnType<typeof uniformArray> | null) {
   // template ribbon: pairs of vertices up the blade, a single tip vertex
   const pos: number[] = [];
   const idx: number[] = [];
@@ -102,6 +105,11 @@ function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0]) {
   // blade size and stance: some stand, many arch over, a few lie nearly flat
   let short = float(1) as unknown as ReturnType<typeof length>;
   for (const w of o.lawns ?? []) short = short.mul(mix(1.0, w.k, smoothstep(w.r, w.r - 6, length(xz.sub(vec2(w.x, w.z))))));
+  // pressed flat where an animal lies, so a kill is never lost in the grass
+  for (let i = 0; clear && i < (o.clearings?.length ?? 0); i++) {
+    const c = clear.element(i) as unknown as ReturnType<typeof vec3>;
+    short = short.mul(select(c.z.greaterThan(0), mix(0.15, 1.0, smoothstep(c.z.mul(0.5), c.z, length(xz.sub(c.xy)))), float(1)));
+  }
   const L = float(0.42).add(pow(S.z, 1.4).mul(0.75)).mul(mix(0.65, 1.15, dens)).mul(alive).mul(short);
   const W = float(0.011).add(S.w.mul(0.012)).mul(float(1).add(dist.div(l.to).mul(l.widen - 1)));
   const yaw = h2.mul(6.2832);
