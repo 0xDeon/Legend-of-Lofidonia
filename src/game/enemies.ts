@@ -40,13 +40,44 @@ const SPECIES: Record<EnemyKind, Species> = {
 };
 const ATTACK: Record<EnemyKind, string> = { ghoul: 'Mutant_Swipe', brute: 'Punch', vexra: 'Sword_Slash2', malvoryn: 'Mutant_Swipe' };
 const HIT: Record<EnemyKind, string> = { ghoul: 'Fight_Hit', brute: 'No', vexra: 'Fight_Hit', malvoryn: 'Fight_Hit' };
-const DEATH: Record<EnemyKind, string> = { ghoul: 'Death01', brute: 'Death', vexra: 'Death01', malvoryn: 'Death01' };
-/** Seconds a body lies before it sinks away, and how long sinking takes. */
-const CORPSE = 4;
-const SINK = 1.5;
+/** Death clips to pick from, and the bosses' longer one (a stagger with a last reach, then the fall). */
+const DEATH: Record<EnemyKind, string[]> = { ghoul: ['Death01', 'Sword_Death'], brute: ['Death'], vexra: ['Sword_Death'], malvoryn: ['Sword_Death'] };
+const BOSS: Record<EnemyKind, boolean> = { ghoul: false, brute: false, vexra: true, malvoryn: true };
+/** Seconds a body lies before it is cleared away, the first moment nobody is looking at it. */
+const CORPSE = 12;
 const RESPAWN = 35;
 
-type Slot = { enemy: Enemy; char: Character | null; bar: HTMLDivElement; diedAt: number; wasState: string; story?: boolean; glint?: THREE.Sprite; glintAt: number };
+type Slot = {
+  enemy: Enemy;
+  char: Character | null;
+  bar: HTMLDivElement;
+  diedAt: number;
+  wasState: string;
+  story?: boolean;
+  glint?: THREE.Sprite;
+  glintAt: number;
+  /** Where the body is drawn behind where a blow put it, closing over a moment (a knock-back slides, not jumps). */
+  knock: THREE.Vector3;
+  /** The body has been cleared away. */
+  cleared?: boolean;
+};
+
+/** Play a death: the push away from `from` (or straight back from its facing), its weight from the blow's knock-back. */
+function fall(s: Slot, from: { x: number; z: number } | null, knock: number) {
+  const c = s.char;
+  if (!c) return;
+  const kind = s.enemy.kind;
+  const push = from ? new THREE.Vector3(s.enemy.x - from.x, 0, s.enemy.z - from.z) : new THREE.Vector3(-Math.sin(s.enemy.yaw), 0, -Math.cos(s.enemy.yaw));
+  const names = DEATH[kind].filter((n) => c.has(n));
+  const name = names[Math.floor(Math.random() * names.length)] ?? 'Death01';
+  // the ground it falls on: its slope at the body
+  const e = 0.6;
+  const slope = new THREE.Vector3(heightAt(s.enemy.x - e, s.enemy.z) - heightAt(s.enemy.x + e, s.enemy.z), 2 * e, heightAt(s.enemy.x, s.enemy.z - e) - heightAt(s.enemy.x, s.enemy.z + e)).normalize();
+  const boss = BOSS[kind];
+  const force = Math.min(1.6, knock / 3.2);
+  // a light blow drops it after a short stagger; a heavy one cuts the stagger short
+  c.die(name, { push, force, boss, slope }, boss ? 1 : 1.1, boss ? 0.35 : 0.1 + 0.3 * Math.min(1, force));
+}
 
 /** Camps of enemies scattered over land, away from the village. */
 function campSpots(n: number): { x: number; z: number }[] {
@@ -125,7 +156,7 @@ export function createEnemies(
     ui.appendChild(bar);
     const eid = forcedId ?? ++id;
     id = Math.max(id, eid);
-    const slot: Slot = { enemy: newEnemy(kind, x, z, eid), char: null, bar, diedAt: -1, wasState: 'idle', story, glintAt: -1 };
+    const slot: Slot = { enemy: newEnemy(kind, x, z, eid), char: null, bar, diedAt: -1, wasState: 'idle', story, glintAt: -1, knock: new THREE.Vector3() };
     slots.push(slot);
     return slot;
   }
@@ -159,6 +190,8 @@ export function createEnemies(
     sfx.impact(at, new THREE.Vector3(s.enemy.x, g, s.enemy.z), dmg);
   }
   const toCam = new THREE.Vector3();
+  const view = new THREE.Frustum();
+  const m4 = new THREE.Matrix4();
   /** Flash the wind-up glint at the attacker's head: pops in, twists, fades; a heavy one lingers. */
   function glint(s: Slot, now: number, camera: THREE.Camera) {
     const life = s.enemy.heavy ? 0.6 : 0.4;
@@ -242,7 +275,11 @@ export function createEnemies(
         const dx = s.enemy.x - from.x;
         const dz = s.enemy.z - from.z;
         const d = Math.hypot(dx, dz) || 1;
-        s.enemy = { ...res, x: s.enemy.x + (dx / d) * knock * 0.4, z: s.enemy.z + (dz / d) * knock * 0.4, stagger: 0.45, state: 'chase' };
+        // the death carries the body itself; a living one is shoved back
+        const k = res.died ? 0 : knock * 0.4;
+        s.knock.x -= (dx / d) * k;
+        s.knock.z -= (dz / d) * k;
+        s.enemy = { ...res, x: s.enemy.x + (dx / d) * k, z: s.enemy.z + (dz / d) * k, stagger: 0.45, state: 'chase' };
         n++;
         impact(s, from, dmg);
         sfx?.hit(s.enemy.kind, new THREE.Vector3(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + 1, s.enemy.z), res.died);
@@ -251,7 +288,7 @@ export function createEnemies(
           s.char.flash();
           if (res.died) {
             s.diedAt = performance.now() / 1000;
-            s.char.oneShot(DEATH[s.enemy.kind], 1, true, true);
+            fall(s, from, knock);
           } else s.char.oneShot(HIT[s.enemy.kind], 1.4);
           popNumber(tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + SPECIES[s.enemy.kind].height, s.enemy.z), camera, `${dmg}`, crit ? 'crit' : '');
         }
@@ -288,13 +325,15 @@ export function createEnemies(
         if (!dead && was.dead) {
           // respawned at its camp
           s.diedAt = -1;
+          s.cleared = false;
+          s.char?.revive();
           s.char?.setStance(null);
           s.char?.release();
         }
         if (s.char && hp < was.hp && !was.dead) {
           if (dead) {
             s.diedAt = performance.now() / 1000;
-            s.char.oneShot(DEATH[was.kind], 1, true, true);
+            fall(s, null, 2);
           } else s.char.oneShot(HIT[was.kind], 1.4);
         }
         s.enemy = { ...was, x, z, yaw, hp, state, speed, dead, heavy: heavy === 1 };
@@ -310,9 +349,11 @@ export function createEnemies(
         const near = Math.hypot(s.enemy.x - player.x, s.enemy.z - player.z);
         if (near < 70) void ensure(s);
         if (!net?.follower) {
-          if (s.enemy.dead && !s.story && s.diedAt > 0 && performance.now() / 1000 - s.diedAt > RESPAWN) {
+          if (s.enemy.dead && !s.story && s.diedAt > 0 && s.cleared && performance.now() / 1000 - s.diedAt > RESPAWN) {
             s.enemy = newEnemy(s.enemy.kind, s.enemy.homeX, s.enemy.homeZ, s.enemy.id);
             s.diedAt = -1;
+            s.cleared = false;
+            s.char?.revive();
             s.char?.setStance(null);
             s.char?.release();
           }
@@ -333,12 +374,17 @@ export function createEnemies(
         }
         const c = s.char;
         if (c) {
-          const y = heightAt(s.enemy.x, s.enemy.z);
-          // a body lies still a while, then sinks into the ground
-          const gone = s.enemy.dead && s.diedAt > 0 ? performance.now() / 1000 - s.diedAt - CORPSE : -1;
-          c.root.position.set(s.enemy.x, y - Math.max(0, gone / SINK) * SPECIES[s.enemy.kind].height * 0.5, s.enemy.z);
+          s.knock.multiplyScalar(Math.exp(-dt * 12));
+          const x = s.enemy.x + s.knock.x;
+          const z = s.enemy.z + s.knock.z;
+          c.root.position.set(x, heightAt(x, z), z);
           c.root.rotation.y = s.enemy.yaw;
-          c.root.visible = near < 90 && gone < SINK;
+          // a body lies a while; then it is cleared away the first moment it is out of sight
+          if (s.enemy.dead && !s.cleared && s.diedAt > 0 && performance.now() / 1000 - s.diedAt > CORPSE) {
+            view.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+            if (near > 40 || !view.containsPoint(c.root.position)) s.cleared = true;
+          }
+          c.root.visible = near < 90 && !s.cleared;
           if (!s.enemy.dead) {
             if (s.enemy.state === 'windup' && s.wasState !== 'windup') {
               // a heavy swing is slower, so its animation stretches over the longer wind-up
