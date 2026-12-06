@@ -11,6 +11,8 @@
     "server": "node server/index.ts"
   },
   "dependencies": {
+    "@mysten/sui": "^3.1.1",
+    "@mysten/wallet-standard": "^0.22.4",
     "three": "^0.170.0",
     "ws": "^8.18.0"
   },

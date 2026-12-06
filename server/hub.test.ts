@@ -1,14 +1,15 @@
 import { afterEach, expect, test } from 'vitest';
 import { openDb } from './db.ts';
 import { createHub, type Conn } from './hub.ts';
+import { DAILY_SHARD_CAP } from './economy.ts';
 import type { ClientMsg, ServerMsg } from '../src/net/protocol.ts';
 
 let db: ReturnType<typeof openDb>;
 afterEach(() => db?.close());
 
-function setup() {
+function setup(now?: () => number) {
   db = openDb(':memory:');
-  const hub = createHub(db);
+  const hub = createHub(db, now);
   const client = () => {
     const inbox: ServerMsg[] = [];
     const conn: Conn = { send: (m) => inbox.push(m) };
@@ -23,8 +24,8 @@ function setup() {
 }
 
 /** Two signed-in friends. */
-function friends() {
-  const s = setup();
+function friends(now?: () => number) {
+  const s = setup(now);
   const a = s.client();
   const b = s.client();
   a.say({ t: 'register', user: 'Aria', pass: 'secret1' });
@@ -127,6 +128,36 @@ test('expedition kills from the host score for the whole party; story mode and n
   expect(b.last('points')?.total).toBe(14);
 });
 
+test('a host cannot report more kills than the camps hold before they respawn', () => {
+  const clock = { t: Date.UTC(2026, 11, 4) };
+  const { a } = friends(() => clock.t);
+  a.say({ t: 'party.start', mode: 'expedition' });
+  for (let i = 0; i < 4; i++) {
+    a.say({ t: 'score', why: 'kill', kind: 'brute' });
+    clock.t += 1000;
+  }
+  expect(a.last('points')?.total).toBe(60); // two brutes in the world, 30 each
+  a.say({ t: 'score', why: 'kill', kind: 'vexra' }); // never in an expedition
+  expect(a.last('points')?.total).toBe(60);
+  clock.t += 35_000;
+  a.say({ t: 'score', why: 'kill', kind: 'brute' });
+  expect(a.last('points')?.total).toBe(90);
+});
+
+test('shards stop at the daily cap and start again the next day', () => {
+  const clock = { t: Date.UTC(2026, 11, 4) };
+  const { a } = friends(() => clock.t);
+  a.say({ t: 'party.start', mode: 'expedition' });
+  for (let i = 0; i < 1000; i++) {
+    a.say({ t: 'score', why: 'game', kind: 'deer' });
+    clock.t += 1000;
+  }
+  expect(a.last('points')?.total).toBe(DAILY_SHARD_CAP);
+  clock.t = Date.UTC(2026, 11, 5);
+  a.say({ t: 'score', why: 'game', kind: 'deer' });
+  expect(a.last('points')).toEqual({ t: 'points', total: DAILY_SHARD_CAP + 12, gained: 12, why: 'deer' });
+});
+
 test('a disconnect frees the party, drops invites and tells friends', () => {
   const { hub, a, b } = friends();
   a.say({ t: 'party.invite', user: 'Bram' });
@@ -134,4 +165,19 @@ test('a disconnect frees the party, drops invites and tells friends', () => {
   hub.close(b.conn);
   expect(a.last('party')!.members.map((m) => m.user)).toEqual(['Aria']);
   expect(a.last('social')?.friends[0].online).toBe(false);
+});
+
+test('the season board ranks points earned since the season began, and a new season starts from zero', () => {
+  let t = 1_000;
+  const { a, b } = friends(() => t);
+  db.credit('Aria', 50, 'ghoul', t);
+  db.credit('Bram', 80, 'brute', t);
+  db.debit('Bram', 80, 'claim', t); // spending does not lower a season score
+  a.say({ t: 'season' });
+  expect(a.last('season')).toEqual({ t: 'season', season: 1, startedAt: 0, top: [{ user: 'Bram', points: 80 }, { user: 'Aria', points: 50 }], me: { rank: 2, points: 50 } });
+  t = 2_000;
+  db.endSeason(t, 'digest');
+  db.credit('Aria', 5, 'rabbit', t);
+  b.say({ t: 'season' });
+  expect(b.last('season')).toEqual({ t: 'season', season: 2, startedAt: 2_000, top: [{ user: 'Aria', points: 5 }], me: null });
 });

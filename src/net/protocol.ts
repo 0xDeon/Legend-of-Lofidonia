@@ -60,7 +60,20 @@ export type ClientMsg =
   | { t: 'session.end' }
   | { t: 'relay'; data: Relay }
   /** expedition: the host reports kills, anyone reports game they gathered */
-  | { t: 'score'; why: 'kill' | 'game'; kind: string };
+  | { t: 'score'; why: 'kill' | 'game'; kind: string }
+  /** prove a Sui wallet is yours: `signature` is the wallet's personal-message signature of `message` */
+  | { t: 'wallet.link'; address: string; message: string; signature: string }
+  /** turn earned shards into a voucher the linked wallet redeems on chain */
+  | { t: 'claim.shards' }
+  | { t: 'claim.relic'; relic: number }
+  /** story: an item was taken (relics can then be claimed) */
+  | { t: 'story.collect'; item: string }
+  | { t: 'season' }
+  /** ask the game to pay gas: `kind` is base64 TransactionKind bytes built for the linked wallet */
+  | { t: 'sponsor'; kind: string };
+
+/** What a linked wallet's Lofi gear unlocks. */
+export type Perk = { flurryTint: boolean; yetiCompanion: boolean; dailyCapBonus: number };
 
 export type ServerMsg =
   | { t: 'auth.ok'; user: string; token: string }
@@ -73,7 +86,13 @@ export type ServerMsg =
   | { t: 'peer.left'; user: string }
   | { t: 'relay'; from: string; data: Relay }
   /** your expedition points: the running total and what was just added */
-  | { t: 'points'; total: number; gained: number; why: string };
+  | { t: 'points'; total: number; gained: number; why: string }
+  | { t: 'season'; season: number; startedAt: number; top: { user: string; points: number }[]; me: { rank: number; points: number } | null }
+  | { t: 'wallet'; address: string; perk: Perk }
+  /** a signed claim: redeem with shard::claim (kind 0) or relic::claim (kind 1) */
+  | { t: 'voucher'; kind: number; amount: number; nonce: number; expiresMs: number; signature: string; issuer: string }
+  /** the full transaction with the game as gas owner: the wallet signs `bytes` too, then executes with both signatures */
+  | { t: 'sponsored'; bytes: string; signature: string };
 
 export const MAX_PARTY = 4;
 /** Expedition points for each kind of kill or catch. Everyone in the party gets them. */

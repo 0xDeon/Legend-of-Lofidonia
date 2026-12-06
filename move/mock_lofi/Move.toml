@@ -1,0 +1,5 @@
+[package]
+name = "mock_lofi"
+edition = "2024"
+
+[dependencies]
