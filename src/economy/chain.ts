@@ -1,0 +1,63 @@
+import { Transaction, type TransactionObjectArgument } from '@mysten/sui/transactions';
+import { fromHex } from '@mysten/sui/utils';
+import dep from '../../deployments/testnet.json';
+import type { ServerMsg } from '../net/protocol';
+
+/** Where the game lives on Sui testnet (deployments/testnet.json). */
+export const IDS = {
+  pkg: dep.lophidonia.packageId,
+  shards: dep.lophidonia.objects.Shards,
+  shop: dep.lophidonia.objects.Shop,
+  relics: dep.lophidonia.objects.Relics,
+  issuer: dep.setup.objects.Issuer,
+};
+export const SHARD_TYPE = `${IDS.pkg}::shard::SHARD`;
+export const TOKEN_TYPE = `0x2::token::Token<${SHARD_TYPE}>`;
+export const COSMETIC_TYPE = `${IDS.pkg}::cosmetic::Cosmetic`;
+export const HORSE_TYPE = `${IDS.pkg}::horse::Horse`;
+export const RELIC_TYPE = `${IDS.pkg}::relic::Relic`;
+
+type Voucher = Extract<ServerMsg, { t: 'voucher' }>;
+
+/** Redeem a server voucher: shards (kind 0) or a relic (kind 1). */
+export function claimTx(v: Voucher) {
+  const tx = new Transaction();
+  const target = v.kind === 0 ? `${IDS.pkg}::shard::claim` : `${IDS.pkg}::relic::claim`;
+  tx.moveCall({
+    target,
+    arguments: [
+      tx.object(v.kind === 0 ? IDS.shards : IDS.relics),
+      tx.object(IDS.issuer),
+      tx.pure.u64(v.amount),
+      tx.pure.u64(v.nonce),
+      tx.pure.u64(v.expiresMs),
+      tx.pure.vector('u8', [...fromHex(v.signature)]),
+      tx.object.clock(),
+    ],
+  });
+  return tx;
+}
+
+/** Gather the player's shard tokens into the first and split off exactly `price`. */
+function pay(tx: Transaction, tokens: string[], price: number): TransactionObjectArgument {
+  const [first, ...rest] = tokens;
+  for (const t of rest) tx.moveCall({ target: '0x2::token::join', typeArguments: [SHARD_TYPE], arguments: [tx.object(first), tx.object(t)] });
+  const [part] = tx.moveCall({ target: '0x2::token::split', typeArguments: [SHARD_TYPE], arguments: [tx.object(first), tx.pure.u64(price)] });
+  return part;
+}
+
+export function buyWithShardsTx(tokens: string[], price: number, item: string, owner: string) {
+  const tx = new Transaction();
+  const [cosmetic] = tx.moveCall({
+    target: `${IDS.pkg}::shop::buy_with_shards`,
+    arguments: [tx.object(IDS.shop), tx.object(IDS.shards), pay(tx, tokens, price), tx.pure.string(item)],
+  });
+  tx.transferObjects([cosmetic], owner);
+  return tx;
+}
+
+export function buyHorseTx(tokens: string[], price: number) {
+  const tx = new Transaction();
+  tx.moveCall({ target: `${IDS.pkg}::shop::buy_horse`, arguments: [tx.object(IDS.shop), tx.object(IDS.shards), pay(tx, tokens, price), tx.object.random()] });
+  return tx;
+}
