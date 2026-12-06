@@ -63,3 +63,14 @@ The world itself (ground, meadow, flowers, trees, rocks, skies) is the realism v
 - horse (riding mount): "Horse" by henrysteve973 — https://sketchfab.com/3d-models/horse-a6f860e43e364619bccb174a1ac7d0c9 (CC-BY-4.0: credit required, commercial use allowed). Saddled, rigged, 28 clips; game copy made by `python tools/prep_horse.py assets/horse/henry public/models/animals/stallion` (textures shrunk, glTF untouched). Walk/trot/gallop blending in src/game/horseRig.ts.
 - ground birds: "Pigeon" by kenchoo — https://sketchfab.com/3d-models/pigeon-ddd5ef4a94eb4159937a9de25c45697c (CC Attribution)
 - flying birds: "Dove Bird Rigged" by FourthGreen — https://sketchfab.com/3d-models/dove-bird-rigged-6b91be2a28fb4404a2d57d5ca98bd4dc (CC Attribution)
+
+## Underwater (`public/models/underwater/`, Kenney, CC0)
+
+The lake wreck and its spilled cargo, used by `src/realism/underwater.ts` (weathered and algae-tinted in code):
+ship-wreck, barrel, chest, crate, crate-bottles, mast, platform-planks, cannon, cannon-ball, bottle-large,
+boat-row-small, sharing `Textures/colormap.png`.
+
+- "Pirate Kit" 2.1 by Kenney (www.kenney.nl), downloaded from https://opengameart.org/content/pirate-kit —
+  Creative Commons Zero (CC0), https://creativecommons.org/publicdomain/zero/1.0/ (licence file kept beside the models).
+
+The fish, reeds, waterweed, kelp, lily pads, stones, anchor and amphorae are procedural.
