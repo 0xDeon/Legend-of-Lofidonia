@@ -19,6 +19,7 @@ import { createEnemies } from './enemies';
 import { createMinimap } from './minimap';
 import { createWaypoints, type Mark } from './waypoint';
 import { createStory } from '../story/story';
+import { owned } from '../economy/owned';
 import { createStables, horseGait, makeHorse, seatRider, STABLES, unseatRider, type Horse, type HorseBody } from './stables';
 import type { HorseRig } from './horseRig';
 import { createGameAudio } from './gameAudio';
@@ -60,7 +61,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
   const world = buildWorld(scene);
-  const stables = createStables(scene, heightAt, world.colliders);
+  const stables = createStables(scene, heightAt, world.colliders, owned.horses.slice(0, 10));
   /** The horse being ridden, if any. */
   let riding: Horse | null = null;
   /** The horse last ridden: the one that comes when you whistle. */

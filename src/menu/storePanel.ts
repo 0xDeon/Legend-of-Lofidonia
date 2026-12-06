@@ -1,5 +1,6 @@
 import { HEROES } from '../data/roster';
 import { createEconomyClient, type Inventory } from '../economy/economy';
+import { owned } from '../economy/owned';
 import { browserWallets, gameWallet, type Wallet } from '../economy/wallet';
 import { net } from '../net/client';
 import type { Perk } from '../net/protocol';
@@ -9,12 +10,13 @@ const short = (a: string) => `${a.slice(0, 6)}â€¦${a.slice(-4)}`;
 const HORSE_SHARDS = 300;
 const DAILY_CLAIM = 1500;
 const REMEMBER = 'lophidonia.wallet';
+const RELICS = ['Hilt of Dawnsplitter', 'Blade of Dawnsplitter', 'Heart-stone of Dawnsplitter'];
 
 /**
  * The Store tab: link a wallet, claim the day's Shards, buy skins and horses. Gas is paid by the game.
- * `owned(items)` reports the shop items the linked wallet holds; `shards(n)` its Shard balance.
+ * `onItems(items)` reports the shop items the linked wallet holds; `shards(n)` its Shard balance.
  */
-export function mountStore(root: HTMLElement, owned: (items: Set<string>) => void, shards: (n: number | null) => void) {
+export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => void, shards: (n: number | null) => void) {
   let eco = createEconomyClient({ net });
   let perk: Perk | null = null;
   let inv: Inventory | null = null;
@@ -39,7 +41,8 @@ export function mountStore(root: HTMLElement, owned: (items: Set<string>) => voi
   }
 
   function report() {
-    owned(new Set(inv?.items ?? []));
+    owned.horses = inv?.horses ?? [];
+    onItems(new Set(inv?.items ?? []));
     shards(inv ? inv.shards : null);
   }
 
@@ -105,6 +108,16 @@ export function mountStore(root: HTMLElement, owned: (items: Set<string>) => voi
         })
         .join('')}</ul>
 
+      <h3 class="ol-head">Relics <span>${inv.relics.length} / ${RELICS.length}</span></h3>
+      <ul class="ol-list">${RELICS.map((name, i) =>
+        `<li><strong>${esc(name)}</strong>${
+          inv!.relics.includes(i + 1)
+            ? '<em class="ol-acts">Owned</em>'
+            : `<span class="ol-acts"><button type="button" data-relic="${i + 1}" ${off}>${busy === `relic${i + 1}` ? 'Claiming…' : 'Claim'}</button></span>`
+        }</li>`,
+      ).join('')}</ul>
+      <p class="st-hint">Find the pieces of Dawnsplitter in the story, then keep them on Sui.</p>
+
       <h3 class="ol-head">Stable <span>${inv.horses.length}</span></h3>
       <ul class="ol-list">${inv.horses
         .map((h) => `<li><strong>${esc(h.name)}</strong><span class="ol-hero">Speed ${h.speed} / Stamina ${h.stamina}</span></li>`)
@@ -122,6 +135,15 @@ export function mountStore(root: HTMLElement, owned: (items: Set<string>) => voi
         return 'A new horse is in your stable.';
       }),
     );
+    root.querySelectorAll<HTMLButtonElement>('[data-relic]').forEach((b) => {
+      const kind = Number(b.dataset.relic);
+      b.addEventListener('click', () =>
+        act(`relic${kind}`, async () => {
+          await eco.claimRelic(kind);
+          return `${RELICS[kind - 1]} is in your wallet.`;
+        }),
+      );
+    });
     root.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) =>
       b.addEventListener('click', () => {
         const x = skins.find((k) => k.skin.item === b.dataset.buy)!;

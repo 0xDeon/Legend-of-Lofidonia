@@ -1,4 +1,4 @@
-// Put every Store skin from the roster on sale in the on-chain shop, at its roster price.
+// Put every Store skin from the roster on sale in the on-chain shop, at its roster price, and register the relics.
 //   node scripts/catalog.ts
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -22,6 +22,10 @@ const calls = HEROES.flatMap((h) =>
       str(s.item!), str(`${h.name} ${s.name}`), str(`${art}/skin/${h.id}-${s.id}.png`), String(s.shards), '0',
     ]),
 );
+const relics = { 1: ['Hilt of Dawnsplitter', 'hilt'], 2: ['Blade of Dawnsplitter', 'blade'], 3: ['Heart-stone of Dawnsplitter', 'heart'] };
+for (const [kind, [name, file]] of Object.entries(relics)) {
+  calls.push('--move-call', `${pkg}::relic::set_kind`, `@${o.Relics}`, `@${o.AdminCap}`, kind, str(name), str(`${art}/relic/${file}.png`));
+}
 const out = execFileSync(sui, ['client', 'ptb', ...calls, '--gas-budget', process.env.GAS_BUDGET ?? '200000000', '--json'], {
   encoding: 'utf8',
   stdio: ['ignore', 'pipe', 'inherit'],
