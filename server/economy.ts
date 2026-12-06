@@ -35,3 +35,18 @@ export function createKillGate() {
     },
   };
 }
+
+/** Share of the vault paid out at a season's end; the rest seeds the next season. */
+export const SEASON_PAYOUT_BPS = 5_000n;
+/** How the payout is split between the top linked players, best first. */
+export const SEASON_SPLIT_BPS = [5_000n, 3_000n, 2_000n];
+
+/** Who gets what from a pot of `pot`: the best players with a linked wallet, in rank order. */
+export function seasonPayouts(pot: bigint, board: { user: string; address: string | null }[]): { user: string; address: string; amount: bigint }[] {
+  const paid = (pot * SEASON_PAYOUT_BPS) / 10_000n;
+  return board
+    .filter((r): r is { user: string; address: string } => r.address !== null)
+    .slice(0, SEASON_SPLIT_BPS.length)
+    .map((r, i) => ({ user: r.user, address: r.address, amount: (paid * SEASON_SPLIT_BPS[i]) / 10_000n }))
+    .filter((p) => p.amount > 0n);
+}

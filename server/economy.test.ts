@@ -1,9 +1,12 @@
 import { afterEach, expect, test } from 'vitest';
 import { openDb } from './db.ts';
-import { EXPEDITION_FOES, FOE_RESPAWN_MS, createKillGate, dayStart } from './economy.ts';
+import { EXPEDITION_FOES, FOE_RESPAWN_MS, createKillGate, dayStart, seasonPayouts } from './economy.ts';
 
-let db: ReturnType<typeof openDb>;
-afterEach(() => db?.close());
+let db: ReturnType<typeof openDb> | undefined;
+afterEach(() => {
+  db?.close();
+  db = undefined;
+});
 
 test('a host can kill each camp foe once, then must wait for respawns', () => {
   const gate = createKillGate();
@@ -31,4 +34,20 @@ test('credits are written to the ledger and summed per UTC day', () => {
   expect(db.earnedSince('Aria', day + 86_400_000)).toBe(0);
   expect(db.points('Aria')).toBe(40);
   expect(dayStart(day + 5000)).toBe(day);
+});
+
+test('a season pays half the pot to the top three linked players, 50/30/20, and skips players without a wallet', () => {
+  const board = [
+    { user: 'a', address: '0xa' },
+    { user: 'nowallet', address: null },
+    { user: 'b', address: '0xb' },
+    { user: 'c', address: '0xc' },
+    { user: 'd', address: '0xd' },
+  ];
+  expect(seasonPayouts(1_000n, board)).toEqual([
+    { user: 'a', address: '0xa', amount: 250n },
+    { user: 'b', address: '0xb', amount: 150n },
+    { user: 'c', address: '0xc', amount: 100n },
+  ]);
+  expect(seasonPayouts(0n, board)).toEqual([]);
 });

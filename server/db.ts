@@ -28,6 +28,8 @@ export function openDb(file: string) {
       nonce INTEGER NOT NULL, issued_at INTEGER NOT NULL, expires INTEGER NOT NULL, signature TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS relics (user TEXT NOT NULL, kind INTEGER NOT NULL, PRIMARY KEY (user, kind));
+    CREATE TABLE IF NOT EXISTS seasons (id INTEGER PRIMARY KEY, started_at INTEGER NOT NULL, ended_at INTEGER, payout TEXT);
+    INSERT OR IGNORE INTO seasons (id, started_at) VALUES (1, 0);
   `);
   const key = (name: string) => name.toLowerCase();
   const hashOf = (pass: string, salt: string) => scryptSync(pass, salt, 32).toString('hex');
@@ -147,6 +149,27 @@ export function openDb(file: string) {
     },
     hasRelic(user: string, kind: number): boolean {
       return Boolean(db.prepare('SELECT 1 FROM relics WHERE user = ? AND kind = ?').get(key(user), kind));
+    },
+    /** The season in progress: points earned since `startedAt` count for it. */
+    season(): { id: number; startedAt: number } {
+      const row = db.prepare('SELECT id, started_at FROM seasons WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1').get() as { id: number; started_at: number };
+      return { id: row.id, startedAt: row.started_at };
+    },
+    /** The season's best `limit` players by points earned, with their linked wallets. */
+    leaderboard(limit = 10): { user: string; points: number; address: string | null }[] {
+      const { startedAt } = this.season();
+      return db
+        .prepare(
+          `SELECT u.name AS user, SUM(l.delta) AS points, w.address AS address FROM ledger l JOIN users u ON u.key = l.user
+           LEFT JOIN wallets w ON w.user = l.user WHERE l.delta > 0 AND l.at >= ? GROUP BY l.user ORDER BY points DESC, MIN(l.at) LIMIT ?`,
+        )
+        .all(startedAt, limit) as { user: string; points: number; address: string | null }[];
+    },
+    /** Close the season with the payout transaction and open the next one. */
+    endSeason(at: number, payout: string) {
+      const { id } = this.season();
+      db.prepare('UPDATE seasons SET ended_at = ?, payout = ? WHERE id = ?').run(at, payout, id);
+      db.prepare('INSERT INTO seasons (id, started_at) VALUES (?, ?)').run(id + 1, at);
     },
     close() {
       db.close();

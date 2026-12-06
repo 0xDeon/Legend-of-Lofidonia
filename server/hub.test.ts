@@ -166,3 +166,18 @@ test('a disconnect frees the party, drops invites and tells friends', () => {
   expect(a.last('party')!.members.map((m) => m.user)).toEqual(['Aria']);
   expect(a.last('social')?.friends[0].online).toBe(false);
 });
+
+test('the season board ranks points earned since the season began, and a new season starts from zero', () => {
+  let t = 1_000;
+  const { a, b } = friends(() => t);
+  db.credit('Aria', 50, 'ghoul', t);
+  db.credit('Bram', 80, 'brute', t);
+  db.debit('Bram', 80, 'claim', t); // spending does not lower a season score
+  a.say({ t: 'season' });
+  expect(a.last('season')).toEqual({ t: 'season', season: 1, startedAt: 0, top: [{ user: 'Bram', points: 80 }, { user: 'Aria', points: 50 }], me: { rank: 2, points: 50 } });
+  t = 2_000;
+  db.endSeason(t, 'digest');
+  db.credit('Aria', 5, 'rabbit', t);
+  b.say({ t: 'season' });
+  expect(b.last('season')).toEqual({ t: 'season', season: 2, startedAt: 2_000, top: [{ user: 'Aria', points: 5 }], me: null });
+});

@@ -255,7 +255,7 @@ export function createMenuUI(
     q<HTMLElement>('.hd-family').textContent = species.family ?? '';
     abilityName.textContent = species.ability.name;
     abilityDesc.textContent = species.ability.description;
-    skinName.textContent = locked(skin) ? `${skin.name}, ${skin.shards} Shards in the Store` : skin.name;
+    skinName.textContent = locked(skin) ? `${skin.name}, ${skin.lofi ? `${skin.lofi} LOFI` : `${skin.shards} Shards`} in the Store` : skin.name;
     stats.innerHTML = STAT_LABELS.map(
       ([key, label]) =>
         `<div class="stat"><dt>${label}</dt><dd><span class="bar" style="--v:${species.stats[key]}"></span></dd></div>`,

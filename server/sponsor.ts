@@ -16,8 +16,9 @@ const usesGas = (v: unknown): boolean =>
   v !== null && typeof v === 'object' && ('GasCoin' in v || Object.values(v).some(usesGas));
 
 /** Why the game will not pay gas for this transaction, or null if it will. */
-export function checkSponsorable(data: TxData, pkg: string): string | null {
+export function checkSponsorable(data: TxData, pkg: string, faucetPkg?: string): string | null {
   const ours = normalizeSuiAddress(pkg);
+  const faucet = faucetPkg && normalizeSuiAddress(faucetPkg);
   for (const c of data.commands) {
     if (usesGas(c)) return 'Sponsored transactions cannot use the gas coin.';
     if (c.$kind === 'MoveCall') {
@@ -25,6 +26,7 @@ export function checkSponsorable(data: TxData, pkg: string): string | null {
       const name = `${module}::${fn}`;
       const pkgId = normalizeSuiAddress(p);
       if ((pkgId === ours && OURS.has(name)) || (pkgId === SUI_FRAMEWORK && FRAMEWORK.has(name))) continue;
+      if (pkgId === faucet && name === 'lofi::drip') continue;
       return `${name} is not sponsored.`;
     }
     if (!SAFE.has(c.$kind)) return `${c.$kind} is not sponsored.`;
@@ -36,10 +38,10 @@ export function checkSponsorable(data: TxData, pkg: string): string | null {
 export const SPONSOR_BUDGET = 100_000_000;
 
 /** Wrap a player's transaction kind with the game as gas owner, and co-sign it. */
-export function createSponsor(o: { client: ClientWithCoreApi; keypair: Ed25519Keypair; pkg: string; budget?: number }) {
+export function createSponsor(o: { client: ClientWithCoreApi; keypair: Ed25519Keypair; pkg: string; faucetPkg?: string; budget?: number }) {
   return async (sender: string, kind: string) => {
     const tx = Transaction.fromKind(kind);
-    const why = checkSponsorable(tx.getData(), o.pkg);
+    const why = checkSponsorable(tx.getData(), o.pkg, o.faucetPkg);
     if (why) throw new Error(why);
     tx.setSender(sender);
     tx.setGasOwner(o.keypair.toSuiAddress());

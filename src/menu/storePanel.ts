@@ -1,12 +1,14 @@
 import { HEROES } from '../data/roster';
-import { breedFee } from '../economy/chain';
+import { LOFI_DECIMALS, breedFee } from '../economy/chain';
 import { createEconomyClient, type Inventory } from '../economy/economy';
 import { owned } from '../economy/owned';
 import { browserWallets, gameWallet, type Wallet } from '../economy/wallet';
 import { net } from '../net/client';
-import type { Perk } from '../net/protocol';
+import type { Perk, ServerMsg } from '../net/protocol';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const lofiText = (n: bigint) => (Number(n / (LOFI_DECIMALS / 100n)) / 100).toLocaleString();
+const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const HORSE_SHARDS = 300;
 const BREED_BASE = 150;
@@ -27,6 +29,8 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
   let notice = '';
   /** the two horses picked to breed */
   let pair: string[] = [];
+  let season: Extract<ServerMsg, { t: 'season' }> | null = null;
+  let pot: { pot: number; burned: number } | null = null;
 
   async function act(label: string, fn: () => Promise<string | void>) {
     if (busy) return;
@@ -35,7 +39,8 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
     draw();
     try {
       notice = (await fn()) ?? '';
-      inv = await eco.inventory();
+      [inv, pot] = await Promise.all([eco.inventory(), eco.vault()]);
+      net.send({ t: 'season' });
     } catch (e) {
       error = (e as Error).message;
     }
@@ -96,6 +101,7 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
     const has = new Set(inv.items);
     const skins = HEROES.flatMap((h) => h.skins.filter((k) => k.item).map((k) => ({ hero: h, skin: k })));
     const off = busy ? 'disabled' : '';
+    const afford = (k: (typeof skins)[number]['skin']) => (k.lofi ? inv!.lofi >= BigInt(k.lofi) * LOFI_DECIMALS : inv!.shards >= k.shards!);
     root.innerHTML = `
       <div class="ol-me"><span>${esc(w.name)} <strong>${short(w.address)}</strong></span>
         ${perk?.dailyCapBonus ? `<em class="st-perk">Mystic Yeti holder, +${perk.dailyCapBonus} daily</em>` : ''}</div>
@@ -105,6 +111,9 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
           busy === 'claim' ? 'Claiming…' : claimable ? `Claim ${claimable.toLocaleString()} Shards` : 'Nothing to claim'
         }</button>
         <p class="st-hint">${claimable ? `From ${s.points.toLocaleString()} expedition points. One claim a day.` : 'Defeat foes on expeditions to earn points.'}</p>
+        <span class="st-shards st-lofi"><strong>${lofiText(inv.lofi)}</strong> LOFI</span>
+        <button type="button" data-act="drip" ${off}>${busy === 'drip' ? 'Getting LOFI…' : 'Get 1,000 test LOFI'}</button>
+        <p class="st-hint">Testnet stand-in for $LOFI, free from the faucet. Premium skins cost LOFI: a fifth is burned and the rest funds the season prizes.</p>
       </div>
       <p class="ol-error" role="alert">${esc(error)}</p>
       ${notice ? `<p class="st-notice" role="status">${esc(notice)}</p>` : ''}
@@ -115,11 +124,23 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
           const mine = has.has(skin.item!);
           return `<li><span class="st-swatch" style="--a:${skin.swatch[0]};--b:${skin.swatch[1]}"></span>
             <span class="st-name"><strong>${esc(hero.name)}</strong> ${esc(skin.name)}</span>
-            ${mine ? '<em>Owned</em>' : `<button type="button" data-buy="${esc(skin.item!)}" ${inv!.shards >= skin.shards! ? off : 'disabled'}>${
-              busy === skin.item ? 'Buying…' : `${skin.shards} Shards`
+            ${mine ? '<em>Owned</em>' : `<button type="button" data-buy="${esc(skin.item!)}" ${afford(skin) ? off : 'disabled'}>${
+              busy === skin.item ? 'Buying…' : skin.lofi ? `${skin.lofi} LOFI` : `${skin.shards} Shards`
             }</button>`}</li>`;
         })
         .join('')}</ul>
+
+      <h3 class="ol-head">Season ${season?.season ?? ''} <span>${pot ? `${pot.pot.toLocaleString()} LOFI pot` : ''}</span></h3>
+      <ol class="ol-list st-board">${
+        season?.top.length
+          ? season.top
+              .map((r, i) => `<li${r.user === s.user ? ' class="is-me"' : ''}><span class="st-rank">${i + 1}</span><strong>${esc(r.user)}</strong><span class="ol-hero">${r.points.toLocaleString()} pts</span></li>`)
+              .join('')
+          : '<li class="ol-empty">No points this season yet.</li>'
+      }</ol>
+      <p class="st-hint">${season?.me ? `You are ${ordinal(season.me.rank)} with ${season.me.points.toLocaleString()} points. ` : ''}At season end half the pot goes to the top three players with a linked wallet, 50/30/20.${
+        pot?.burned ? ` ${pot.burned.toLocaleString()} LOFI burned so far.` : ''
+      }</p>
 
       <h3 class="ol-head">Relics <span>${inv.relics.length} / ${RELICS.length}</span></h3>
       <ul class="ol-list">${RELICS.map((name, i) =>
@@ -147,6 +168,12 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
 
     root.querySelector('[data-act="claim"]')!.addEventListener('click', () =>
       act('claim', async () => `Claimed ${(await eco.claimShards()).amount.toLocaleString()} Shards.`),
+    );
+    root.querySelector('[data-act="drip"]')!.addEventListener('click', () =>
+      act('drip', async () => {
+        await eco.drip();
+        return 'Added 1,000 test LOFI.';
+      }),
     );
     root.querySelector('[data-act="horse"]')!.addEventListener('click', () =>
       act('horse', async () => {
@@ -181,7 +208,8 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
       b.addEventListener('click', () => {
         const x = skins.find((k) => k.skin.item === b.dataset.buy)!;
         act(x.skin.item!, async () => {
-          await eco.buy(inv!, x.skin.item!, x.skin.shards!);
+          if (x.skin.lofi) await eco.buyWithLofi(inv!, x.skin.item!, x.skin.lofi);
+          else await eco.buy(inv!, x.skin.item!, x.skin.shards!);
           return `${x.hero.name} ${x.skin.name} is yours. Pick it under Hero.`;
         });
       }),
@@ -191,10 +219,13 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
   const off = net.on((m) => {
     if (m.t === 'auth.ok') {
       eco = createEconomyClient({ net });
-      perk = inv = null;
+      perk = inv = season = pot = null;
       report();
       if (localStorage.getItem(REMEMBER) === 'game') link(() => gameWallet());
       else draw();
+    } else if (m.t === 'season') {
+      season = m;
+      draw();
     } else if (m.t === 'auth.err' || m.t === 'err' || m.t === 'points') draw();
   });
   draw();

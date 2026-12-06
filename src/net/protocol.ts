@@ -68,6 +68,7 @@ export type ClientMsg =
   | { t: 'claim.relic'; relic: number }
   /** story: an item was taken (relics can then be claimed) */
   | { t: 'story.collect'; item: string }
+  | { t: 'season' }
   /** ask the game to pay gas: `kind` is base64 TransactionKind bytes built for the linked wallet */
   | { t: 'sponsor'; kind: string };
 
@@ -86,6 +87,7 @@ export type ServerMsg =
   | { t: 'relay'; from: string; data: Relay }
   /** your expedition points: the running total and what was just added */
   | { t: 'points'; total: number; gained: number; why: string }
+  | { t: 'season'; season: number; startedAt: number; top: { user: string; points: number }[]; me: { rank: number; points: number } | null }
   | { t: 'wallet'; address: string; perk: Perk }
   /** a signed claim: redeem with shard::claim (kind 0) or relic::claim (kind 1) */
   | { t: 'voucher'; kind: number; amount: number; nonce: number; expiresMs: number; signature: string; issuer: string }

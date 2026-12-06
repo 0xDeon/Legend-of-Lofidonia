@@ -10,7 +10,11 @@ export const IDS = {
   shop: dep.lophidonia.objects.Shop,
   relics: dep.lophidonia.objects.Relics,
   issuer: dep.setup.objects.Issuer,
+  vault: dep.setup.objects['Vault<LOFI>'],
+  faucet: dep.mock_lofi.objects.Faucet,
 };
+export const LOFI_TYPE = `${dep.mock_lofi.packageId}::lofi::LOFI`;
+export const LOFI_DECIMALS = 1_000_000_000n;
 export const SHARD_TYPE = `${IDS.pkg}::shard::SHARD`;
 export const TOKEN_TYPE = `0x2::token::Token<${SHARD_TYPE}>`;
 export const COSMETIC_TYPE = `${IDS.pkg}::cosmetic::Cosmetic`;
@@ -74,3 +78,26 @@ export function breedTx(tokens: string[], fee: number, a: string, b: string) {
 
 /** `horse::breed_fee`: the base doubles with each foal the busier parent already has, up to ten times. */
 export const breedFee = (base: number, a: { foals: number }, b: { foals: number }) => base * 2 ** Math.min(Math.max(a.foals, b.foals), 10);
+
+/** Take 1,000 mock LOFI from the testnet faucet. */
+export function dripTx(owner: string) {
+  const tx = new Transaction();
+  const [coin] = tx.moveCall({ target: `${dep.mock_lofi.packageId}::lofi::drip`, arguments: [tx.object(IDS.faucet)] });
+  tx.transferObjects([coin], owner);
+  return tx;
+}
+
+/** Buy a premium item with exactly `price` LOFI (in its smallest unit); a share is burned, the rest funds the season. */
+export function buyWithLofiTx(coins: string[], price: bigint, item: string, owner: string) {
+  const tx = new Transaction();
+  const [first, ...rest] = coins;
+  if (rest.length) tx.mergeCoins(first, rest);
+  const [part] = tx.splitCoins(first, [price]);
+  const [cosmetic] = tx.moveCall({
+    target: `${IDS.pkg}::shop::buy_with_lofi`,
+    typeArguments: [LOFI_TYPE],
+    arguments: [tx.object(IDS.shop), tx.object(IDS.vault), part, tx.pure.string(item)],
+  });
+  tx.transferObjects([cosmetic], owner);
+  return tx;
+}

@@ -19,7 +19,7 @@ const calls = HEROES.flatMap((h) =>
     .filter((s) => s.item)
     .flatMap((s) => [
       '--move-call', `${pkg}::shop::set_item`, `@${o.Shop}`, `@${o.AdminCap}`,
-      str(s.item!), str(`${h.name} ${s.name}`), str(`${art}/skin/${h.id}-${s.id}.png`), String(s.shards), '0',
+      str(s.item!), str(`${h.name} ${s.name}`), str(`${art}/skin/${h.id}-${s.id}.png`), String(s.shards ?? 0), s.lofi ? `${s.lofi}000000000` : '0',
     ]),
 );
 const relics = { 1: ['Hilt of Dawnsplitter', 'hilt'], 2: ['Blade of Dawnsplitter', 'blade'], 3: ['Heart-stone of Dawnsplitter', 'heart'] };

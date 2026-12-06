@@ -1,13 +1,13 @@
 // Live check of the Store's transaction builders: a new wallet with no SUI claims Shards, buys two
-// horses and breeds them, with the game paying gas.
-//   npx vite-node scripts/e2e-breed.ts
+// horses and breeds them, then takes test LOFI and buys a premium skin, with the game paying gas.
+//   npx vite-node scripts/e2e-store.ts
 import { resolve } from 'node:path';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import type { Transaction } from '@mysten/sui/transactions';
 import { fromBase64, toBase64, toHex } from '@mysten/sui/utils';
 import { loadEconomy } from '../server/sui.ts';
 import { CLAIM_KIND } from '../server/voucher.ts';
-import { breedFee, breedTx, buyHorseTx, claimTx } from '../src/economy/chain.ts';
+import { LOFI_DECIMALS, breedFee, breedTx, buyHorseTx, buyWithLofiTx, claimTx, dripTx } from '../src/economy/chain.ts';
 import { client, createEconomyClient } from '../src/economy/economy.ts';
 
 const eco = loadEconomy(resolve(import.meta.dirname, '..'))!;
@@ -43,3 +43,11 @@ const fee = breedFee(150, a, b);
 console.log('breed', fee, await run(breedTx(inv.tokens, fee, a.id, b.id)));
 const after = await inventory();
 console.log(after.horses.map((h) => `${h.name} gen ${h.generation} foals ${h.foals}`), 'shards left', after.shards);
+
+const before = await view.vault();
+console.log('drip', await run(dripTx(address)));
+console.log('mystic skin', await run(buyWithLofiTx((await inventory()).lofiCoins, 100n * LOFI_DECIMALS, 'skin:lofi:mystic', address)));
+const end = await inventory();
+const vault = await view.vault();
+console.log('items', end.items, 'lofi left', Number(end.lofi / LOFI_DECIMALS));
+console.log(`pot ${before.pot} -> ${vault.pot}, burned ${before.burned} -> ${vault.burned}`);

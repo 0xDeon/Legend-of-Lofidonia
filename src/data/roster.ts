@@ -50,6 +50,7 @@ const hero = (
     { id: 'original', name: 'Original', tint: '#ffffff', swatch: [theme, '#ffffff'] },
     { id: 'frost', name: 'Frostbound', tint: '#bcd6ff', swatch: ['#dfeaff', '#6f97e8'], item: `skin:${id}:frost`, shards: 400 },
     { id: 'ember', name: 'Emberforged', tint: '#ffb48c', swatch: ['#ffd2b0', '#d8542e'], item: `skin:${id}:ember`, shards: 600 },
+    { id: 'mystic', name: 'Mystic', tint: '#c8b0ff', swatch: ['#e6dcff', '#7a52d6'], item: `skin:${id}:mystic`, lofi: 100 },
   ],
 });
 

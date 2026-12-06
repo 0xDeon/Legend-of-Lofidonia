@@ -307,6 +307,18 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
         }
         return;
       }
+      case 'season': {
+        const { id, startedAt } = db.season();
+        const all = db.leaderboard(1000);
+        const i = all.findIndex((r) => r.user.toLowerCase() === me.toLowerCase());
+        return conn.send({
+          t: 'season',
+          season: id,
+          startedAt,
+          top: all.slice(0, 10).map(({ user, points }) => ({ user, points })),
+          me: i < 0 ? null : { rank: i + 1, points: all[i].points },
+        });
+      }
       case 'story.collect': {
         const relic = RELIC_ITEMS[String(m.item)];
         if (relic) db.earnRelic(me, relic);

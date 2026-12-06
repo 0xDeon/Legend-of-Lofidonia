@@ -37,3 +37,12 @@ test('publishing is refused', () => {
   tx.publish({ modules: [], dependencies: [] });
   expect(checkSponsorable(tx.getData(), PKG)).toMatch(/not sponsored/);
 });
+
+test('the mock LOFI faucet is sponsored only from its own package', () => {
+  const FAUCET = '0x' + 'f'.repeat(64);
+  const tx = new Transaction();
+  const [coin] = tx.moveCall({ target: `${FAUCET}::lofi::drip`, arguments: [tx.object('0x5')] });
+  tx.transferObjects([coin], '0x1');
+  expect(checkSponsorable(tx.getData(), PKG, FAUCET)).toBeNull();
+  expect(checkSponsorable(tx.getData(), PKG)).toMatch(/not sponsored/);
+});

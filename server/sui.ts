@@ -37,6 +37,7 @@ export function loadEconomy(root: string, env = process.env.SUI_ENV ?? 'testnet'
         client: new SuiGrpcClient({ network: 'testnet', baseUrl: TESTNET_FULLNODE }),
         keypair: Ed25519Keypair.fromSecretKey(seed(sponsorKey)),
         pkg: dep.lophidonia.packageId,
+        faucetPkg: dep.mock_lofi?.packageId,
       })
     : async () => {
         throw new Error('Gas sponsoring is not set up on this server.');
