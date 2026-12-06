@@ -44,31 +44,44 @@ export async function loadSky(name: string, opts: { base?: string; minSunY?: num
   return { hdr, sunDir, sunColor };
 }
 
-/**
- * A box-averaged half-float copy of the sky, `f` times smaller each way, to light the scene from: the
- * environment's prefiltered maps are built from it far faster than from the full-size photograph,
- * which can stay as the visible background.
- */
-export function shrinkSky(hdr: THREE.Texture, f = 4) {
+/** The sky box-averaged `f` times smaller each way: RGBA float texels. */
+export function averageSky(hdr: THREE.Texture, f = 4) {
   const { data, width, height } = hdr.image as { data: Float32Array; width: number; height: number };
   const w = Math.max(1, Math.floor(width / f));
   const h = Math.max(1, Math.floor(height / f));
-  const out = new Uint16Array(w * h * 4);
+  const out = new Float32Array(w * h * 4);
   const n = f * f;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const s = [0, 0, 0, 0];
+      const o = (y * w + x) * 4;
       for (let dy = 0; dy < f; dy++)
         for (let dx = 0; dx < f; dx++) {
           const j = ((y * f + dy) * width + x * f + dx) * 4;
-          for (let c = 0; c < 4; c++) s[c] += data[j + c];
+          for (let c = 0; c < 4; c++) out[o + c] += data[j + c];
         }
-      for (let c = 0; c < 4; c++) out[(y * w + x) * 4 + c] = THREE.DataUtils.toHalfFloat(s[c] / n);
+      for (let c = 0; c < 4; c++) out[o + c] /= n;
     }
-  const small = new THREE.DataTexture(out, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
-  small.mapping = THREE.EquirectangularReflectionMapping;
-  small.magFilter = small.minFilter = THREE.LinearFilter;
-  small.flipY = hdr.flipY;
-  small.needsUpdate = true;
-  return small;
+  return { data: out, width: w, height: h };
+}
+
+/** An equirect sky texture over RGBA texels, oriented like the loaded HDR. */
+export function skyTexture(data: Float32Array | Uint16Array, width: number, height: number, flipY: boolean) {
+  const t = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, data instanceof Float32Array ? THREE.FloatType : THREE.HalfFloatType);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.flipY = flipY;
+  t.needsUpdate = true;
+  return t;
+}
+
+/**
+ * A box-averaged half-float copy of the sky, `f` times smaller each way (`f` = 1: same size, half the
+ * memory). Lighting from a quarter-size copy builds the environment's prefiltered maps far faster
+ * than from the full photograph. Texels past half-float range (the sun's core) are clamped.
+ */
+export function shrinkSky(hdr: THREE.Texture, f = 4) {
+  const a = averageSky(hdr, f);
+  const out = new Uint16Array(a.data.length);
+  for (let i = 0; i < out.length; i++) out[i] = THREE.DataUtils.toHalfFloat(Math.min(a.data[i], 65000));
+  return skyTexture(out, a.width, a.height, hdr.flipY);
 }

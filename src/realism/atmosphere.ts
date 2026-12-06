@@ -14,7 +14,7 @@ const mkC3 = () => uniform(new THREE.Color());
  * small gaps in the canopy, nearly parallel, a few to a gap; all one instanced mesh. Each beam fades
  * at its edges (seen side-on), toward its ends, and as the camera walks into it.
  */
-export function createShafts(opts: { spots: { x: number; z: number; y: number }[]; sunDir: THREE.Vector3; tint?: THREE.Color; strength?: number }) {
+export function createShafts(opts: { spots: { x: number; z: number; y: number }[]; sunDir: THREE.Vector3; tint?: THREE.Color; strength?: number | THREE.Node<'float'> }) {
   const LEN = 34;
   const geo = new THREE.CylinderGeometry(0.2, 0.3, LEN, 10, 1, true).translate(0, LEN / 2, 0);
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
@@ -27,17 +27,23 @@ export function createShafts(opts: { spots: { x: number; z: number; y: number }[
   mat.colorNode = color(opts.tint ?? new THREE.Color(1.0, 0.86, 0.62)).mul(edge.mul(ends).mul(near).mul(shimmer).mul(opts.strength ?? 0.075));
   const mesh = new THREE.InstancedMesh(geo, mat, opts.spots.length);
   const up = new THREE.Vector3(0, 1, 0);
-  const q = new THREE.Quaternion().setFromUnitVectors(up, opts.sunDir.clone().normalize());
+  const q = new THREE.Quaternion();
   const m4 = new THREE.Matrix4();
   const r = rng(61);
-  opts.spots.forEach((s, i) => {
-    const w = 0.5 + r() * 1.3;
-    m4.compose(new THREE.Vector3(s.x, s.y, s.z), q, new THREE.Vector3(w, 1, w));
-    mesh.setMatrixAt(i, m4);
-  });
+  const widths = opts.spots.map(() => 0.5 + r() * 1.3);
+  /** Lean the beams along a new sun direction. */
+  const aim = (sunDir: THREE.Vector3) => {
+    q.setFromUnitVectors(up, sunDir.clone().normalize());
+    opts.spots.forEach((s, i) => {
+      m4.compose(new THREE.Vector3(s.x, s.y, s.z), q, new THREE.Vector3(widths[i], 1, widths[i]));
+      mesh.setMatrixAt(i, m4);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+  aim(opts.sunDir);
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
-  return mesh;
+  return Object.assign(mesh, { aim });
 }
 
 /** Spores and dust drifting in the air around the camera, catching the light. */

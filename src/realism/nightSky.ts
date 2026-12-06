@@ -44,13 +44,15 @@ export function createNightSky(scene: THREE.Scene, moonDir: THREE.Vector3) {
   const maria = mx_noise_float(vec3(p.mul(2.2), 1.7)).mul(0.6).add(mx_noise_float(vec3(p.mul(6.5), 4.2)).mul(0.25));
   const limb = float(1).sub(r.mul(r)).max(0).pow(0.3);
   discMat.colorNode = vec3(1.0, 0.97, 0.9).mul(mix(0.68, 1.0, smoothstep(0.1, -0.4, maria))).mul(limb.mul(0.4).add(0.6)).mul(3.2);
-  discMat.opacityNode = smoothstep(1.0, 0.93, r);
+  // how much of the night is showing (0 by day), for the day's cycle to fade it in and out
+  const amount = uniform(1);
+  discMat.opacityNode = smoothstep(1.0, 0.93, r).mul(amount);
   const disc = new THREE.Mesh(new THREE.PlaneGeometry(MOON_R * 2, MOON_R * 2), discMat);
 
   const haloMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   const fall = float(1).sub(r).max(0);
   haloMat.colorNode = vec3(0.55, 0.68, 1.0);
-  haloMat.opacityNode = fall.pow(3).mul(0.22).add(fall.pow(12).mul(0.6));
+  haloMat.opacityNode = fall.pow(3).mul(0.22).add(fall.pow(12).mul(0.6)).mul(amount);
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(MOON_R * 16, MOON_R * 16), haloMat);
   halo.renderOrder = 1;
   disc.renderOrder = 2;
@@ -66,7 +68,7 @@ export function createNightSky(scene: THREE.Scene, moonDir: THREE.Vector3) {
   const along = uv().x;
   const across = float(1).sub(uv().y.sub(0.5).abs().mul(2));
   starMat.colorNode = vec3(0.85, 0.92, 1.0).mul(6);
-  starMat.opacityNode = along.pow(2.5).mul(across.pow(1.5)).mul(fade);
+  starMat.opacityNode = along.pow(2.5).mul(across.pow(1.5)).mul(fade).mul(amount);
   const star = new THREE.Mesh(starGeo, starMat);
   star.visible = false;
 
@@ -98,6 +100,7 @@ export function createNightSky(scene: THREE.Scene, moonDir: THREE.Vector3) {
   const toCam = new THREE.Vector3();
   const width = new THREE.Vector3();
   return {
+    amount,
     update(dt: number, cam: THREE.Camera) {
       disc.position.copy(cam.position).addScaledVector(moonDir, MOON_DIST);
       halo.position.copy(cam.position).addScaledVector(moonDir, MOON_DIST + 1);

@@ -9,21 +9,21 @@ import type { Env } from '../world/env';
 import { quality } from '../engine/quality';
 import { postMood } from '../engine/post';
 import { createMeadow } from './meadow';
-import { createForest, forestFill } from './forest';
+import { createForest } from './forest';
 import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
-import { loadSky, shrinkSky, SKIES } from './sky';
-import { createNightSky, navyNight } from './nightSky';
+import type { Mood } from './daycycle';
+import { createDayCycle, MOODS } from './skycycle';
+import { createRain } from './rain';
 import { createRipples, createSplashes } from './ripples';
 import { createTrails } from './trails';
 import { createWater } from './water';
 import { carve, waterGeometry, WATER_Y } from './river';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
-import { createShafts, hazeFog, submerged, translucent } from './atmosphere';
+import { createShafts, submerged, translucent } from './atmosphere';
 import { createUnderwater } from './underwater';
 import { createPollen } from './drift';
-import { toonFill, toonLevel } from '../characters/toon';
 import { ALPINE, DEADWOOD, DESERT, MARSH } from './biomes';
 import type { TreeModel } from './forest';
 import { createGroundCover } from './cover';
@@ -57,19 +57,7 @@ export const VALLEY_SPAWN = (() => {
   return { x: f.x - f.r * 0.55, z: f.z - f.r * 0.35 };
 })();
 
-/** Time of day the valley is shown at. */
-export type Mood = 'day' | 'golden' | 'night';
-
-/**
- * Per-mood light, after the realism page: a photographed sky (its sun or moon sets the light's
- * direction and colour), how much the sky fills the shade, and the haze.
- */
-const MOODS: Record<Mood, { sky: string; sun: number; color?: [number, number, number]; warm?: number; env: number; bg: number; fill: number; toon: number; toonLevel: number; haze: { aerial: number; ground: number; mist: number; mistHeight: number } }> = {
-  day: { sky: SKIES.day, sun: 3.2, color: [1, 0.96, 0.9], env: 0.7, bg: 1, fill: 0.3, toon: 1, toonLevel: 0.78, haze: { aerial: 0.0008, ground: 0.0015, mist: 0.002, mistHeight: 2 } },
-  golden: { sky: SKIES.golden, sun: 5.2, warm: 0.35, env: 0.38, bg: 0.48, fill: 0.22, toon: 0.7, toonLevel: 0.78, haze: { aerial: 0.0016, ground: 0.004, mist: 0.009, mistHeight: 2.6 } },
-  // moonlight: a cool, dim key light from the moon in the photograph, the starry sky as fill
-  night: { sky: 'rogland_clear_night', sun: 0.9, color: [0.62, 0.72, 1], env: 2.2, bg: 0.35, fill: 0.08, toon: 0.1, toonLevel: 0.55, haze: { aerial: 0.0012, ground: 0.003, mist: 0.006, mistHeight: 2.2 } },
-};
+export type { Mood } from './daycycle';
 
 /** ?sky=day|golden|night picks the time of day; otherwise each visit opens at a random one. */
 export function pickMood(): Mood {
@@ -92,7 +80,6 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     o.traverse((c) => c.layers.set(1));
     return o;
   }
-  const M = MOODS[mood];
   const colliders = new Colliders();
   const windDir = uniform(new THREE.Vector2(0.8, 0.6).normalize());
   const sunDirU = uniform(new THREE.Vector3(0.3, 0.2, 0.9).normalize());
@@ -100,14 +87,9 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   const push = uniform(new THREE.Vector3());
   const env: Env = { night: mood === 'night' ? 1 : 0, gold: mood === 'golden' ? 1 : 0, rain: 0, snow: 0, storm: 0, wind: 0.3, wet: 0, flash: 0, overcast: 0, sand: 0 };
   postMood.gold.value = env.gold;
-  scene.environmentIntensity = M.env;
-  scene.backgroundIntensity = M.bg;
-  forestFill.value = M.fill;
-  toonFill.value = M.toon;
-  toonLevel.value = M.toonLevel;
   scene.fog = null;
 
-  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.8, 0.55), M.sun);
+  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.8, 0.55), MOODS[mood].sun);
   sun.castShadow = true;
   // how much the graphics setting lets us draw (low suits built-in laptop graphics)
   const Q = quality();
@@ -279,8 +261,10 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
 
   const updaters: { update(cam: THREE.Vector3): void }[] = [forest, ...biomeForests, grove, ...fields];
 
-  const pollen = mood === 'night' ? null : createPollen({ count: Q.post ? 700 : 200, box: 24, sunDir: sunDirU, sunColor: sunColU, windDir });
-  if (pollen) scene.add(pollen.sprite);
+  const pollen = createPollen({ count: Q.post ? 700 : 200, box: 24, sunDir: sunDirU, sunColor: sunColU, windDir });
+  scene.add(pollen.sprite);
+  const rain = createRain(Q.post ? 8000 : 3000);
+  scene.add(rain.mesh);
   const rr = rng(9);
   const rockSpots: RockSpot[] = [];
   for (let i = 0; i < Math.round(40 * props); i++) {
@@ -326,41 +310,36 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       },
     }).then((g) => scene.add(unmirrored(Object.assign(g, { name: 'cover' }))));
 
-  // the photographed sky lights everything; haze takes its colour
-  let night: ReturnType<typeof createNightSky> | null = null;
-  const skyReady = loadSky(M.sky, { base: ASSETS, minSunY: mood === 'day' ? 0.35 : 0.07 }).then(({ hdr, sunDir, sunColor }) => {
-    if (mood === 'night') {
-      navyNight(hdr, M.bg);
-      night = createNightSky(scene, sunDirU.value);
-    }
-    // the full photograph is the visible sky; a quarter-size copy lights the scene, as its prefiltered
-    // maps from the full 4096x2048 float image cost tens of seconds of GPU work while loading
-    const light = shrinkSky(hdr);
-    scene.background = hdr;
-    scene.environment = light;
-    sunDirU.value.copy(sunDir);
-    if (M.color) sun.color.setRGB(...M.color);
-    else sun.color.copy(sunColor).lerp(new THREE.Color(1, 0.72, 0.45), M.warm ?? 0);
-    // the light the plants' translucency reads: dimmed with the key light, so leaves never glow by moonlight
-    sunColU.value.copy(sun.color).multiplyScalar(Math.min(1, M.sun / 3.2));
-    scene.fogNode = hazeFog({ sky: light, sunDir: sunDirU, sunColor: sunColU, heightTex, extent: EXT, falloff: 0.09, ...M.haze, brightness: scene.backgroundIntensity });
-    // beams through the gaps in the cherry crowns, for the falling petals to drift through
-    // large additive beams overdraw heavily on weak GPUs: medium and up only
-    if (mood !== 'night' && Q.post) {
-      const r = rng(907);
-      const spots = Array.from({ length: 14 }, () => {
-        const a = r() * Math.PI * 2;
-        const d = Math.sqrt(r()) * GROVE.r * 0.8;
-        const x = GROVE.x + Math.cos(a) * d;
-        const z = GROVE.z + Math.sin(a) * d;
-        return { x, z, y: heightAt(x, z) };
-      });
-      const shafts = createShafts({ spots, sunDir: sunDir, tint: sun.color.clone().lerp(new THREE.Color(1, 0.9, 0.75), 0.5), strength: mood === 'golden' ? 0.09 : 0.06 });
-      shafts.name = 'shafts';
-      unmirrored(shafts);
-      scene.add(shafts);
-    }
+  // the photographed sky lights everything; haze takes its colour. The day moves on round night,
+  // dawn, day, a shower, day and dusk (dev: ?cycle=0 holds the starting mood)
+  const cycle = createDayCycle({
+    scene, sun, sunDir: sunDirU, sunColor: sunColU, env, heightTex, extent: EXT, start: mood, base: ASSETS,
+    frozen: import.meta.env.DEV && new URLSearchParams(location.search).get('cycle') === '0',
+    // the visible sky at full size where the graphics card has room, half size each way otherwise
+    bgScale: Q.post && Q.ao ? 1 : 2,
   });
+  const skyReady = cycle.ready;
+  if (import.meta.env.DEV) Object.assign(window, { __cycle: cycle });
+  // beams through the gaps in the cherry crowns, for the falling petals to drift through; they follow
+  // the sun and fade by night and under cloud. Large additive beams overdraw heavily on weak GPUs:
+  // medium and up only
+  const shaftPower = uniform(0);
+  let shafts: ReturnType<typeof createShafts> | null = null;
+  let aimIn = 0;
+  if (Q.post) {
+    const r = rng(907);
+    const spots = Array.from({ length: 14 }, () => {
+      const a = r() * Math.PI * 2;
+      const d = Math.sqrt(r()) * GROVE.r * 0.8;
+      const x = GROVE.x + Math.cos(a) * d;
+      const z = GROVE.z + Math.sin(a) * d;
+      return { x, z, y: heightAt(x, z) };
+    });
+    shafts = createShafts({ spots, sunDir: sunDirU.value, tint: new THREE.Color(1, 0.88, 0.68), strength: shaftPower });
+    shafts.name = 'shafts';
+    unmirrored(shafts);
+    scene.add(shafts);
+  }
 
   const wildlife = createWildlife({ heightAt, meadow: (x, z) => 1 - biomeAt(x, z).desert, snow: (x, z) => biomeAt(x, z).alpine, waterLevel: WATER_Y }, clearings);
   scene.add(wildlife.group);
@@ -421,10 +400,14 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       windNow.copy(windDir.value).multiplyScalar(0.6 + env.wind * 2.2);
       hub.update(t, dt, windNow, camera as THREE.PerspectiveCamera | undefined, env.night);
       wildlife.update(t, dt, focus, env, windNow, camera as THREE.PerspectiveCamera | undefined);
-      if (night && camera) night.update(dt, camera);
-      if (pollen) {
-        pollen.fade.value = (1 - Math.min(1, env.rain * 2)) * (1 - env.snow);
-        pollen.resize(innerHeight);
+      cycle.update(dt, camera);
+      pollen.fade.value = (1 - Math.min(1, env.rain * 2)) * (1 - env.snow) * (1 - env.night);
+      pollen.resize(innerHeight);
+      rain.update(env.rain, windNow, 0.3 + 0.7 * (1 - env.night));
+      if (shafts) {
+        shaftPower.value = (0.06 + 0.03 * env.gold) * (1 - env.night) * (1 - env.overcast);
+        shafts.visible = shaftPower.value > 0.002;
+        if ((aimIn -= dt) <= 0) (aimIn = 2), shafts.aim(sunDirU.value);
       }
     },
   };

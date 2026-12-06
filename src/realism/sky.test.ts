@@ -18,4 +18,11 @@ describe('shrinkSky', () => {
     expect(px.slice(0, 4)).toEqual([2, 1.5, 1, 1]);
     expect(px.slice(4, 8)).toEqual([6, 1.5, 1, 1]);
   });
+
+  it('clamps the sun core to half-float range instead of overflowing to infinity', () => {
+    const src = new THREE.DataTexture(new Float32Array([75000, 1, 1, 1]), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+    const v = THREE.DataUtils.fromHalfFloat((shrinkSky(src, 1).image.data as Uint16Array)[0]);
+    expect(Number.isFinite(v)).toBe(true);
+    expect(v).toBeGreaterThan(60000);
+  });
 });
