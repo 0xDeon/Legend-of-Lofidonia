@@ -3,7 +3,7 @@ import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from 
 /** A claim the player redeems on chain; mirrors `lophidonia::voucher::Claim`. */
 export type Claim = { issuer: string; player: string; kind: number; amount: number; nonce: number; expiresMs: number };
 
-export const CLAIM_KIND = { shards: 0, relic: 1 } as const;
+export const CLAIM_KIND = { shards: 0, relic: 1, craft: 2 } as const;
 const DOMAIN = Buffer.from('LOPHIDONIA_CLAIM_V1');
 
 const address = (hex: string) => {

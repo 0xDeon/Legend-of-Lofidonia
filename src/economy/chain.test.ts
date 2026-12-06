@@ -13,7 +13,7 @@ const calls = (tx: ReturnType<typeof claimTx>) =>
 test('a shards voucher becomes a shard::claim the sponsor accepts', () => {
   const tx = claimTx(voucher);
   expect(calls(tx)).toEqual(['shard::claim']);
-  expect(checkSponsorable(tx.getData(), IDS.pkg)).toBeNull();
+  expect(checkSponsorable(tx.getData(), [IDS.pkg, IDS.call])).toBeNull();
 });
 
 test('a relic voucher becomes a relic::claim', () => {
@@ -24,11 +24,11 @@ test('buying joins all shard tokens, splits off the exact price and keeps the it
   const tx = buyWithShardsTx([T1, T2], 200, 'skin.lofi.aurora', ME);
   expect(calls(tx)).toEqual(['token::join', 'token::split', 'shop::buy_with_shards']);
   expect(tx.getData().commands.at(-1)!.$kind).toBe('TransferObjects');
-  expect(checkSponsorable(tx.getData(), IDS.pkg)).toBeNull();
+  expect(checkSponsorable(tx.getData(), [IDS.pkg, IDS.call])).toBeNull();
 });
 
 test('a horse is bought from one token without joining', () => {
   const tx = buyHorseTx([T1], 300);
   expect(calls(tx)).toEqual(['token::split', 'shop::buy_horse']);
-  expect(checkSponsorable(tx.getData(), IDS.pkg)).toBeNull();
+  expect(checkSponsorable(tx.getData(), [IDS.pkg, IDS.call])).toBeNull();
 });

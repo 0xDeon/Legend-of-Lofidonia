@@ -13,6 +13,11 @@ export const VOUCHER_TTL_MS = 86_400_000;
 export const RELIC_ITEMS: Record<string, number> = { 'Hilt of Dawnsplitter': 1, 'Blade of Dawnsplitter': 2, 'Heart-stone of Dawnsplitter': 3 };
 
 /** Sponsored transactions per account per hour. */
+/** Gathering faster than this is refused: a carcass takes a moment to pick up. */
+export const GATHER_GAP_MS = 2_000;
+/** Most animals one account can gather in a UTC day. */
+export const DAILY_GATHER = 120;
+
 export const SPONSOR_PER_HOUR = 30;
 
 export const dayStart = (at: number) => at - (at % 86_400_000);

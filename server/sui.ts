@@ -36,7 +36,7 @@ export function loadEconomy(root: string, env = process.env.SUI_ENV ?? 'testnet'
     ? createSponsor({
         client: new SuiGrpcClient({ network: 'testnet', baseUrl: TESTNET_FULLNODE }),
         keypair: Ed25519Keypair.fromSecretKey(seed(sponsorKey)),
-        pkg: dep.lophidonia.packageId,
+        pkg: [dep.lophidonia.packageId, ...(dep.lophidonia.upgrades ?? []).map((u: { packageId: string }) => u.packageId)],
         faucetPkg: dep.mock_lofi?.packageId,
       })
     : async () => {

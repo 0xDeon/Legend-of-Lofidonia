@@ -46,3 +46,11 @@ test('the mock LOFI faucet is sponsored only from its own package', () => {
   expect(checkSponsorable(tx.getData(), PKG, FAUCET)).toBeNull();
   expect(checkSponsorable(tx.getData(), PKG)).toMatch(/not sponsored/);
 });
+
+test('every version of our package is sponsored after an upgrade', () => {
+  const V2 = '0x' + 'e'.repeat(64);
+  const tx = new Transaction();
+  tx.moveCall({ target: `${V2}::shop::claim_crafted`, arguments: [tx.object('0x5')] });
+  expect(checkSponsorable(tx.getData(), [PKG, V2])).toBeNull();
+  expect(checkSponsorable(tx.getData(), PKG)).toMatch(/not sponsored/);
+});

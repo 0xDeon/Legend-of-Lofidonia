@@ -2,7 +2,7 @@ import { SuiGrpcClient } from '@mysten/sui/grpc';
 import type { Transaction } from '@mysten/sui/transactions';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import type { ClientMsg, Perk, ServerMsg } from '../net/protocol';
-import { COSMETIC_TYPE, HORSE_TYPE, IDS, LOFI_DECIMALS, LOFI_TYPE, RELIC_TYPE, TOKEN_TYPE, breedTx, buyHorseTx, buyWithLofiTx, buyWithShardsTx, claimTx, dripTx } from './chain';
+import { COSMETIC_TYPE, HORSE_TYPE, IDS, LOFI_DECIMALS, LOFI_TYPE, RELIC_TYPE, TOKEN_TYPE, breedTx, buyHorseTx, buyWithLofiTx, buyWithShardsTx, claimTx, craftTx, dripTx } from './chain';
 import type { Wallet } from './wallet';
 
 type NetLike = {
@@ -76,6 +76,11 @@ export function createEconomyClient(o: { net: NetLike; run?: (tx: Transaction, w
     breed: (inv: Inventory, fee: number, a: string, b: string) => run(breedTx(inv.tokens, fee, a, b)),
     buyWithLofi: (inv: Inventory, item: string, lofi: number) => run(buyWithLofiTx(inv.lofiCoins, BigInt(lofi) * LOFI_DECIMALS, item, wallet!.address)),
     drip: () => run(dripTx(wallet!.address)),
+    /** Spend materials on the server for a signed recipe, then make the item on chain. */
+    async craft(recipe: number) {
+      const v = await request({ t: 'craft', recipe }, 'voucher');
+      return run(craftTx(v, wallet!.address));
+    },
     /** The season prize pot and how much $LOFI it has burned, in whole LOFI. */
     async vault(): Promise<{ pot: number; burned: number; season: number }> {
       const { object } = await client().getObject({ objectId: IDS.vault, include: { json: true } });

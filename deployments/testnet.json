@@ -28,7 +28,15 @@
       "TransferPolicy<Cosmetic>": "0x9f24a45212ba43c5060be386f3401d631b27c4c6b18f9ff57259891e595a4f31",
       "AdminCap": "0xc1645080bc15d23a5d0d2d07a038a9814143e5d53de25529d94b983bfc7ff65b",
       "Relics": "0xc76d791660db5f91f08ad9a830bab9221fc17784ff23c8c9cbd517c6db111c92"
-    }
+    },
+    "latestId": "0x82c389fe86cdb886d63a9ac6171e14bc8f2162eb23f71ee4a45a7d185ba47c8d",
+    "upgrades": [
+      {
+        "version": 2,
+        "packageId": "0x82c389fe86cdb886d63a9ac6171e14bc8f2162eb23f71ee4a45a7d185ba47c8d",
+        "digest": "9KvES3CtW4zoQKC5yEszSnkRSLBbctrATVmioqP8rTBr"
+      }
+    ]
   },
   "setup": {
     "digest": "34UKobLUz3fcxTEZ8aaBhyMqc16v8yMs3RiiYStTeUxZ",

@@ -1,8 +1,9 @@
 import { randomInt } from 'node:crypto';
 import type { Db } from './db.ts';
-import { DAILY_SHARD_CAP, RELIC_ITEMS, SPONSOR_PER_HOUR, VOUCHER_MAX_SHARDS, VOUCHER_TTL_MS, createKillGate, dayStart } from './economy.ts';
+import { DAILY_GATHER, DAILY_SHARD_CAP, GATHER_GAP_MS, RELIC_ITEMS, SPONSOR_PER_HOUR, VOUCHER_MAX_SHARDS, VOUCHER_TTL_MS, createKillGate, dayStart } from './economy.ts';
 import { perkFor, type Holding } from './holders.ts';
 import { CLAIM_KIND, type Claim } from './voucher.ts';
+import { RECIPES, YIELDS } from '../src/data/crafting.ts';
 import { MAX_PARTY, NAME_RULE, POINTS, type ClientMsg, type Member, type Mode, type ServerMsg } from '../src/net/protocol.ts';
 
 /** One open connection; `user` is set once it has signed in. */
@@ -149,6 +150,24 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
     const pending = db.lastVoucher(me, CLAIM_KIND.relic, 0, relic);
     if (pending && pending.expiresMs > at) return resend(conn, pending);
     issue(conn, me, address, CLAIM_KIND.relic, relic);
+  }
+
+  function gather(conn: Conn, me: string, kind: string) {
+    const yields = YIELDS[kind];
+    if (!yields) return;
+    const at = now();
+    const today = db.gatheredSince(me, dayStart(at));
+    if (today.count >= DAILY_GATHER || at - today.last < GATHER_GAP_MS) return;
+    db.gather(me, kind, yields as Record<string, number>, at);
+    conn.send({ t: 'materials', have: db.materials(me) });
+  }
+
+  function craft(conn: Conn, me: string, address: string, id: number) {
+    const recipe = RECIPES.find((r) => r.id === id);
+    if (!recipe) return conn.send({ t: 'err', msg: 'There is no such recipe.' });
+    if (!db.spendMaterials(me, recipe.cost as Record<string, number>)) return conn.send({ t: 'err', msg: `Not enough materials for the ${recipe.name}.` });
+    conn.send({ t: 'materials', have: db.materials(me) });
+    issue(conn, me, address, CLAIM_KIND.craft, id);
   }
 
   async function sponsor(conn: Conn, me: string, address: string, kind: string) {
@@ -327,6 +346,11 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
       case 'wallet.link':
         if (!eco) return conn.send({ t: 'err', msg: 'Wallets are not available on this server.' });
         return linkWallet(conn, me, m);
+      case 'gather':
+        return gather(conn, me, String(m.kind));
+      case 'materials':
+        return conn.send({ t: 'materials', have: db.materials(me) });
+      case 'craft':
       case 'claim.shards':
       case 'claim.relic':
       case 'sponsor': {
@@ -334,6 +358,7 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
         const wallet = db.wallet(me);
         if (!wallet) return conn.send({ t: 'err', msg: 'Link a wallet first.' });
         if (m.t === 'sponsor') return sponsor(conn, me, wallet.address, String(m.kind));
+        if (m.t === 'craft') return craft(conn, me, wallet.address, Number(m.recipe));
         return m.t === 'claim.shards' ? claimShards(conn, me, wallet.address) : claimRelic(conn, me, wallet.address, Number(m.relic));
       }
       case 'relay': {

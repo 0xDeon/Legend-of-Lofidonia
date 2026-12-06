@@ -984,6 +984,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       }
       for (const name of world.hunt.gather(player.x, player.z, t)) {
         bag.set(name, (bag.get(name) ?? 0) + 1);
+        net.send({ t: 'gather', kind: name });
         const total = [...bag.values()].reduce((a, b) => a + b, 0);
         gameEl.hidden = false;
         gameCount.textContent = `${total}`;

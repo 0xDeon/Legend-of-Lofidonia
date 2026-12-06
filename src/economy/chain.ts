@@ -5,7 +5,10 @@ import type { ServerMsg } from '../net/protocol';
 
 /** Where the game lives on Sui testnet (deployments/testnet.json). */
 export const IDS = {
+  /** the package as first published: its types keep this ID */
   pkg: dep.lophidonia.packageId,
+  /** the newest upgrade: call functions here */
+  call: dep.lophidonia.latestId ?? dep.lophidonia.packageId,
   shards: dep.lophidonia.objects.Shards,
   shop: dep.lophidonia.objects.Shop,
   relics: dep.lophidonia.objects.Relics,
@@ -23,10 +26,10 @@ export const RELIC_TYPE = `${IDS.pkg}::relic::Relic`;
 
 type Voucher = Extract<ServerMsg, { t: 'voucher' }>;
 
-/** Redeem a server voucher: shards (kind 0) or a relic (kind 1). */
+/** Redeem a server voucher: shards (kind 0), a relic (kind 1) or a crafted item (kind 2, see `craftTx`). */
 export function claimTx(v: Voucher) {
   const tx = new Transaction();
-  const target = v.kind === 0 ? `${IDS.pkg}::shard::claim` : `${IDS.pkg}::relic::claim`;
+  const target = v.kind === 0 ? `${IDS.call}::shard::claim` : `${IDS.call}::relic::claim`;
   tx.moveCall({
     target,
     arguments: [
@@ -53,7 +56,7 @@ function pay(tx: Transaction, tokens: string[], price: number): TransactionObjec
 export function buyWithShardsTx(tokens: string[], price: number, item: string, owner: string) {
   const tx = new Transaction();
   const [cosmetic] = tx.moveCall({
-    target: `${IDS.pkg}::shop::buy_with_shards`,
+    target: `${IDS.call}::shop::buy_with_shards`,
     arguments: [tx.object(IDS.shop), tx.object(IDS.shards), pay(tx, tokens, price), tx.pure.string(item)],
   });
   tx.transferObjects([cosmetic], owner);
@@ -62,7 +65,7 @@ export function buyWithShardsTx(tokens: string[], price: number, item: string, o
 
 export function buyHorseTx(tokens: string[], price: number) {
   const tx = new Transaction();
-  tx.moveCall({ target: `${IDS.pkg}::shop::buy_horse`, arguments: [tx.object(IDS.shop), tx.object(IDS.shards), pay(tx, tokens, price), tx.object.random()] });
+  tx.moveCall({ target: `${IDS.call}::shop::buy_horse`, arguments: [tx.object(IDS.shop), tx.object(IDS.shards), pay(tx, tokens, price), tx.object.random()] });
   return tx;
 }
 
@@ -70,7 +73,7 @@ export function buyHorseTx(tokens: string[], price: number) {
 export function breedTx(tokens: string[], fee: number, a: string, b: string) {
   const tx = new Transaction();
   tx.moveCall({
-    target: `${IDS.pkg}::shop::breed`,
+    target: `${IDS.call}::shop::breed`,
     arguments: [tx.object(IDS.shop), tx.object(IDS.shards), tx.object(a), tx.object(b), pay(tx, tokens, fee), tx.object.random()],
   });
   return tx;
@@ -94,10 +97,29 @@ export function buyWithLofiTx(coins: string[], price: bigint, item: string, owne
   if (rest.length) tx.mergeCoins(first, rest);
   const [part] = tx.splitCoins(first, [price]);
   const [cosmetic] = tx.moveCall({
-    target: `${IDS.pkg}::shop::buy_with_lofi`,
+    target: `${IDS.call}::shop::buy_with_lofi`,
     typeArguments: [LOFI_TYPE],
     arguments: [tx.object(IDS.shop), tx.object(IDS.vault), part, tx.pure.string(item)],
   });
   tx.transferObjects([cosmetic], owner);
+  return tx;
+}
+
+/** Redeem a crafting voucher for the item its recipe (the voucher's amount) makes. */
+export function craftTx(v: Voucher, owner: string) {
+  const tx = new Transaction();
+  const [item] = tx.moveCall({
+    target: `${IDS.call}::shop::claim_crafted`,
+    arguments: [
+      tx.object(IDS.shop),
+      tx.object(IDS.issuer),
+      tx.pure.u64(v.amount),
+      tx.pure.u64(v.nonce),
+      tx.pure.u64(v.expiresMs),
+      tx.pure.vector('u8', [...fromHex(v.signature)]),
+      tx.object.clock(),
+    ],
+  });
+  tx.transferObjects([item], owner);
   return tx;
 }

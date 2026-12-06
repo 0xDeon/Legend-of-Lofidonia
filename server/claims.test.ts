@@ -118,3 +118,32 @@ test('the game pays gas only for a linked wallet, only for allowed actions, and 
   await say({ t: 'sponsor', kind: 'k' });
   expect(sponsored.length).toBe(31);
 });
+
+test('gathered game becomes materials, at a plausible pace', async () => {
+  const { say, last, clock } = setup();
+  say({ t: 'gather', kind: 'Elk' });
+  expect(last('materials')?.have).toEqual({ hide: 2, antler: 1, bone: 1 });
+  say({ t: 'gather', kind: 'Hare' }); // too soon after the last
+  say({ t: 'gather', kind: 'Dragon' }); // not game
+  clock.t += 5_000;
+  say({ t: 'gather', kind: 'Hare' });
+  expect(last('materials')?.have).toEqual({ hide: 2, antler: 1, bone: 1, fur: 1 });
+});
+
+test('crafting takes the materials and signs a voucher for the recipe', async () => {
+  const { say, last, clock } = setup();
+  await link(say);
+  for (let i = 0; i < 2; i++) {
+    say({ t: 'gather', kind: 'Elk' });
+    clock.t += 5_000;
+  }
+  await say({ t: 'craft', recipe: 2 }); // Antler Bridle: 2 antler, 2 hide
+  const v = last('voucher')!;
+  expect(v).toMatchObject({ kind: 2, amount: 2, issuer: ISSUER });
+  expect(signer.verify({ issuer: ISSUER, player: WALLET, kind: 2, amount: 2, nonce: v.nonce, expiresMs: v.expiresMs }, Buffer.from(v.signature, 'hex'))).toBe(true);
+  expect(last('materials')?.have).toEqual({ hide: 2, bone: 2 });
+  await say({ t: 'craft', recipe: 2 });
+  expect(last('err')?.msg).toMatch(/Not enough materials/);
+  await say({ t: 'craft', recipe: 99 });
+  expect(last('err')?.msg).toMatch(/no such recipe/);
+});

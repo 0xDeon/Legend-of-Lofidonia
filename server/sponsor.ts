@@ -6,7 +6,7 @@ import { normalizeSuiAddress, toBase64 } from '@mysten/sui/utils';
 type TxData = ReturnType<Transaction['getData']>;
 
 /** Player actions the game pays gas for: module::function in our package. */
-const OURS = new Set(['shard::claim', 'relic::claim', 'shop::buy_with_shards', 'shop::buy_with_lofi', 'shop::buy_horse', 'shop::breed', 'horse::rename']);
+const OURS = new Set(['shard::claim', 'relic::claim', 'shop::buy_with_shards', 'shop::buy_with_lofi', 'shop::buy_horse', 'shop::breed', 'shop::claim_crafted', 'horse::rename']);
 /** Framework calls a purchase needs to make exact change from a Shards token. */
 const FRAMEWORK = new Set(['token::split', 'token::join', 'token::keep']);
 const SAFE = new Set(['SplitCoins', 'MergeCoins', 'TransferObjects', 'MakeMoveVec']);
@@ -16,8 +16,9 @@ const usesGas = (v: unknown): boolean =>
   v !== null && typeof v === 'object' && ('GasCoin' in v || Object.values(v).some(usesGas));
 
 /** Why the game will not pay gas for this transaction, or null if it will. */
-export function checkSponsorable(data: TxData, pkg: string, faucetPkg?: string): string | null {
-  const ours = normalizeSuiAddress(pkg);
+/** `pkg` is our package, or every version of it after upgrades. */
+export function checkSponsorable(data: TxData, pkg: string | string[], faucetPkg?: string): string | null {
+  const ours = new Set([pkg].flat().map((p) => normalizeSuiAddress(p)));
   const faucet = faucetPkg && normalizeSuiAddress(faucetPkg);
   for (const c of data.commands) {
     if (usesGas(c)) return 'Sponsored transactions cannot use the gas coin.';
@@ -25,7 +26,7 @@ export function checkSponsorable(data: TxData, pkg: string, faucetPkg?: string):
       const { package: p, module, function: fn } = c.MoveCall!;
       const name = `${module}::${fn}`;
       const pkgId = normalizeSuiAddress(p);
-      if ((pkgId === ours && OURS.has(name)) || (pkgId === SUI_FRAMEWORK && FRAMEWORK.has(name))) continue;
+      if ((ours.has(pkgId) && OURS.has(name)) || (pkgId === SUI_FRAMEWORK && FRAMEWORK.has(name))) continue;
       if (pkgId === faucet && name === 'lofi::drip') continue;
       return `${name} is not sponsored.`;
     }
@@ -38,7 +39,7 @@ export function checkSponsorable(data: TxData, pkg: string, faucetPkg?: string):
 export const SPONSOR_BUDGET = 100_000_000;
 
 /** Wrap a player's transaction kind with the game as gas owner, and co-sign it. */
-export function createSponsor(o: { client: ClientWithCoreApi; keypair: Ed25519Keypair; pkg: string; faucetPkg?: string; budget?: number }) {
+export function createSponsor(o: { client: ClientWithCoreApi; keypair: Ed25519Keypair; pkg: string | string[]; faucetPkg?: string; budget?: number }) {
   return async (sender: string, kind: string) => {
     const tx = Transaction.fromKind(kind);
     const why = checkSponsorable(tx.getData(), o.pkg, o.faucetPkg);

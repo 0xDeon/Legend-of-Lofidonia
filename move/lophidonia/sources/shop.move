@@ -7,8 +7,11 @@ use lophidonia::cosmetic::{Self, Cosmetic};
 use lophidonia::horse::{Self, Horse};
 use lophidonia::shard::{Self, Shards, SHARD};
 use lophidonia::vault::{Self, Vault};
+use lophidonia::voucher::{Self, Issuer};
 use std::string::String;
+use sui::clock::Clock;
 use sui::coin::Coin;
+use sui::dynamic_field as df;
 use sui::random::Random;
 use sui::table::{Self, Table};
 use sui::token::Token;
@@ -19,6 +22,14 @@ const ENoSuchItem: vector<u8> = b"The store does not sell that.";
 const ENotForSale: vector<u8> = b"That item is not sold for this currency.";
 #[error(code = 2)]
 const EWrongAmount: vector<u8> = b"Pay the exact price.";
+#[error(code = 3)]
+const ENoSuchRecipe: vector<u8> = b"Nothing is crafted from that recipe.";
+
+/// Voucher kind for crafted items (shards are 0, relics 1).
+const CRAFT_KIND: u8 = 2;
+
+/// Recipe number -> the shop item it makes, kept on the shop as a dynamic field.
+public struct RecipeKey(u64) has copy, drop, store;
 
 public struct Item has store, drop {
     name: String,
@@ -85,6 +96,31 @@ entry fun breed(shop: &Shop, shards: &mut Shards, a: &mut Horse, b: &mut Horse, 
     shard::spend(shards, payment, horse::breed_fee(a, b, shop.breed_base), ctx);
     let mut g = r.new_generator(ctx);
     transfer::public_transfer(horse::foal(a, b, &mut g, ctx), ctx.sender());
+}
+
+/// Crafted items live in the shop's catalog (usually priced 0, so they cannot be bought) and are
+/// made from a recipe the server signs for, once it has taken the player's materials.
+public fun set_recipe(shop: &mut Shop, _: &AdminCap, recipe: u64, item: String) {
+    if (df::exists(&shop.id, RecipeKey(recipe))) { let _: String = df::remove(&mut shop.id, RecipeKey(recipe)); };
+    df::add(&mut shop.id, RecipeKey(recipe), item);
+}
+
+/// Redeem a server voucher for the item `recipe` makes (the voucher's amount).
+public fun claim_crafted(
+    shop: &Shop,
+    issuer: &mut Issuer,
+    recipe: u64,
+    nonce: u64,
+    expires_ms: u64,
+    signature: vector<u8>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): Cosmetic {
+    voucher::redeem(issuer, CRAFT_KIND, recipe, nonce, expires_ms, signature, clock, ctx);
+    assert!(df::exists(&shop.id, RecipeKey(recipe)), ENoSuchRecipe);
+    let item: String = *df::borrow(&shop.id, RecipeKey(recipe));
+    let it = &shop.items[item];
+    cosmetic::mint(item, it.name, it.image_url, ctx)
 }
 
 #[test_only]

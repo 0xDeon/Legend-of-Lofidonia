@@ -28,6 +28,8 @@ export function openDb(file: string) {
       nonce INTEGER NOT NULL, issued_at INTEGER NOT NULL, expires INTEGER NOT NULL, signature TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS relics (user TEXT NOT NULL, kind INTEGER NOT NULL, PRIMARY KEY (user, kind));
+    CREATE TABLE IF NOT EXISTS materials (user TEXT NOT NULL, material TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (user, material));
+    CREATE TABLE IF NOT EXISTS gathered (user TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS seasons (id INTEGER PRIMARY KEY, started_at INTEGER NOT NULL, ended_at INTEGER, payout TEXT);
     INSERT OR IGNORE INTO seasons (id, started_at) VALUES (1, 0);
   `);
@@ -149,6 +151,28 @@ export function openDb(file: string) {
     },
     hasRelic(user: string, kind: number): boolean {
       return Boolean(db.prepare('SELECT 1 FROM relics WHERE user = ? AND kind = ?').get(key(user), kind));
+    },
+    /** Record a gathered animal and add what it yields. */
+    gather(user: string, kind: string, yields: Record<string, number>, at: number) {
+      db.prepare('INSERT INTO gathered (user, kind, at) VALUES (?, ?, ?)').run(key(user), kind, at);
+      for (const [m, n] of Object.entries(yields))
+        db.prepare('INSERT INTO materials (user, material, n) VALUES (?, ?, ?) ON CONFLICT (user, material) DO UPDATE SET n = n + excluded.n').run(key(user), m, n);
+    },
+    /** Animals gathered at or after `at`, and the time of the latest. */
+    gatheredSince(user: string, at: number): { count: number; last: number } {
+      const row = db.prepare('SELECT COUNT(*) AS count, COALESCE(MAX(at), 0) AS last FROM gathered WHERE user = ? AND at >= ?').get(key(user), at) as { count: number; last: number };
+      return { count: row.count, last: row.last };
+    },
+    materials(user: string): Record<string, number> {
+      const rows = db.prepare('SELECT material, n FROM materials WHERE user = ? AND n > 0').all(key(user)) as { material: string; n: number }[];
+      return Object.fromEntries(rows.map((r) => [r.material, r.n]));
+    },
+    /** Take `cost` if the player has all of it; false (and nothing taken) otherwise. */
+    spendMaterials(user: string, cost: Record<string, number>): boolean {
+      const have = this.materials(user);
+      if (Object.entries(cost).some(([m, n]) => (have[m] ?? 0) < n)) return false;
+      for (const [m, n] of Object.entries(cost)) db.prepare('UPDATE materials SET n = n - ? WHERE user = ? AND material = ?').run(n, key(user), m);
+      return true;
     },
     /** The season in progress: points earned since `startedAt` count for it. */
     season(): { id: number; startedAt: number } {

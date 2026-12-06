@@ -1,3 +1,4 @@
+import { MATERIALS, RECIPES, type Material } from '../data/crafting';
 import { HEROES } from '../data/roster';
 import { LOFI_DECIMALS, breedFee } from '../economy/chain';
 import { createEconomyClient, type Inventory } from '../economy/economy';
@@ -31,6 +32,7 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
   let pair: string[] = [];
   let season: Extract<ServerMsg, { t: 'season' }> | null = null;
   let pot: { pot: number; burned: number } | null = null;
+  let materials: Record<string, number> = {};
 
   async function act(label: string, fn: () => Promise<string | void>) {
     if (busy) return;
@@ -41,6 +43,7 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
       notice = (await fn()) ?? '';
       [inv, pot] = await Promise.all([eco.inventory(), eco.vault()]);
       net.send({ t: 'season' });
+      net.send({ t: 'materials' });
     } catch (e) {
       error = (e as Error).message;
     }
@@ -152,6 +155,20 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
       ).join('')}</ul>
       <p class="st-hint">Find the pieces of Dawnsplitter in the story, then keep them on Sui.</p>
 
+      <h3 class="ol-head">Crafting</h3>
+      <p class="st-hint">${
+        Object.keys(materials).length
+          ? (Object.keys(MATERIALS) as Material[]).map((m) => `${MATERIALS[m]} ${materials[m] ?? 0}`).join(', ')
+          : 'Hunt game and gather it to collect fur, hide, bone and antler.'
+      }</p>
+      <ul class="ol-list st-items">${RECIPES.map((r) => {
+        const can = Object.entries(r.cost).every(([m, n]) => (materials[m] ?? 0) >= n!);
+        const count = inv!.items.filter((i) => i === r.item).length;
+        return `<li><span class="st-name"><strong>${esc(r.name)}</strong> ${r.kind === 'tack' ? 'Horse tack' : 'Gear'}${count ? `, ${count} owned` : ''}<br>
+          <small>${Object.entries(r.cost).map(([m, n]) => `${n} ${MATERIALS[m as Material]}`).join(', ')}</small></span>
+          <button type="button" data-craft="${r.id}" ${can ? off : 'disabled'}>${busy === `craft${r.id}` ? 'Crafting…' : 'Craft'}</button></li>`;
+      }).join('')}</ul>
+
       <h3 class="ol-head">Stable <span>${inv.horses.length}</span></h3>
       <ul class="ol-list st-horses">${inv.horses
         .map(
@@ -169,6 +186,15 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
     root.querySelector('[data-act="claim"]')!.addEventListener('click', () =>
       act('claim', async () => `Claimed ${(await eco.claimShards()).amount.toLocaleString()} Shards.`),
     );
+    root.querySelectorAll<HTMLButtonElement>('[data-craft]').forEach((b) => {
+      const recipe = RECIPES.find((r) => r.id === Number(b.dataset.craft))!;
+      b.addEventListener('click', () =>
+        act(`craft${recipe.id}`, async () => {
+          await eco.craft(recipe.id);
+          return `Crafted the ${recipe.name}. It is yours to keep or trade.`;
+        }),
+      );
+    });
     root.querySelector('[data-act="drip"]')!.addEventListener('click', () =>
       act('drip', async () => {
         await eco.drip();
@@ -220,9 +246,13 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
     if (m.t === 'auth.ok') {
       eco = createEconomyClient({ net });
       perk = inv = season = pot = null;
+      materials = {};
       report();
       if (localStorage.getItem(REMEMBER) === 'game') link(() => gameWallet());
       else draw();
+    } else if (m.t === 'materials') {
+      materials = m.have;
+      draw();
     } else if (m.t === 'season') {
       season = m;
       draw();
