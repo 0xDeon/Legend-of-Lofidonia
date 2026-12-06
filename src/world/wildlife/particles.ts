@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { Discard, Fn, fract, instancedBufferAttribute, instancedDynamicBufferAttribute, length, max, min, modelViewMatrix, pow, sin, smoothstep, uniform, uv, varying, vec4 } from 'three/tsl';
 import { rand, type WildFrame, type WildWorld } from './common';
 
 /**
@@ -6,49 +7,43 @@ import { rand, type WildFrame, type WildWorld } from './common';
  * and dust drifting in the air by day. Each point wanders on its own slow path and re-seeds when it
  * falls out of range.
  */
-function createMotes(world: WildWorld, o: { count: number; range: number; low: number; high: number; size: number; color: string; blink: boolean; opacity: number }) {
+function createMotes(world: WildWorld, o: { count: number; range: number; low: number; high: number; size: number; color: string; blink: boolean; opacity: number; maxPx: number; glow: number }) {
   const pos = new Float32Array(o.count * 3);
   const phase = new Float32Array(o.count);
   const home = Array.from({ length: o.count }, () => ({ x: 0, z: 0, y: 0, seed: rand(0, 100), on: false }));
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-  geo.setAttribute('phase', new THREE.BufferAttribute(phase, 1));
   for (let i = 0; i < o.count; i++) phase[i] = rand(0, 100);
+  const posBuf = new THREE.InstancedInterleavedBuffer(pos, 3);
   const uniforms = {
-    uTime: { value: 0 },
-    uFade: { value: 0 },
-    uColor: { value: new THREE.Color(o.color) },
-    uSize: { value: o.size },
-    uScale: { value: 400 },
+    uTime: uniform(0),
+    uFade: uniform(0),
+    uColor: uniform(new THREE.Color(o.color)),
+    uSize: uniform(o.size),
+    uScale: uniform(400),
   };
-  const mat = new THREE.ShaderMaterial({
-    uniforms,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    vertexShader: `
-attribute float phase;
-uniform float uTime, uSize, uScale;
-varying float vGlow;
-void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  gl_Position = projectionMatrix * mv;
-  ${o.blink ? 'vGlow = pow(max(0.0, sin(uTime * (0.5 + fract(phase) * 0.7) + phase)), 2.5);' : 'vGlow = 0.6 + 0.4 * sin(uTime * 0.8 + phase);'}
-  gl_PointSize = uSize * uScale / -mv.z * (0.6 + vGlow * 0.6);
-}`,
-    fragmentShader: `
-uniform vec3 uColor;
-uniform float uFade;
-varying float vGlow;
-void main() {
-  float d = length(gl_PointCoord - 0.5);
-  float a = smoothstep(0.5, 0.0, d);
-  a = (a * a + smoothstep(0.18, 0.0, d)) * vGlow * uFade * ${o.opacity.toFixed(2)};
-  if (a < 0.003) discard;
-  gl_FragColor = vec4(uColor * a * 2.0, a);
-}`,
-  });
-  const points = new THREE.Points(geo, mat);
+  const mat = new THREE.PointsNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false, fog: false });
+  const p = instancedDynamicBufferAttribute<'vec3'>(posBuf, 'vec3');
+  const ph = instancedBufferAttribute<'float'>(phase, 'float');
+  const glow = o.blink
+    ? pow(max(0.0, sin(uniforms.uTime.mul(fract(ph).mul(0.7).add(0.5)).add(ph))), 2.5)
+    : sin(uniforms.uTime.mul(0.8).add(ph)).mul(0.4).add(0.6);
+  const vGlow = varying(glow);
+  const depth = modelViewMatrix.mul(vec4(p, 1)).z.negate();
+  // motes right in front of the lens fade out instead of filling the view
+  const vNear = varying(smoothstep(1.2, 3.5, depth));
+  mat.positionNode = p;
+  // size in CSS pixels, capped (three scales it by the pixel ratio itself, so it stays the same on
+  // screen at any render resolution, including when dynamic resolution drops below 1)
+  mat.sizeNode = min(uniforms.uSize.mul(uniforms.uScale).div(depth.max(0.1)).mul(glow.mul(0.6).add(0.6)), o.maxPx);
+  mat.colorNode = Fn(() => {
+    const d = length(uv().sub(0.5));
+    const s = smoothstep(0.5, 0.0, d);
+    const a = s.mul(s).add(smoothstep(0.18, 0.0, d)).mul(vGlow).mul(vNear).mul(uniforms.uFade).mul(o.opacity);
+    Discard(a.lessThan(0.003));
+    return vec4(uniforms.uColor.mul(a).mul(o.glow), a);
+  })();
+  // one instanced quad per mote: WebGPU points are always 1px
+  const points = new THREE.Sprite(mat);
+  points.count = o.count;
   points.frustumCulled = false;
 
   return {
@@ -75,7 +70,7 @@ void main() {
         pos[i * 3 + 1] = Math.max(y, world.waterLevel + 0.2);
         pos[i * 3 + 2] = h.z;
       }
-      geo.attributes.position.needsUpdate = true;
+      posBuf.needsUpdate = true;
     },
     resize(height: number) {
       uniforms.uScale.value = height * 0.5;
@@ -84,8 +79,8 @@ void main() {
 }
 
 export function createAmbientParticles(world: WildWorld) {
-  const fireflies = createMotes(world, { count: 320, range: 22, low: 0.3, high: 2.4, size: 0.22, color: '#c8ff6a', blink: true, opacity: 1 });
-  const pollen = createMotes(world, { count: 260, range: 14, low: 0.2, high: 4, size: 0.035, color: '#fff2c4', blink: false, opacity: 0.35 });
+  const fireflies = createMotes(world, { count: 140, range: 22, low: 0.3, high: 2.4, size: 0.08, color: '#c8ff6a', blink: true, opacity: 1, maxPx: 14, glow: 1.3 });
+  const pollen = createMotes(world, { count: 260, range: 14, low: 0.2, high: 4, size: 0.035, color: '#fff2c4', blink: false, opacity: 0.35, maxPx: 8, glow: 2 });
   const group = new THREE.Group();
   group.add(fireflies.points, pollen.points);
   return {

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 /** Surface the character is climbing, in world space, plus how far along the climbing cycle it is. */
 export type ClimbFrame = {
@@ -52,7 +52,7 @@ export function reach(upper: THREE.Object3D, lower: THREE.Object3D, end: THREE.O
   aim(lower, end, reached.sub(lower.getWorldPosition(w)));
 }
 
-type Limb = { upper: THREE.Object3D; lower: THREE.Object3D; end: THREE.Object3D; side: 1 | -1; arm: boolean };
+type Limb = { upper: THREE.Object3D; lower: THREE.Object3D; end: THREE.Object3D; side: 1 | -1; arm: boolean; len: number };
 
 /**
  * Climbing on all fours: hands grip the slope above the shoulders and feet push off it below the
@@ -73,15 +73,21 @@ export function createClimbRig(model: THREE.Object3D) {
     const upper = get(u);
     const lower = get(l);
     const end = get(e);
-    if (upper && lower && end) limbs.push({ upper, lower, end, side, arm });
+    if (upper && lower && end) {
+      model.updateMatrixWorld(true);
+      const [a, b, c] = [upper, lower, end].map((o) => o.getWorldPosition(new THREE.Vector3()));
+      limbs.push({ upper, lower, end, side, arm, len: a.distanceTo(b) + b.distanceTo(c) });
+    }
   }
   if (limbs.length < 4) return null;
   const across = new THREE.Vector3();
   const base = new THREE.Vector3();
   const target = new THREE.Vector3();
   const pole = new THREE.Vector3();
+  const fromClip = new THREE.Vector3();
   return {
-    apply(f: ClimbFrame) {
+    /** `weight` below 1 keeps some of the playing clip's own hand and foot placement. */
+    apply(f: ClimbFrame, weight = 1) {
       model.updateMatrixWorld(true);
       across.crossVectors(f.up, f.normal).normalize();
       for (const limb of limbs) {
@@ -91,17 +97,19 @@ export function createClimbRig(model: THREE.Object3D) {
         // 0..0.5 the limb is moving up (lifted off the rock), 0.5..1 it holds and slides down relative to the body
         const moving = p < 0.5;
         const slide = moving ? p / 0.5 : 1 - (p - 0.5) / 0.5;
-        const travel = (slide - 0.5) * 0.5 * f.effort;
-        const lift = moving ? Math.sin(p * 2 * Math.PI) * 0.12 * f.effort : 0;
+        const travel = (slide - 0.5) * 0.6 * limb.len * f.effort;
+        const lift = moving ? Math.sin(p * 2 * Math.PI) * 0.15 * limb.len * f.effort : 0;
         limb.upper.getWorldPosition(base);
         const side = limb.side * (limb.arm ? 0.3 : 0.16);
         // hands well above the shoulders, feet below the hips, both pressed against the slope
-        const along = limb.arm ? 0.68 + travel : -0.62 + travel;
-        const inward = limb.arm ? 0.24 : 0.22;
+        // reach as a share of the limb's own length, so long and short limbs grip alike
+        const along = (limb.arm ? 0.95 : -0.65) * limb.len + travel;
+        const inward = (limb.arm ? 0.34 : 0.23) * limb.len;
         target.copy(base).addScaledVector(f.up, along).addScaledVector(across, side).addScaledVector(f.normal, -inward + lift);
         // elbows out and back from the rock; knees up the slope and a little out
         if (limb.arm) pole.copy(base).addScaledVector(f.up, -0.4).addScaledVector(across, limb.side * 0.6).addScaledVector(f.normal, 0.5);
         else pole.copy(base).addScaledVector(f.up, 0.6).addScaledVector(across, limb.side * 0.3).addScaledVector(f.normal, -0.1);
+        if (weight < 1) target.lerp(limb.end.getWorldPosition(fromClip), 1 - weight);
         reach(limb.upper, limb.lower, limb.end, target, pole);
       }
     },

@@ -1,5 +1,5 @@
-import * as THREE from 'three';
-import { audio } from '../../engine/audio';
+import * as THREE from 'three/webgpu';
+import { animalSounds } from '../../game/animalAudio';
 import { createBirds } from './birds';
 import { createButterflies } from './butterflies';
 import { SpotIndex, type Spot, type WildFrame, type WildWorld } from './common';
@@ -18,7 +18,7 @@ export function createWildlife(world: WildWorld, clearings: THREE.Vector3[] = []
   const at = new THREE.Vector3();
   const critters = createCritters(world, bushes, trees, clearings, (x, y, z, r) => {
     leaves.burst(x, y, z, r, 9);
-    audio.play('cloth', { at: at.set(x, y + 0.5, z), volume: 0.35, rate: 1.5 });
+    animalSounds.rustle(at.set(x, y + 0.5, z));
   });
   const particles = createAmbientParticles(world);
   group.add(birds.mesh, butterflies.mesh, leaves.mesh, critters.group, particles.group);
@@ -32,7 +32,23 @@ export function createWildlife(world: WildWorld, clearings: THREE.Vector3[] = []
   return {
     group,
     /** Hunting: strike, find, and gather animals. */
-    hunt: { hit: critters.hit, nearest: critters.nearest, gather: critters.gather },
+    hunt: {
+      hit: critters.hit,
+      shoot: critters.shoot.bind(critters),
+      ray: critters.ray,
+      nearest: critters.nearest,
+      gather: critters.gather,
+      // online sync: the host runs the animals, the others mirror them
+      setPlayers: critters.setPlayers,
+      setFollower: critters.setFollower,
+      snapshot: critters.snapshot,
+      apply: critters.apply,
+      hitAt: critters.hitAt.bind(critters),
+      gatheredAt: critters.gatheredAt,
+      debugList: critters.debugList,
+      debugPlace: critters.debugPlace,
+      debugBox: critters.debugBox,
+    },
     /** The player is sneaking (crouched, slow). */
     setSneaking(on: boolean) {
       frame.sneaking = on;

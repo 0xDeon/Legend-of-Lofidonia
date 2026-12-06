@@ -1,0 +1,103 @@
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createRequire } from 'node:module';
+import type { DatabaseSync as Sqlite } from 'node:sqlite';
+
+// loaded through require: the dev bundler (Vite/Vitest) does not know node:sqlite as a built-in yet
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: typeof Sqlite };
+
+/** Accounts and friendships. Names are unique ignoring case; the first spelling is kept for display. */
+export function openDb(file: string) {
+  const db = new DatabaseSync(file);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      key TEXT PRIMARY KEY, name TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL,
+      token TEXT, points INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS friends (
+      a TEXT NOT NULL, b TEXT NOT NULL, accepted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (a, b)
+    );
+  `);
+  const key = (name: string) => name.toLowerCase();
+  const hashOf = (pass: string, salt: string) => scryptSync(pass, salt, 32).toString('hex');
+  type Row = { key: string; name: string; salt: string; hash: string; token: string | null; points: number };
+  const getUser = db.prepare('SELECT * FROM users WHERE key = ?');
+
+  return {
+    /** Display name of an account, or null if there is none. */
+    name(user: string): string | null {
+      return (getUser.get(key(user)) as Row | undefined)?.name ?? null;
+    },
+    register(user: string, pass: string): string | null {
+      if (getUser.get(key(user))) return null;
+      const salt = randomBytes(16).toString('hex');
+      const token = randomBytes(24).toString('hex');
+      db.prepare('INSERT INTO users (key, name, salt, hash, token) VALUES (?, ?, ?, ?, ?)').run(key(user), user, salt, hashOf(pass, salt), token);
+      return token;
+    },
+    /** A fresh session token when the password matches. */
+    login(user: string, pass: string): { name: string; token: string } | null {
+      const row = getUser.get(key(user)) as Row | undefined;
+      if (!row) return null;
+      const want = Buffer.from(row.hash, 'hex');
+      const got = Buffer.from(hashOf(pass, row.salt), 'hex');
+      if (!timingSafeEqual(want, got)) return null;
+      const token = randomBytes(24).toString('hex');
+      db.prepare('UPDATE users SET token = ? WHERE key = ?').run(token, row.key);
+      return { name: row.name, token };
+    },
+    resume(token: string): string | null {
+      const row = db.prepare('SELECT name FROM users WHERE token = ?').get(token) as { name: string } | undefined;
+      return row?.name ?? null;
+    },
+    logout(user: string) {
+      db.prepare('UPDATE users SET token = NULL WHERE key = ?').run(key(user));
+    },
+    /** Ask to be friends; if the other side already asked, it becomes a friendship. */
+    request(from: string, to: string): 'sent' | 'friends' {
+      const back = db.prepare('SELECT accepted FROM friends WHERE a = ? AND b = ?').get(key(to), key(from));
+      if (back) {
+        this.accept(from, to);
+        return 'friends';
+      }
+      db.prepare('INSERT OR IGNORE INTO friends (a, b) VALUES (?, ?)').run(key(from), key(to));
+      return 'sent';
+    },
+    /** `user` accepts the request that `other` sent. */
+    accept(user: string, other: string) {
+      db.prepare('DELETE FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)').run(key(user), key(other), key(other), key(user));
+      db.prepare('INSERT INTO friends (a, b, accepted) VALUES (?, ?, 1)').run(key(other), key(user));
+    },
+    remove(user: string, other: string) {
+      db.prepare('DELETE FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)').run(key(user), key(other), key(other), key(user));
+    },
+    friends(user: string): string[] {
+      const rows = db
+        .prepare('SELECT u.name FROM friends f JOIN users u ON u.key = (CASE WHEN f.a = ? THEN f.b ELSE f.a END) WHERE f.accepted = 1 AND (f.a = ? OR f.b = ?)')
+        .all(key(user), key(user), key(user)) as { name: string }[];
+      return rows.map((r) => r.name);
+    },
+    /** People who asked `user` to be friends and are still waiting. */
+    requests(user: string): string[] {
+      const rows = db.prepare('SELECT u.name FROM friends f JOIN users u ON u.key = f.a WHERE f.b = ? AND f.accepted = 0').all(key(user)) as { name: string }[];
+      return rows.map((r) => r.name);
+    },
+    areFriends(a: string, b: string): boolean {
+      return Boolean(
+        db.prepare('SELECT 1 FROM friends WHERE accepted = 1 AND ((a = ? AND b = ?) OR (a = ? AND b = ?))').get(key(a), key(b), key(b), key(a)),
+      );
+    },
+    points(user: string): number {
+      return (getUser.get(key(user)) as Row | undefined)?.points ?? 0;
+    },
+    /** Add expedition points; returns the new total. */
+    addPoints(user: string, n: number): number {
+      db.prepare('UPDATE users SET points = points + ? WHERE key = ?').run(n, key(user));
+      return this.points(user);
+    },
+    close() {
+      db.close();
+    },
+  };
+}
+
+export type Db = ReturnType<typeof openDb>;

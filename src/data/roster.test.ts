@@ -37,7 +37,7 @@ test('every hero has its own name, ability and an emote from the set', () => {
 });
 
 test('companions are the other species', () => {
-  expect(COMPANIONS.map((c) => c.id)).toEqual(['mossling', 'embertail', 'glimmerhorn', 'cogling']);
+  expect(COMPANIONS.map((c) => c.id)).toEqual(['rhea', 'odo', 'mossling', 'embertail', 'glimmerhorn', 'cogling']);
   expect(MAX_COMPANIONS).toBe(2);
 });
 
@@ -73,5 +73,6 @@ test('colors are #rrggbb and heights sane', () => {
 
 test('companions are shorter than every hero', () => {
   const shortestHero = Math.min(...HEROES.map((h) => h.height));
-  for (const c of COMPANIONS) expect(c.height).toBeLessThan(shortestHero);
+  // the creature companions are small; the story companions (Rhea, Odo) are full-grown people
+  for (const c of COMPANIONS.filter((x) => !x.model)) expect(c.height).toBeLessThan(shortestHero);
 });

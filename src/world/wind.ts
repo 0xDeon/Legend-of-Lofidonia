@@ -1,57 +1,34 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { clamp, dot, modelWorldMatrix, positionGeometry, positionLocal, sin, uniform, vec3, vec4 } from 'three/tsl';
+import type { F, V2, V3 } from './nodes';
 
 /** Shared wind state: direction (xz), strength and time, read by every swaying material. */
 export const wind = {
-  time: { value: 0 },
-  dir: { value: new THREE.Vector2(0.8, 0.6).normalize() },
-  strength: { value: 1 },
+  time: uniform(0),
+  dir: uniform(new THREE.Vector2(0.8, 0.6).normalize()),
+  strength: uniform(1),
 };
 
-const WIND_GLSL = `
-uniform float uWindTime;
-uniform vec2 uWindDir;
-uniform float uWindStrength;
-vec2 windOffset(vec3 wp, float flex) {
-  float gust = sin(dot(wp.xz, uWindDir) * 0.08 - uWindTime * 1.6) * 0.5 + 0.5;
-  float flutter = sin(wp.x * 1.7 + uWindTime * 4.3) * 0.25 + sin(wp.z * 2.3 + uWindTime * 3.1) * 0.2;
-  return uWindDir * (gust * 0.9 + flutter) * flex * uWindStrength;
-}`;
+/** Sideways push of the wind at a world point, scaled by how far the point may bend. */
+export function windOffset(wp: V3, flex: F): V2 {
+  const gust = sin(dot(wp.xz, wind.dir).mul(0.08).sub(wind.time.mul(1.6))).mul(0.5).add(0.5);
+  const flutter = sin(wp.x.mul(1.7).add(wind.time.mul(4.3))).mul(0.25).add(sin(wp.z.mul(2.3).add(wind.time.mul(3.1))).mul(0.2));
+  return wind.dir.mul(gust.mul(0.9).add(flutter)).mul(flex).mul(wind.strength);
+}
 
 /**
- * Make an (instanced) material sway with the wind. Bend grows with local height above `pivotY`
- * (object space, scaled by 1/height) so roots stay planted.
+ * Make an (instanced) node material sway with the wind. Bend grows with the vertex's height above
+ * `pivotY` in the model's own space (scaled by 1/height), so roots stay planted.
  */
-export function applyWind(mat: THREE.Material, height: number, amount: number, pivotY = 0) {
+export function applyWind(mat: THREE.NodeMaterial, height: number, amount: number, pivotY = 0) {
   if (mat.userData.wind) return;
   mat.userData.wind = true;
-  const prev = mat.onBeforeCompile;
-  const prevKey = mat.customProgramCacheKey.bind(mat);
-  mat.onBeforeCompile = (shader, r) => {
-    prev.call(mat, shader, r);
-    shader.uniforms.uWindTime = wind.time;
-    shader.uniforms.uWindDir = wind.dir;
-    shader.uniforms.uWindStrength = wind.strength;
-    shader.uniforms.uWindFlex = { value: new THREE.Vector3(height, amount, pivotY) };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${WIND_GLSL}\nuniform vec3 uWindFlex;`)
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-{
-  float flex = clamp((position.y - uWindFlex.z) / uWindFlex.x, 0.0, 1.0);
-  flex = flex * flex * uWindFlex.y;
-  #ifdef USE_INSTANCING
-    vec3 wp = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
-    mat3 inv = inverse(mat3(instanceMatrix));
-  #else
-    vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz;
-    mat3 inv = mat3(1.0);
-  #endif
-  vec2 o = windOffset(wp, flex);
-  transformed += inv * vec3(o.x, -dot(o, o) * 0.25, o.y);
-}`,
-      );
-  };
-  // amounts are uniforms, so every swaying plant shares one compiled program
-  mat.customProgramCacheKey = () => `${prevKey()}|wind`;
+  const base = (mat.positionNode as V3 | null) ?? positionLocal;
+  const k = clamp(positionGeometry.y.sub(pivotY).div(height), 0, 1);
+  const flex = k.mul(k).mul(amount);
+  const wp = modelWorldMatrix.mul(vec4(base, 1)).xyz;
+  const o = windOffset(wp, flex);
+  // instancing is already applied to positionLocal, so the push is added in the mesh's own space
+  mat.positionNode = base.add(vec3(o.x, dot(o, o).mul(-0.25), o.y));
+  mat.needsUpdate = true;
 }

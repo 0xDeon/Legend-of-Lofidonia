@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 

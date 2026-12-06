@@ -1,10 +1,11 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { applyToon } from '../characters/toon';
 
 // Dev: /toonhead.html?yaw=0.6 — the cartoon Lofi head alone, as the game draws it.
 const q = new URLSearchParams(location.search);
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGPURenderer({ antialias: true });
+await renderer.init();
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(2);
 document.body.appendChild(renderer.domElement);
