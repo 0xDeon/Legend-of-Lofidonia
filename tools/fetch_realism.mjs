@@ -32,4 +32,6 @@ for (const [id, res] of Object.entries(TEXTURES)) {
 for (const [id, res] of Object.entries(HDRIS)) {
   const f = await files(id);
   await get(f.hdri[res].hdr.url, join(OUT, `${id}.hdr`));
+  // low and medium show the sky at half size: they load this one (src/realism/sky.ts skyFile)
+  await get(f.hdri['2k'].hdr.url, join(OUT, `${id}_2k.hdr`));
 }

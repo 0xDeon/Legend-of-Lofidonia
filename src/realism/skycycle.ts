@@ -4,7 +4,7 @@ import type { Env } from '../world/env';
 import { forestFill } from './forest';
 import { toonFill, toonLevel } from '../characters/toon';
 import { hazeFog } from './atmosphere';
-import { averageSky, loadSky, shrinkSky, SKIES, skyTexture } from './sky';
+import { averageSky, loadSky, shrinkSky, SKIES, skyFile, skyTexture } from './sky';
 import { createNightSky, navyNight } from './nightSky';
 import { blendSky, createSchedule, PHASES, phaseOf, type Mood } from './daycycle';
 
@@ -58,10 +58,12 @@ export function createDayCycle(o: {
 
   async function load(mood: Mood) {
     const M = MOODS[mood];
-    const { hdr, sunDir, sunColor } = await loadSky(M.sky, { base: o.base, minSunY: M.minSunY });
+    // at half size the 2k photograph is loaded and shown as it is
+    const small = o.bgScale >= 2;
+    const { hdr, sunDir, sunColor } = await loadSky(skyFile(M.sky, o.bgScale), { base: o.base, minSunY: M.minSunY });
     if (mood === 'night') navyNight(hdr, M.bg);
     const color = M.color ? new THREE.Color(...M.color) : sunColor.clone().lerp(new THREE.Color(1, 0.72, 0.45), M.warm ?? 0);
-    const sky: Sky = { light: averageSky(hdr, LIGHT_F).data, bg: shrinkSky(hdr, o.bgScale), sunDir, color, flipY: hdr.flipY };
+    const sky: Sky = { light: averageSky(hdr, small ? LIGHT_F / 2 : LIGHT_F).data, bg: shrinkSky(hdr, 1), sunDir, color, flipY: hdr.flipY };
     hdr.dispose();
     skies.set(mood, sky);
     return sky;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { shrinkSky } from './sky';
+import { shrinkSky, skyFile } from './sky';
 
 describe('shrinkSky', () => {
   it('box-averages the sky into a half-float copy a quarter the size', () => {
@@ -24,5 +24,12 @@ describe('shrinkSky', () => {
     const v = THREE.DataUtils.fromHalfFloat((shrinkSky(src, 1).image.data as Uint16Array)[0]);
     expect(Number.isFinite(v)).toBe(true);
     expect(v).toBeGreaterThan(60000);
+  });
+});
+
+describe('skyFile', () => {
+  it('picks the 2k photograph where the sky is shown at half size', () => {
+    expect(skyFile('x', 2)).toBe('x_2k');
+    expect(skyFile('x', 1)).toBe('x');
   });
 });

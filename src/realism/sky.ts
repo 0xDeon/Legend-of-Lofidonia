@@ -8,6 +8,11 @@ export const SKIES = {
   forest: 'grasslands_sunset',
 } as const;
 
+/** The sky file to load: the 2k photograph (`<name>_2k`) where the sky is shown at half size. */
+export function skyFile(name: string, bgScale: number) {
+  return bgScale >= 2 ? `${name}_2k` : name;
+}
+
 /**
  * Loads an HDR sky and finds its sun: the brightest texel gives the light direction (so shadows agree
  * with the sky) and the texels round it give the light colour, normalised to its brightest channel.
