@@ -54,3 +54,9 @@ test('every version of our package is sponsored after an upgrade', () => {
   expect(checkSponsorable(tx.getData(), [PKG, V2])).toBeNull();
   expect(checkSponsorable(tx.getData(), PKG)).toMatch(/not sponsored/);
 });
+
+test('sharing is sponsored only for a Kiosk', () => {
+  const tx = new Transaction();
+  tx.moveCall({ target: '0x2::transfer::public_share_object', typeArguments: [`${PKG}::shop::Shop`], arguments: [tx.object('0x5')] });
+  expect(checkSponsorable(tx.getData(), PKG)).toMatch(/not sponsored/);
+});

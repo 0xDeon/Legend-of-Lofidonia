@@ -1,16 +1,21 @@
 import type { ClientWithCoreApi } from '@mysten/sui/client';
 import type { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Transaction } from '@mysten/sui/transactions';
-import { normalizeSuiAddress, toBase64 } from '@mysten/sui/utils';
+import { normalizeStructTag, normalizeSuiAddress, toBase64 } from '@mysten/sui/utils';
 
 type TxData = ReturnType<Transaction['getData']>;
 
 /** Player actions the game pays gas for: module::function in our package. */
 const OURS = new Set(['shard::claim', 'relic::claim', 'shop::buy_with_shards', 'shop::buy_with_lofi', 'shop::buy_horse', 'shop::breed', 'shop::claim_crafted', 'horse::rename']);
 /** Framework calls a purchase needs to make exact change from a Shards token. */
-const FRAMEWORK = new Set(['token::split', 'token::join', 'token::keep']);
+const FRAMEWORK = new Set([
+  'token::split', 'token::join', 'token::keep',
+  // selling in a Kiosk: open one, list, take back, collect proceeds
+  'kiosk::new', 'kiosk::place_and_list', 'kiosk::delist', 'kiosk::take', 'kiosk::withdraw',
+]);
 const SAFE = new Set(['SplitCoins', 'MergeCoins', 'TransferObjects', 'MakeMoveVec']);
 const SUI_FRAMEWORK = normalizeSuiAddress('0x2');
+const KIOSK = normalizeStructTag('0x2::kiosk::Kiosk');
 
 const usesGas = (v: unknown): boolean =>
   v !== null && typeof v === 'object' && ('GasCoin' in v || Object.values(v).some(usesGas));
@@ -27,6 +32,8 @@ export function checkSponsorable(data: TxData, pkg: string | string[], faucetPkg
       const name = `${module}::${fn}`;
       const pkgId = normalizeSuiAddress(p);
       if ((ours.has(pkgId) && OURS.has(name)) || (pkgId === SUI_FRAMEWORK && FRAMEWORK.has(name))) continue;
+      // sharing is allowed only for a new Kiosk
+      if (pkgId === SUI_FRAMEWORK && name === 'transfer::public_share_object' && c.MoveCall!.typeArguments.map((t) => normalizeStructTag(t)).join() === KIOSK) continue;
       if (pkgId === faucet && name === 'lofi::drip') continue;
       return `${name} is not sponsored.`;
     }

@@ -3,6 +3,7 @@ import type { Transaction } from '@mysten/sui/transactions';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import type { ClientMsg, Perk, ServerMsg } from '../net/protocol';
 import { COSMETIC_TYPE, HORSE_TYPE, IDS, LOFI_DECIMALS, LOFI_TYPE, RELIC_TYPE, TOKEN_TYPE, breedTx, buyHorseTx, buyWithLofiTx, buyWithShardsTx, claimTx, craftTx, dripTx } from './chain';
+import { buyTx, delistTx, kioskEvents, listTx, openListings, withdrawTx, type Listing } from './market';
 import type { Wallet } from './wallet';
 
 type NetLike = {
@@ -12,7 +13,18 @@ type NetLike = {
 };
 
 export type Horse = { id: string; name: string; coat: number; speed: number; stamina: number; generation: number; foals: number };
-export type Inventory = { shards: number; tokens: string[]; lofi: bigint; lofiCoins: string[]; items: string[]; horses: Horse[]; relics: number[] };
+export type Inventory = {
+  shards: number;
+  tokens: string[];
+  lofi: bigint;
+  lofiCoins: string[];
+  sui: bigint;
+  items: string[];
+  cosmetics: { id: string; item: string; name: string }[];
+  horses: Horse[];
+  relics: number[];
+  kiosk: { id: string; cap: string } | null;
+};
 
 export const client = () => new SuiGrpcClient({ network: 'testnet', baseUrl: 'https://fullnode.testnet.sui.io:443' });
 
@@ -76,6 +88,40 @@ export function createEconomyClient(o: { net: NetLike; run?: (tx: Transaction, w
     breed: (inv: Inventory, fee: number, a: string, b: string) => run(breedTx(inv.tokens, fee, a, b)),
     buyWithLofi: (inv: Inventory, item: string, lofi: number) => run(buyWithLofiTx(inv.lofiCoins, BigInt(lofi) * LOFI_DECIMALS, item, wallet!.address)),
     drip: () => run(dripTx(wallet!.address)),
+    /** Open listings for skins, gear and horses, newest kiosks' events first. */
+    async market(): Promise<Listing[]> {
+      const types = [COSMETIC_TYPE, HORSE_TYPE];
+      const open = (await Promise.all(types.map(async (type) => openListings(await kioskEvents(type)).map((l) => ({ ...l, type }))))).flat();
+      if (!open.length) return [];
+      const { objects } = await client().getObjects({ objectIds: open.map((l) => l.id), include: { json: true } });
+      return open.flatMap((l, i) => {
+        const o = objects[i];
+        const j = o instanceof Error ? null : (o.json as Record<string, any> | null);
+        if (!j) return [];
+        return [{ ...l, name: String(j.name), item: String(j.item ?? ''), coat: j.coat === undefined ? undefined : Number(j.coat) }];
+      });
+    },
+    sell: (inv: Inventory, item: string, type: string, price: bigint) => run(listTx({ kiosk: inv.kiosk, item, type, price, owner: wallet!.address })),
+    delist: (inv: Inventory, l: Listing) => run(delistTx({ kiosk: inv.kiosk!, item: l.id, type: l.type, owner: wallet!.address })),
+    withdraw: (inv: Inventory) => run(withdrawTx({ kiosk: inv.kiosk!, owner: wallet!.address })),
+    /** SUI the player's kiosk holds from sales. */
+    async proceeds(inv: Inventory): Promise<bigint> {
+      if (!inv.kiosk) return 0n;
+      const { object } = await client().getObject({ objectId: inv.kiosk.id, include: { json: true } });
+      return BigInt(((object as { json?: Record<string, string> }).json ?? {}).profits ?? 0);
+    },
+    /** Buying is paid in SUI by the buyer, gas included: Kiosk sales take SUI, and the sponsor never spends its own. */
+    async buyListing(l: Listing) {
+      if (!wallet) throw new Error('Link a wallet first.');
+      const sui = client();
+      const tx = buyTx(l, wallet.address);
+      tx.setSender(wallet.address);
+      const bytes = await tx.build({ client: sui });
+      const r = await sui.executeTransaction({ transaction: bytes, signatures: [await wallet.signTransaction(bytes)], include: { effects: true } });
+      if (!r.Transaction) throw new Error('The purchase failed on chain.');
+      await sui.waitForTransaction({ digest: r.Transaction.digest });
+      return r.Transaction.digest;
+    },
     /** Spend materials on the server for a signed recipe, then make the item on chain. */
     async craft(recipe: number) {
       const v = await request({ t: 'craft', recipe }, 'voucher');
@@ -90,13 +136,15 @@ export function createEconomyClient(o: { net: NetLike; run?: (tx: Transaction, w
     },
     /** What the linked wallet (or `owner`) owns of the game, read from chain. */
     async inventory(owner = wallet?.address): Promise<Inventory> {
-      if (!owner) return { shards: 0, tokens: [], lofi: 0n, lofiCoins: [], items: [], horses: [], relics: [] };
+      if (!owner) return { shards: 0, tokens: [], lofi: 0n, lofiCoins: [], sui: 0n, items: [], cosmetics: [], horses: [], relics: [], kiosk: null };
       const sui = client();
       const list = async (type: string) =>
         (await sui.listOwnedObjects({ owner, type, include: { json: true } })).objects.map(
           (x) => ({ id: x.objectId, json: (x as { json?: Record<string, any> }).json ?? {} }),
         );
-      const [tokens, coins, items, horses, relics] = await Promise.all([
+      const [sui0, caps, tokens, coins, items, horses, relics] = await Promise.all([
+        sui.getBalance({ owner }),
+        list('0x2::kiosk::KioskOwnerCap'),
         list(TOKEN_TYPE),
         list(`0x2::coin::Coin<${LOFI_TYPE}>`),
         list(COSMETIC_TYPE),
@@ -108,6 +156,9 @@ export function createEconomyClient(o: { net: NetLike; run?: (tx: Transaction, w
         tokens: tokens.map((t) => t.id),
         lofi: coins.reduce((n, c) => n + BigInt(c.json.balance ?? 0), 0n),
         lofiCoins: coins.map((c) => c.id),
+        sui: BigInt(sui0.balance.balance),
+        kiosk: caps[0] ? { id: String(caps[0].json.for), cap: caps[0].id } : null,
+        cosmetics: items.map((c) => ({ id: c.id, item: String(c.json.item), name: String(c.json.name) })),
         items: items.map((c) => String(c.json.item)),
         horses: horses.map((h) => ({
           id: h.id,

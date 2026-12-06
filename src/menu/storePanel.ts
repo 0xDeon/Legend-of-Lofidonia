@@ -1,7 +1,9 @@
 import { MATERIALS, RECIPES, type Material } from '../data/crafting';
 import { HEROES } from '../data/roster';
 import { ART, LOFI_DECIMALS, breedFee } from '../economy/chain';
+import { COSMETIC_TYPE, HORSE_TYPE } from '../economy/chain';
 import { createEconomyClient, type Inventory } from '../economy/economy';
+import { MIST, royaltyFor, type Listing } from '../economy/market';
 import { owned } from '../economy/owned';
 import { browserWallets, gameWallet, type Wallet } from '../economy/wallet';
 import { net } from '../net/client';
@@ -10,6 +12,8 @@ import type { Perk, ServerMsg } from '../net/protocol';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const lofiText = (n: bigint) => (Number(n / (LOFI_DECIMALS / 100n)) / 100).toLocaleString();
 const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
+const sui = (n: bigint) => (Number((n * 1000n) / MIST) / 1000).toLocaleString();
+const artFor = (l: { type: string; item: string; coat?: number }) => (l.type === HORSE_TYPE ? `horse-${l.coat}` : l.item.replaceAll(':', '-'));
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const HORSE_SHARDS = 300;
 const BREED_BASE = 150;
@@ -33,6 +37,8 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
   let season: Extract<ServerMsg, { t: 'season' }> | null = null;
   let pot: { pot: number; burned: number } | null = null;
   let materials: Record<string, number> = {};
+  let market: Listing[] = [];
+  let proceeds = 0n;
 
   async function act(label: string, fn: () => Promise<string | void>) {
     if (busy) return;
@@ -41,7 +47,8 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
     draw();
     try {
       notice = (await fn()) ?? '';
-      [inv, pot] = await Promise.all([eco.inventory(), eco.vault()]);
+      [inv, pot, market] = await Promise.all([eco.inventory(), eco.vault(), eco.market().catch(() => market)]);
+      proceeds = await eco.proceeds(inv).catch(() => 0n);
       net.send({ t: 'season' });
       net.send({ t: 'materials' });
     } catch (e) {
@@ -104,6 +111,10 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
     const has = new Set(inv.items);
     const skins = HEROES.flatMap((h) => h.skins.filter((k) => k.item).map((k) => ({ hero: h, skin: k })));
     const off = busy ? 'disabled' : '';
+    const sellable = [
+      ...inv.cosmetics.map((c) => ({ id: c.id, type: COSMETIC_TYPE, name: c.name })),
+      ...inv.horses.map((h) => ({ id: h.id, type: HORSE_TYPE, name: `${h.name} (horse)` })),
+    ];
     const afford = (k: (typeof skins)[number]['skin']) => (k.lofi ? inv!.lofi >= BigInt(k.lofi) * LOFI_DECIMALS : inv!.shards >= k.shards!);
     root.innerHTML = `
       <div class="ol-me"><span>${esc(w.name)} <strong>${short(w.address)}</strong></span>
@@ -181,7 +192,31 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
       ${inv.horses.length > 1 ? breedButton() : ''}
       <button type="button" data-act="horse" ${inv.shards >= HORSE_SHARDS ? off : 'disabled'}>${
         busy === 'horse' ? 'Buying…' : `Buy a horse for ${HORSE_SHARDS} Shards`
-      }</button>`;
+      }</button>
+
+      <h3 class="ol-head">Market <span>${market.length} for sale</span></h3>
+      <ul class="ol-list st-items">${
+        market
+          .map((l) => {
+            const mine = l.kiosk === inv!.kiosk?.id;
+            const total = l.price + royaltyFor(l.price);
+            return `<li><img class="st-art" src="${ART}${artFor(l)}" alt="" loading="lazy"><span class="st-name"><strong>${esc(l.name)}</strong><br><small>${sui(l.price)} SUI${mine ? ', yours' : ''}</small></span>${
+              mine
+                ? `<button type="button" data-delist="${l.id}" ${off}>${busy === `delist${l.id}` ? 'Delisting…' : 'Delist'}</button>`
+                : `<button type="button" data-market="${l.id}" ${inv!.sui > total ? off : 'disabled'}>${busy === `market${l.id}` ? 'Buying…' : `Buy ${sui(total)} SUI`}</button>`
+            }</li>`;
+          })
+          .join('') || '<li class="ol-empty">Nothing for sale yet. List a skin, crafted item or horse below.</li>'
+      }</ul>
+      ${sellable.length ? `<form class="st-sell">
+        <select name="item" aria-label="Item to sell">${sellable.map((x) => `<option value="${x.id}|${x.type}">${esc(x.name)}</option>`).join('')}</select>
+        <input name="price" type="number" min="0.001" step="0.001" value="0.5" aria-label="Price in SUI"> <span>SUI</span>
+        <button type="submit" ${off}>${busy === 'sell' ? 'Listing…' : 'List for sale'}</button>
+      </form>` : ''}
+      <p class="st-hint">Sales pay a 5% royalty to the game. Your wallet holds ${sui(inv.sui)} SUI${
+        inv.sui ? '' : `; buying takes testnet SUI from <a href="https://faucet.sui.io/?address=${w.address}" target="_blank" rel="noopener">the faucet</a>`
+      }.</p>
+      ${proceeds ? `<button type="button" data-act="withdraw" ${off}>${busy === 'withdraw' ? 'Collecting…' : `Collect ${sui(proceeds)} SUI from sales`}</button>` : ''}`;
 
     root.querySelector('[data-act="claim"]')!.addEventListener('click', () =>
       act('claim', async () => `Claimed ${(await eco.claimShards()).amount.toLocaleString()} Shards.`),
@@ -195,6 +230,41 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
         }),
       );
     });
+    root.querySelector<HTMLFormElement>('.st-sell')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target as HTMLFormElement);
+      const [id, type] = String(f.get('item')).split('|');
+      const price = BigInt(Math.round(Number(f.get('price')) * 1000)) * (MIST / 1000n);
+      if (price <= 0n) return;
+      act('sell', async () => {
+        await eco.sell(inv!, id, type, price);
+        return `Listed for ${sui(price)} SUI.`;
+      });
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-market]').forEach((b) => {
+      const l = market.find((x) => x.id === b.dataset.market)!;
+      b.addEventListener('click', () =>
+        act(`market${l.id}`, async () => {
+          await eco.buyListing(l);
+          return `Bought ${l.name}.`;
+        }),
+      );
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-delist]').forEach((b) => {
+      const l = market.find((x) => x.id === b.dataset.delist)!;
+      b.addEventListener('click', () =>
+        act(`delist${l.id}`, async () => {
+          await eco.delist(inv!, l);
+          return `${l.name} is back in your wallet.`;
+        }),
+      );
+    });
+    root.querySelector('[data-act="withdraw"]')?.addEventListener('click', () =>
+      act('withdraw', async () => {
+        await eco.withdraw(inv!);
+        return 'Collected your sales.';
+      }),
+    );
     root.querySelector('[data-act="drip"]')!.addEventListener('click', () =>
       act('drip', async () => {
         await eco.drip();
