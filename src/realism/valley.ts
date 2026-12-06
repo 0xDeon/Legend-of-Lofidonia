@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { cameraViewMatrix, dot, float, positionViewDirection, pow, reflector, length, max, mix, mx_noise_float, mx_noise_vec3, normalWorldGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { float, length, max, mix, mx_noise_float, normalWorldGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CSMShadowNode } from 'three/examples/jsm/csm/CSMShadowNode.js';
 import { fbm, rng } from '../world/noise';
@@ -16,7 +16,7 @@ import { loadSky, shrinkSky, SKIES } from './sky';
 import { createNightSky, navyNight } from './nightSky';
 import { createRipples, createSplashes } from './ripples';
 import { createTrails } from './trails';
-import { mirrorPass } from './mirror';
+import { createWater } from './water';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
 import { createShafts, hazeFog, translucent } from './atmosphere';
@@ -243,44 +243,14 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   const splashes = createSplashes();
   if (import.meta.env.DEV) Object.assign(window, { __ripples: ripples, __clearings: clearings });
   scene.add(splashes.mesh);
-  const rUV = positionWorld.xz.sub(ripples.centre).div(ripples.extent * 2).add(0.5);
-  const e = 1 / 256;
-  const cellM = (ripples.extent * 2) / 256;
-  const rh = (o: [number, number]) => texture(ripples.texture, rUV.add(vec2(...o))).r;
-  const ring = vec2(rh([e, 0]).sub(rh([-e, 0])), rh([0, e]).sub(rh([0, -e]))).div(2 * cellM);
-  const wind1 = mx_noise_vec3(vec3(positionWorld.xz.mul(0.6).add(time.mul(vec2(0.25, 0.1))), time.mul(0.3))).xy;
-  const wind2 = mx_noise_vec3(vec3(positionWorld.xz.mul(2.1).sub(time.mul(vec2(0.15, 0.3))), time.mul(0.5))).xy;
-  const slope = ring.add(wind1.mul(0.03)).add(wind2.mul(0.015));
-  const waterNormal = cameraViewMatrix.mul(vec4(vec3(slope.x.negate(), 1, slope.y.negate()).normalize(), 0)).xyz.normalize();
-  const waterOpacity = smoothstep(0.25, 0.55, regions.sample(positionWorld.xz).z).mul(0.92);
-  const waterMaterial = () => {
-    const m = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, metalness: 0, roughness: 0.04 });
-    m.colorNode = vec3(0.025, 0.04, 0.035);
-    m.normalNode = waterNormal;
-    m.opacityNode = waterOpacity;
-    return m;
-  };
-  // low: the sky (and moon) from the environment map only; medium and up: a true mirror of the
-  // scene above (people, trees, sky, moon; not the grass and flowers), bent by the ripples, drawn
-  // only near the marsh
-  const waterLow = waterMaterial();
-  let waterHigh: THREE.MeshStandardNodeMaterial | null = null;
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 640, 1, 1).rotateX(-Math.PI / 2), waterLow);
-  water.position.set(-230, MARSH_WATER, 0);
-  // dev: ?mirror=0 turns it off, to weigh its cost
-  if (Q.post && !(import.meta.env.DEV && new URLSearchParams(location.search).get('mirror') === '0')) {
-    const mirror = reflector({ resolutionScale: 0.5, bounces: false });
-    mirror.target.rotateX(-Math.PI / 2);
-    mirrorPass(mirror, () => [sun, ...(csm as unknown as { lights: THREE.DirectionalLight[] }).lights]);
-    mirror.uvNode = mirror.uvNode!.add(slope.mul(0.04));
-    waterHigh = waterMaterial();
-    const facing = max(dot(waterNormal, positionViewDirection), 0);
-    const fresnel = mix(0.25, 1, pow(float(1).sub(facing), 5));
-    waterHigh.envNode = vec3(0);
-    waterHigh.emissiveNode = mirror.rgb.mul(fresnel);
-  }
-  water.name = 'water';
-  scene.add(water);
+  // dev: ?mirror=0 turns the mirror off, to weigh its cost
+  const mirrorOn = Q.post && !(import.meta.env.DEV && new URLSearchParams(location.search).get('mirror') === '0');
+  const marsh = createWater({
+    x: -230, z: 0, width: 260, depth: 640, y: MARSH_WATER, ripples,
+    opacity: (xz) => smoothstep(0.25, 0.55, regions.sample(xz).z).mul(0.92),
+    mirror: mirrorOn ? () => [sun, ...(csm as unknown as { lights: THREE.DirectionalLight[] }).lights] : undefined,
+  });
+  scene.add(marsh.mesh);
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, density: Math.max(0.4, Math.min(1, Q.flowerDensity)) }));
   for (const f of fields) {
     f.group.name = 'fields';
@@ -401,11 +371,11 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     tread(x: number, z: number, r: number) {
       trails.stamp(x, z, r);
     },
-    /** Someone moving at `speed` (m/s) through the marsh water at (x, z): rings, a wake, splashes. */
-    wade(x: number, z: number, speed: number) {
+    /** Someone moving at `speed` (m/s) through water at (x, z), its surface at `y`: rings, a wake, splashes. */
+    wade(x: number, z: number, speed: number, y = MARSH_WATER) {
       if (speed < 0.2) return;
       ripples.addDrop(x, z, Math.min(speed, 8) * 0.003 * lastDt * 60);
-      if (speed > 4 && Math.random() < lastDt * speed * 2) splashes.burst(x, MARSH_WATER, z, speed, 3 + Math.floor(Math.random() * 4));
+      if (speed > 4 && Math.random() < lastDt * speed * 2) splashes.burst(x, y, z, speed, 3 + Math.floor(Math.random() * 4));
     },
     update(t: number, focus: THREE.Vector3, dt = 1 / 60, camera?: THREE.Camera) {
       lastDt = dt;
@@ -416,10 +386,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       }
       if (camera) {
         camera.layers.enable(1);
-        // the mirror only within 120 m of the marsh's water
-        const p = camera.position;
-        const near = Math.hypot(Math.max(0, Math.abs(p.x + 230) - 130), Math.max(0, Math.abs(p.z) - 320)) < 120;
-        water.material = waterHigh && near ? waterHigh : waterLow;
+        marsh.update(camera);
       }
       ripples.update(dt, focus);
       trails.update(dt, focus);
