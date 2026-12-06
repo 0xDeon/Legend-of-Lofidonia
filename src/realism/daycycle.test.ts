@@ -48,7 +48,7 @@ describe('createSchedule', () => {
 
   it('frozen stays on its starting phase', () => {
     const s = createSchedule(2, 1, true);
-    for (const t of [0, 500, 5000]) expect(s.at(t)).toEqual({ a: 2, b: 3, k: 0 });
+    for (const t of [0, 500, 5000]) expect(s.at(t)).toEqual({ a: 2, b: 2, k: 0 });
   });
 });
 

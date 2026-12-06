@@ -37,7 +37,7 @@ export function createSchedule(start: number, seed: number, frozen = false) {
   };
   return {
     at(t: number) {
-      if (frozen) return { a: start, b: (start + 1) % PHASES.length, k: 0 };
+      if (frozen) return { a: start, b: start, k: 0 };
       let i = 0;
       let t0 = 0;
       for (;;) {
