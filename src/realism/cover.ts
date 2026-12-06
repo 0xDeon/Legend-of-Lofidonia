@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
+import { gltfLoader } from '../engine/gltf';
 import {
   attribute, cameraPosition, cos, float, fract, length, mix, mx_noise_float, normalGeometry, normalLocal, positionGeometry, positionLocal, sin, smoothstep, step, texture, time, uv, vec2, vec3, vec4,
 } from 'three/tsl';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { translucent } from './atmosphere';
 
 type V2 = ReturnType<typeof vec2>;
@@ -67,7 +67,7 @@ export async function createGroundCover(o: {
   let si = o.seed ?? 1;
   const rnd = () => ((si = (si * 16807) % 2147483647) - 1) / 2147483646;
   for (const kind of o.kinds ?? DEFAULT_COVER) {
-    const g = await new GLTFLoader().loadAsync(`${base}/${kind.id}/${kind.id}.gltf`);
+    const g = await gltfLoader().loadAsync(`${base}/${kind.id}/${kind.id}.gltf`);
     g.scene.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
     g.scene.traverse((x) => (x as THREE.Mesh).isMesh && (x as THREE.Mesh).geometry.attributes.position.count <= (kind.maxVerts ?? Infinity) && meshes.push(x as THREE.Mesh));

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
+import { gltfLoader } from '../engine/gltf';
 import { float, mix, normalWorld, smoothstep, texture, uv, vec3 } from 'three/tsl';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 
 export type RockSpot = { x: number; z: number; /** size multiplier */ s?: number; yaw?: number; /** 0 = big boulder, 1-6 = mossy set pieces */ model?: number };
@@ -9,7 +9,7 @@ export type RockSpot = { x: number; z: number; /** size multiplier */ s?: number
 const KEEP = [1, 0.2, 0.04];
 
 async function loadParts(base: string, id: string) {
-  const g = await new GLTFLoader().loadAsync(`${base}/${id}/${id}.gltf`);
+  const g = await gltfLoader().loadAsync(`${base}/${id}/${id}.gltf`);
   g.scene.updateMatrixWorld(true);
   const out: { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial }[] = [];
   g.scene.traverse((o) => {

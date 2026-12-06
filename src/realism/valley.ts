@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
+import { gltfLoader } from '../engine/gltf';
 import { float, length, max, mix, mx_noise_float, normalWorldGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CSMShadowNode } from 'three/examples/jsm/csm/CSMShadowNode.js';
 import { fbm, rng } from '../world/noise';
 import { Colliders } from '../world/colliders';
@@ -457,7 +457,7 @@ function placeBiomes(heightAt: (x: number, z: number) => number, props = 1) {
 
 /** Ferns round the trunks, swaying, lit through from behind. */
 async function ferns(scene: THREE.Scene, heightAt: (x: number, z: number) => number, windDir: THREE.Node<'vec2'> & { x: THREE.Node<'float'>; y: THREE.Node<'float'> }, trees: { x: number; z: number }[]) {
-  const g = await new GLTFLoader().loadAsync(`${ASSETS}/fern_02/fern_02.gltf`);
+  const g = await gltfLoader().loadAsync(`${ASSETS}/fern_02/fern_02.gltf`);
   g.scene.updateMatrixWorld(true);
   const group = new THREE.Group();
   group.name = 'ferns';

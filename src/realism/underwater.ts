@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
+import { gltfLoader } from '../engine/gltf';
 import {
   abs, attribute, cameraPosition, cameraViewMatrix, cos, exp, float, fract, hash, instanceIndex, length, luminance, max, mix, mx_noise_float, mx_worley_noise_vec2, normalGeometry, normalize,
   normalWorld, positionGeometry, positionLocal, positionWorld, pow, sin, smoothstep, step, texture, time, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { quality, qualityPreset } from '../engine/quality';
 import { rng } from '../world/noise';
@@ -602,7 +602,7 @@ function wreckMaterial(map: THREE.Texture, withCaustics: boolean) {
 }
 
 async function loadKit(base: string) {
-  const loader = new GLTFLoader();
+  const loader = gltfLoader();
   const names = ['ship-wreck', 'barrel', 'chest', 'crate', 'crate-bottles', 'mast', 'platform-planks', 'cannon', 'cannon-ball', 'bottle-large', 'boat-row-small'] as const;
   let map: THREE.Texture | null = null;
   const geos: Record<string, THREE.BufferGeometry> = {};

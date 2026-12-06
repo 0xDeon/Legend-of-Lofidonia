@@ -3,15 +3,13 @@ import { clamp, dFdx, float, dFdy, dot, log2, materialColor, max, mix, normalVie
 import type { Node } from 'three/webgpu';
 import { asNodeMaterial } from './nodes';
 import { quality } from '../engine/quality';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from '../engine/gltf';
 import { applyWind } from './wind';
 
-const draco = new DRACOLoader();
-draco.setDecoderPath('/draco/');
-const loader = new GLTFLoader().setDRACOLoader(draco);
+const loader = gltfLoader();
 /** Streams after the loading screen lifts: its own manager, so the loading screen doesn't wait for it. */
-const streamLoader = new GLTFLoader(new THREE.LoadingManager()).setDRACOLoader(draco);
+const streamLoader = gltfLoader(new THREE.LoadingManager());
 const cache = new Map<string, Promise<GLTF>>();
 const load = (url: string, stream = false) => {
   let p = cache.get(url);

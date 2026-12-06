@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { createClimbRig, reach, type ClimbFrame } from './climb';
 import { createAimRig, type AimFrame, type BowPose } from './archer';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from '../engine/gltf';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Skin, Species } from '../data/types';
 import { addShellFur } from './fur';
@@ -116,7 +116,7 @@ export function formatStat(v: number): string {
   return (v * 10 - 0.1).toFixed(1).padStart(4, '0');
 }
 
-const loader = new GLTFLoader();
+const loader = gltfLoader();
 const retargetCache = new Map<string, THREE.AnimationClip[]>();
 const phaseCache = new WeakMap<THREE.AnimationClip, number>();
 let phaseRigShared: THREE.Object3D | null = null;
@@ -208,9 +208,6 @@ function groundSpeed(clip: THREE.AnimationClip, rig: THREE.Object3D): number {
   speedCache.set(clip, v);
   return v;
 }
-const draco = new DRACOLoader();
-draco.setDecoderPath('/draco/');
-loader.setDRACOLoader(draco);
 const cache = new Map<string, Promise<GLTF>>();
 
 function load(url: string): Promise<GLTF> {

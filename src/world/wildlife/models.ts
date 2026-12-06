@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from '../../engine/gltf';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /** Which clip plays for each thing an animal does. Names are matched after any "Armature|" prefix. */
@@ -27,7 +28,7 @@ export const ANIMALS = {
 export type AnimalName = keyof typeof ANIMALS;
 
 /** Streams after the loading screen, like the vegetation. */
-const loader = new GLTFLoader(new THREE.LoadingManager());
+const loader = gltfLoader(new THREE.LoadingManager());
 const cache = new Map<string, Promise<GLTF>>();
 
 const clipName = (c: THREE.AnimationClip) => c.name.replace(/^.*\|/, '').trim().toLowerCase();

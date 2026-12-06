@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from '../engine/gltf';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /**
@@ -61,7 +62,7 @@ export type HorseRig = {
 };
 
 export async function createHorseRig(): Promise<HorseRig> {
-  loading ??= new GLTFLoader().loadAsync(URL);
+  loading ??= gltfLoader().loadAsync(URL);
   const gltf = await loading;
   const model = SkeletonUtils.clone(gltf.scene);
   model.traverse((o) => {

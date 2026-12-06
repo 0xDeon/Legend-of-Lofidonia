@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
+import { gltfLoader } from '../engine/gltf';
 import {
   unpackRGBToNormal, packNormalToRGB, float, mix, mrt, mx_noise_float, normalView, output, pass, positionGeometry, positionLocal, positionWorld, renderOutput, sample, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, length, screenUV,
 } from 'three/tsl';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { dof } from 'three/examples/jsm/tsl/display/DepthOfFieldNode.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSMShadowNode } from 'three/examples/jsm/csm/CSMShadowNode.js';
 import { fbm, rng } from '../world/noise';
@@ -133,7 +133,7 @@ function plantMaterial(src: THREE.MeshStandardMaterial, heightRef: number, flex:
 
 /** Meshes from a Poly Haven model, each re-centred on its own base. */
 async function parts(id: string) {
-  const g = await new GLTFLoader().loadAsync(`${ASSETS}/${id}/${id}.gltf`);
+  const g = await gltfLoader().loadAsync(`${ASSETS}/${id}/${id}.gltf`);
   const out: { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; h: number }[] = [];
   g.scene.updateMatrixWorld(true);
   g.scene.traverse((o) => {
