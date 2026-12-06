@@ -16,6 +16,8 @@ export const IDS = {
   vault: dep.setup.objects['Vault<LOFI>'],
   faucet: dep.mock_lofi.objects.Faucet,
 };
+/** Item art stored on Walrus: append an identifier such as `horse-3`. */
+export const ART: string = dep.art.base;
 export const LOFI_TYPE = `${dep.mock_lofi.packageId}::lofi::LOFI`;
 export const LOFI_DECIMALS = 1_000_000_000n;
 export const SHARD_TYPE = `${IDS.pkg}::shard::SHARD`;

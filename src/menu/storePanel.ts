@@ -1,6 +1,6 @@
 import { MATERIALS, RECIPES, type Material } from '../data/crafting';
 import { HEROES } from '../data/roster';
-import { LOFI_DECIMALS, breedFee } from '../economy/chain';
+import { ART, LOFI_DECIMALS, breedFee } from '../economy/chain';
 import { createEconomyClient, type Inventory } from '../economy/economy';
 import { owned } from '../economy/owned';
 import { browserWallets, gameWallet, type Wallet } from '../economy/wallet';
@@ -164,7 +164,7 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
       <ul class="ol-list st-items">${RECIPES.map((r) => {
         const can = Object.entries(r.cost).every(([m, n]) => (materials[m] ?? 0) >= n!);
         const count = inv!.items.filter((i) => i === r.item).length;
-        return `<li><span class="st-name"><strong>${esc(r.name)}</strong> ${r.kind === 'tack' ? 'Horse tack' : 'Gear'}${count ? `, ${count} owned` : ''}<br>
+        return `<li><img class="st-art" src="${ART}${r.item.replace(':', '-')}" alt="" loading="lazy"><span class="st-name"><strong>${esc(r.name)}</strong> ${r.kind === 'tack' ? 'Horse tack' : 'Gear'}${count ? `, ${count} owned` : ''}<br>
           <small>${Object.entries(r.cost).map(([m, n]) => `${n} ${MATERIALS[m as Material]}`).join(', ')}</small></span>
           <button type="button" data-craft="${r.id}" ${can ? off : 'disabled'}>${busy === `craft${r.id}` ? 'Crafting…' : 'Craft'}</button></li>`;
       }).join('')}</ul>
@@ -173,7 +173,7 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
       <ul class="ol-list st-horses">${inv.horses
         .map(
           (h) => `<li><label><input type="checkbox" data-pick="${h.id}" ${pair.includes(h.id) ? 'checked' : ''} ${busy ? 'disabled' : ''}>
-            <strong>${esc(h.name)}</strong></label><span class="ol-hero">Gen ${h.generation} / Speed ${h.speed} / Stamina ${h.stamina}${
+            <img class="st-art" src="${ART}horse-${h.coat}" alt="" loading="lazy"><strong>${esc(h.name)}</strong></label><span class="ol-hero">Gen ${h.generation} / Speed ${h.speed} / Stamina ${h.stamina}${
               h.foals ? ` / ${h.foals} foal${h.foals > 1 ? 's' : ''}` : ''
             }</span></li>`,
         )

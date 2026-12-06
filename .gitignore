@@ -15,3 +15,4 @@ assets/terrain/
 server/data/
 move/*/build/
 .secrets/
+build/

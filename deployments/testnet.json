@@ -51,5 +51,10 @@
       "Display<Cosmetic>": "0x5dcedacc1c9ba98f0dd0aedfccda07d995f1e8754d465ec6a0f382e82017ce05",
       "DisplayCap<Horse>": "0x7c0a2fc798eeab4085fed5b58b1a03f9f78f3389397fefde3bccc2d0c1756197"
     }
+  },
+  "art": {
+    "quilt": "YLo57e3x7UIq6wbCb5DcrP8XWAICuZ82phJw68l-5oU",
+    "base": "https://aggregator.walrus-testnet.walrus.space/v1/blobs/by-quilt-id/YLo57e3x7UIq6wbCb5DcrP8XWAICuZ82phJw68l-5oU/",
+    "epochs": 53
   }
 }

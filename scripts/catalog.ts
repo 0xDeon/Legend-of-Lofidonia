@@ -13,7 +13,8 @@ const env = execFileSync(sui, ['client', 'active-env'], { encoding: 'utf8' }).tr
 const dep = JSON.parse(readFileSync(join(root, 'deployments', `${env}.json`), 'utf8'));
 const pkg: string = dep.lophidonia.latestId ?? dep.lophidonia.packageId;
 const o = dep.lophidonia.objects;
-const art = 'https://raw.githubusercontent.com/0xDeon/Legend-of-Lofidonia/master/public/nft';
+/** item art on Walrus (scripts/art.ts) */
+const art: string = dep.art.base;
 const str = (s: string) => `"${s}"`;
 
 const calls = HEROES.flatMap((h) =>
@@ -21,18 +22,22 @@ const calls = HEROES.flatMap((h) =>
     .filter((s) => s.item)
     .flatMap((s) => [
       '--move-call', `${pkg}::shop::set_item`, `@${o.Shop}`, `@${o.AdminCap}`,
-      str(s.item!), str(`${h.name} ${s.name}`), str(`${art}/skin/${h.id}-${s.id}.png`), String(s.shards ?? 0), s.lofi ? `${s.lofi}000000000` : '0',
+      str(s.item!), str(`${h.name} ${s.name}`), str(`${art}skin-${h.id}-${s.id}`), String(s.shards ?? 0), s.lofi ? `${s.lofi}000000000` : '0',
     ]),
 );
 // crafted gear and tack: in the catalog at no price, made only from a server-signed recipe
 for (const r of RECIPES) {
-  calls.push('--move-call', `${pkg}::shop::set_item`, `@${o.Shop}`, `@${o.AdminCap}`, str(r.item), str(r.name), str(`${art}/craft/${r.item.slice(6)}.png`), '0', '0');
+  calls.push('--move-call', `${pkg}::shop::set_item`, `@${o.Shop}`, `@${o.AdminCap}`, str(r.item), str(r.name), str(`${art}craft-${r.item.slice(6)}`), '0', '0');
   calls.push('--move-call', `${pkg}::shop::set_recipe`, `@${o.Shop}`, `@${o.AdminCap}`, String(r.id), str(r.item));
 }
 const relics = { 1: ['Hilt of Dawnsplitter', 'hilt'], 2: ['Blade of Dawnsplitter', 'blade'], 3: ['Heart-stone of Dawnsplitter', 'heart'] };
 for (const [kind, [name, file]] of Object.entries(relics)) {
-  calls.push('--move-call', `${pkg}::relic::set_kind`, `@${o.Relics}`, `@${o.AdminCap}`, kind, str(name), str(`${art}/relic/${file}.png`));
+  calls.push('--move-call', `${pkg}::relic::set_kind`, `@${o.Relics}`, `@${o.AdminCap}`, kind, str(name), str(`${art}relic-${file}`));
 }
+// horses show the picture for their coat
+const horse = `${dep.lophidonia.packageId}::horse::Horse`;
+const s2 = dep.setup.objects;
+calls.push('--move-call', '0x2::display_registry::set', `<${horse}>`, `@${s2['Display<Horse>']}`, `@${s2['DisplayCap<Horse>']}`, str('image_url'), str(`${art}horse-{coat}`));
 const out = execFileSync(sui, ['client', 'ptb', ...calls, '--gas-budget', process.env.GAS_BUDGET ?? '200000000', '--json'], {
   encoding: 'utf8',
   stdio: ['ignore', 'pipe', 'inherit'],

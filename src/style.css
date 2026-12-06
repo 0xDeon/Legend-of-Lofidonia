@@ -987,3 +987,4 @@ button.wallet:focus-visible { outline: 2px solid var(--gold); outline-offset: 4p
 .st-board li.is-me { background: color-mix(in srgb, var(--gold) 16%, transparent); }
 .st-rank { width: 1.25rem; font-family: var(--cond); font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
 .st-name small { font-size: 0.8125rem; color: var(--text-soft); }
+.st-art { flex: none; width: 36px; height: 36px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); }
