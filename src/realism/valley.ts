@@ -12,7 +12,7 @@ import { createMeadow } from './meadow';
 import { createForest, forestFill } from './forest';
 import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
-import { loadSky, SKIES } from './sky';
+import { loadSky, shrinkSky, SKIES } from './sky';
 import { createNightSky, navyNight } from './nightSky';
 import { createRipples, createSplashes } from './ripples';
 import { createTrails } from './trails';
@@ -347,14 +347,17 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       navyNight(hdr, M.bg);
       night = createNightSky(scene, sunDirU.value);
     }
+    // the full photograph is the visible sky; a quarter-size copy lights the scene, as its prefiltered
+    // maps from the full 4096x2048 float image cost tens of seconds of GPU work while loading
+    const light = shrinkSky(hdr);
     scene.background = hdr;
-    scene.environment = hdr;
+    scene.environment = light;
     sunDirU.value.copy(sunDir);
     if (M.color) sun.color.setRGB(...M.color);
     else sun.color.copy(sunColor).lerp(new THREE.Color(1, 0.72, 0.45), M.warm ?? 0);
     // the light the plants' translucency reads: dimmed with the key light, so leaves never glow by moonlight
     sunColU.value.copy(sun.color).multiplyScalar(Math.min(1, M.sun / 3.2));
-    scene.fogNode = hazeFog({ sky: hdr, sunDir: sunDirU, sunColor: sunColU, heightTex, extent: EXT, falloff: 0.09, ...M.haze, brightness: scene.backgroundIntensity });
+    scene.fogNode = hazeFog({ sky: light, sunDir: sunDirU, sunColor: sunColU, heightTex, extent: EXT, falloff: 0.09, ...M.haze, brightness: scene.backgroundIntensity });
     // beams through the gaps in the cherry crowns, for the falling petals to drift through
     // large additive beams overdraw heavily on weak GPUs: medium and up only
     if (mood !== 'night' && Q.post) {

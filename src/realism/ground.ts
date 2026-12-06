@@ -58,14 +58,19 @@ function biomeArray(base: string, map: 'diff' | 'nor') {
   const cv = document.createElement('canvas');
   cv.width = cv.height = LAYER;
   const g = cv.getContext('2d', { willReadFrequently: true })!;
+  // one upload (and one mip build) once every layer is in, not a full re-upload per layer
+  let left = BIOMES.length;
+  const done = () => {
+    if (--left === 0) arr.needsUpdate = true;
+  };
   BIOMES.forEach((b, i) => {
     const img = new Image();
     img.onload = () => {
       g.drawImage(img, 0, 0, LAYER, LAYER);
       data.set(g.getImageData(0, 0, LAYER, LAYER).data, i * LAYER * LAYER * 4);
-      arr.addLayerUpdate(i);
-      arr.needsUpdate = true;
+      done();
     };
+    img.onerror = done;
     img.src = `${base}/${SETS[b]}/${map}.jpg`;
   });
   arrays.set(key, arr);
