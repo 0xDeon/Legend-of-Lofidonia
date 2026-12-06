@@ -980,3 +980,5 @@ button.wallet:focus-visible { outline: 2px solid var(--gold); outline-offset: 4p
 .st-name strong { color: var(--text); font-weight: 600; }
 .store button:disabled { opacity: 0.45; cursor: default; }
 .swatches button.is-locked { opacity: 0.45; background: linear-gradient(135deg, transparent 46%, rgba(13, 18, 48, 0.9) 46% 54%, transparent 54%), linear-gradient(135deg, var(--a) 0 55%, var(--b) 55%); }
+.st-horses label { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+.st-horses input { width: auto; accent-color: var(--gold); }

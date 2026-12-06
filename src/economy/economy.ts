@@ -2,7 +2,7 @@ import { SuiGrpcClient } from '@mysten/sui/grpc';
 import type { Transaction } from '@mysten/sui/transactions';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import type { ClientMsg, Perk, ServerMsg } from '../net/protocol';
-import { COSMETIC_TYPE, HORSE_TYPE, RELIC_TYPE, TOKEN_TYPE, buyHorseTx, buyWithShardsTx, claimTx } from './chain';
+import { COSMETIC_TYPE, HORSE_TYPE, RELIC_TYPE, TOKEN_TYPE, breedTx, buyHorseTx, buyWithShardsTx, claimTx } from './chain';
 import type { Wallet } from './wallet';
 
 type NetLike = {
@@ -11,7 +11,7 @@ type NetLike = {
   on(fn: (m: ServerMsg) => void): () => void;
 };
 
-export type Horse = { id: string; name: string; coat: number; speed: number; stamina: number; generation: number };
+export type Horse = { id: string; name: string; coat: number; speed: number; stamina: number; generation: number; foals: number };
 export type Inventory = { shards: number; tokens: string[]; items: string[]; horses: Horse[]; relics: number[] };
 
 export const client = () => new SuiGrpcClient({ network: 'testnet', baseUrl: 'https://fullnode.testnet.sui.io:443' });
@@ -73,12 +73,13 @@ export function createEconomyClient(o: { net: NetLike; run?: (tx: Transaction, w
     },
     buy: (inv: Inventory, item: string, price: number) => run(buyWithShardsTx(inv.tokens, price, item, wallet!.address)),
     buyHorse: (inv: Inventory, price: number) => run(buyHorseTx(inv.tokens, price)),
-    /** What the linked wallet owns of the game, read from chain. */
-    async inventory(): Promise<Inventory> {
-      if (!wallet) return { shards: 0, tokens: [], items: [], horses: [], relics: [] };
+    breed: (inv: Inventory, fee: number, a: string, b: string) => run(breedTx(inv.tokens, fee, a, b)),
+    /** What the linked wallet (or `owner`) owns of the game, read from chain. */
+    async inventory(owner = wallet?.address): Promise<Inventory> {
+      if (!owner) return { shards: 0, tokens: [], items: [], horses: [], relics: [] };
       const sui = client();
       const list = async (type: string) =>
-        (await sui.listOwnedObjects({ owner: wallet!.address, type, include: { json: true } })).objects.map(
+        (await sui.listOwnedObjects({ owner, type, include: { json: true } })).objects.map(
           (x) => ({ id: x.objectId, json: (x as { json?: Record<string, any> }).json ?? {} }),
         );
       const [tokens, items, horses, relics] = await Promise.all([list(TOKEN_TYPE), list(COSMETIC_TYPE), list(HORSE_TYPE), list(RELIC_TYPE)]);
@@ -93,6 +94,7 @@ export function createEconomyClient(o: { net: NetLike; run?: (tx: Transaction, w
           speed: Number(h.json.speed),
           stamina: Number(h.json.stamina),
           generation: Number(h.json.generation),
+          foals: Number(h.json.foals),
         })),
         relics: relics.map((r) => Number(r.json.kind)),
       };

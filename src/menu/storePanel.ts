@@ -1,4 +1,5 @@
 import { HEROES } from '../data/roster';
+import { breedFee } from '../economy/chain';
 import { createEconomyClient, type Inventory } from '../economy/economy';
 import { owned } from '../economy/owned';
 import { browserWallets, gameWallet, type Wallet } from '../economy/wallet';
@@ -8,6 +9,7 @@ import type { Perk } from '../net/protocol';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const HORSE_SHARDS = 300;
+const BREED_BASE = 150;
 const DAILY_CLAIM = 1500;
 const REMEMBER = 'lophidonia.wallet';
 const RELICS = ['Hilt of Dawnsplitter', 'Blade of Dawnsplitter', 'Heart-stone of Dawnsplitter'];
@@ -23,6 +25,8 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
   let busy = '';
   let error = '';
   let notice = '';
+  /** the two horses picked to breed */
+  let pair: string[] = [];
 
   async function act(label: string, fn: () => Promise<string | void>) {
     if (busy) return;
@@ -52,6 +56,15 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
       perk = await eco.link(wallet);
       localStorage.setItem(REMEMBER, wallet.kind);
     });
+
+  function breedButton() {
+    const [a, b] = pair.map((id) => inv!.horses.find((h) => h.id === id)!);
+    if (!a || !b) return `<p class="st-hint">Tick two horses to breed a foal. Each foal doubles the next fee for its busier parent.</p>`;
+    const fee = breedFee(BREED_BASE, a, b);
+    return `<button type="button" data-act="breed" ${inv!.shards >= fee && !busy ? '' : 'disabled'}>${
+      busy === 'breed' ? 'Breeding…' : `Breed ${esc(a.name)} and ${esc(b.name)} for ${fee.toLocaleString()} Shards`
+    }</button>`;
+  }
 
   function draw() {
     const s = net.state;
@@ -113,15 +126,21 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
         `<li><strong>${esc(name)}</strong>${
           inv!.relics.includes(i + 1)
             ? '<em class="ol-acts">Owned</em>'
-            : `<span class="ol-acts"><button type="button" data-relic="${i + 1}" ${off}>${busy === `relic${i + 1}` ? 'Claiming�' : 'Claim'}</button></span>`
+            : `<span class="ol-acts"><button type="button" data-relic="${i + 1}" ${off}>${busy === `relic${i + 1}` ? 'Claiming…' : 'Claim'}</button></span>`
         }</li>`,
       ).join('')}</ul>
       <p class="st-hint">Find the pieces of Dawnsplitter in the story, then keep them on Sui.</p>
 
       <h3 class="ol-head">Stable <span>${inv.horses.length}</span></h3>
-      <ul class="ol-list">${inv.horses
-        .map((h) => `<li><strong>${esc(h.name)}</strong><span class="ol-hero">Speed ${h.speed} / Stamina ${h.stamina}</span></li>`)
+      <ul class="ol-list st-horses">${inv.horses
+        .map(
+          (h) => `<li><label><input type="checkbox" data-pick="${h.id}" ${pair.includes(h.id) ? 'checked' : ''} ${busy ? 'disabled' : ''}>
+            <strong>${esc(h.name)}</strong></label><span class="ol-hero">Gen ${h.generation} / Speed ${h.speed} / Stamina ${h.stamina}${
+              h.foals ? ` / ${h.foals} foal${h.foals > 1 ? 's' : ''}` : ''
+            }</span></li>`,
+        )
         .join('') || '<li class="ol-empty">No horses yet.</li>'}</ul>
+      ${inv.horses.length > 1 ? breedButton() : ''}
       <button type="button" data-act="horse" ${inv.shards >= HORSE_SHARDS ? off : 'disabled'}>${
         busy === 'horse' ? 'Buying…' : `Buy a horse for ${HORSE_SHARDS} Shards`
       }</button>`;
@@ -133,6 +152,20 @@ export function mountStore(root: HTMLElement, onItems: (items: Set<string>) => v
       act('horse', async () => {
         await eco.buyHorse(inv!, HORSE_SHARDS);
         return 'A new horse is in your stable.';
+      }),
+    );
+    root.querySelectorAll<HTMLInputElement>('[data-pick]').forEach((c) =>
+      c.addEventListener('change', () => {
+        pair = c.checked ? [...pair, c.dataset.pick!].slice(-2) : pair.filter((id) => id !== c.dataset.pick);
+        draw();
+      }),
+    );
+    root.querySelector('[data-act="breed"]')?.addEventListener('click', () =>
+      act('breed', async () => {
+        const [a, b] = pair.map((id) => inv!.horses.find((h) => h.id === id)!);
+        await eco.breed(inv!, breedFee(BREED_BASE, a, b), a.id, b.id);
+        pair = [];
+        return `${a.name} and ${b.name} had a foal.`;
       }),
     );
     root.querySelectorAll<HTMLButtonElement>('[data-relic]').forEach((b) => {

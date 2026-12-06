@@ -61,3 +61,16 @@ export function buyHorseTx(tokens: string[], price: number) {
   tx.moveCall({ target: `${IDS.pkg}::shop::buy_horse`, arguments: [tx.object(IDS.shop), tx.object(IDS.shards), pay(tx, tokens, price), tx.object.random()] });
   return tx;
 }
+
+/** Breed two of the player's horses; `fee` is `horse::breed_fee` for the pair. */
+export function breedTx(tokens: string[], fee: number, a: string, b: string) {
+  const tx = new Transaction();
+  tx.moveCall({
+    target: `${IDS.pkg}::shop::breed`,
+    arguments: [tx.object(IDS.shop), tx.object(IDS.shards), tx.object(a), tx.object(b), pay(tx, tokens, fee), tx.object.random()],
+  });
+  return tx;
+}
+
+/** `horse::breed_fee`: the base doubles with each foal the busier parent already has, up to ten times. */
+export const breedFee = (base: number, a: { foals: number }, b: { foals: number }) => base * 2 ** Math.min(Math.max(a.foals, b.foals), 10);
