@@ -958,3 +958,25 @@ body.is-aiming .hud-cursor::after {
 
 /* an arrow found its mark */
 .hud-cursor.is-hit { box-shadow: 0 0 0 2px #ff5a3d, 0 0 10px #ff5a3d; transform: scale(1.35); transition: transform 0.08s; }
+
+/* ---- store: wallet, Shards, skins, horses */
+button.wallet { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-family: var(--cond); font-size: 1.375rem; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+button.wallet:hover span { color: var(--gold); }
+button.wallet:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.wallet[hidden] { display: none; }
+.st-wallets { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.st-wallets img { width: 18px; height: 18px; margin-right: 0.4rem; vertical-align: -0.2em; }
+.st-perk { font-style: normal; font-size: 0.8125rem; color: var(--gold); }
+.st-balance { display: grid; gap: 0.5rem; padding: 0.875rem; background: rgba(255, 255, 255, 0.05); border-left: 4px solid var(--gold); }
+.st-shards { font-family: var(--cond); font-size: 1.125rem; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.st-shards strong { font-size: 2.25rem; font-weight: 700; line-height: 1; color: var(--text); margin-right: 0.25rem; }
+.st-hint { font-size: 0.8125rem; color: var(--text-soft); }
+.st-notice { font-size: 0.875rem; color: #9fe0b0; }
+.st-items li { flex-wrap: nowrap; }
+.st-items button { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.st-items em { margin-left: auto; }
+.st-swatch { flex: none; width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); }
+.st-name { color: var(--text-soft); }
+.st-name strong { color: var(--text); font-weight: 600; }
+.store button:disabled { opacity: 0.45; cursor: default; }
+.swatches button.is-locked { opacity: 0.45; background: linear-gradient(135deg, transparent 46%, rgba(13, 18, 48, 0.9) 46% 54%, transparent 54%), linear-gradient(135deg, var(--a) 0 55%, var(--b) 55%); }

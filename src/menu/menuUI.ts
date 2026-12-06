@@ -66,7 +66,7 @@ export function createMenuUI(
       </div>
     </nav>
     <button class="options-btn" data-tab="options" type="button" aria-label="Options">${GEAR}</button>
-    <div class="wallet" title="Mystic shards recovered">${SHARD}<span>0 / 7</span></div>
+    <button class="wallet" type="button" data-tab="store" title="Shards in your wallet" hidden>${SHARD}<span></span></button>
 
     <section class="home">
       <p class="home-species"></p>
@@ -154,7 +154,7 @@ export function createMenuUI(
 
     <aside class="panel" data-panel="store" aria-label="Store">
       <h2 class="panel-title">Store</h2>
-      <p class="panel-note">Skins and companions become collectibles on Sui in a later milestone. Recovered shards will be spent here.</p>
+      <div class="online store"></div>
     </aside>
 
     <aside class="panel" data-panel="options" aria-label="Options">
@@ -244,7 +244,8 @@ export function createMenuUI(
   }
   setTab('home');
 
-  function render(species: Species, skin: Skin, speciesIndex: number, skinIndex: number) {
+  function render(species: Species, skin: Skin, speciesIndex: number, skinIndex: number, owned: ReadonlySet<string> = new Set()) {
+    const locked = (k: Skin) => !!k.item && !owned.has(k.item);
     el.style.setProperty('--theme', species.theme);
     homeName.textContent = species.name;
     homeSpecies.textContent = `${skin.name} skin  /  ${species.ability.name}`;
@@ -254,15 +255,15 @@ export function createMenuUI(
     q<HTMLElement>('.hd-family').textContent = species.family ?? '';
     abilityName.textContent = species.ability.name;
     abilityDesc.textContent = species.ability.description;
-    skinName.textContent = skin.name;
+    skinName.textContent = locked(skin) ? `${skin.name}, ${skin.shards} Shards in the Store` : skin.name;
     stats.innerHTML = STAT_LABELS.map(
       ([key, label]) =>
         `<div class="stat"><dt>${label}</dt><dd><span class="bar" style="--v:${species.stats[key]}"></span></dd></div>`,
     ).join('');
     swatches.innerHTML = species.skins
       .map(
-        (s, i) => `<button type="button" role="radio" data-i="${i}" aria-checked="${i === skinIndex}"
-          aria-label="${esc(s.name)}" style="--a:${s.swatch[0]};--b:${s.swatch[1]}"></button>`,
+        (s, i) => `<button type="button" role="radio" data-i="${i}" aria-checked="${i === skinIndex}"${locked(s) ? ' class="is-locked"' : ''}
+          aria-label="${esc(locked(s) ? `${s.name}, not owned` : s.name)}" style="--a:${s.swatch[0]};--b:${s.swatch[1]}"></button>`,
       )
       .join('');
     speciesButtons.forEach((b, i) => b.setAttribute('aria-current', String(i === speciesIndex)));
@@ -291,7 +292,13 @@ export function createMenuUI(
     renderParty,
     setTab,
     /** Where the Online tab draws itself. */
-    online: q<HTMLElement>('.online'),
+    online: q<HTMLElement>('.online:not(.store)'),
+    store: q<HTMLElement>('.store'),
+    setShards(n: number | null) {
+      const w = q<HTMLElement>('.wallet');
+      w.hidden = n === null;
+      w.querySelector('span')!.textContent = (n ?? 0).toLocaleString();
+    },
     /** Invites and friend requests waiting, shown on the Online tab. */
     setBadge(n: number) {
       badgeEl.hidden = n <= 0;

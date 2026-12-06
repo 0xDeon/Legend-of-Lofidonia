@@ -1,0 +1,154 @@
+import { HEROES } from '../data/roster';
+import { createEconomyClient, type Inventory } from '../economy/economy';
+import { browserWallets, gameWallet, type Wallet } from '../economy/wallet';
+import { net } from '../net/client';
+import type { Perk } from '../net/protocol';
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const HORSE_SHARDS = 300;
+const DAILY_CLAIM = 1500;
+const REMEMBER = 'lophidonia.wallet';
+
+/**
+ * The Store tab: link a wallet, claim the day's Shards, buy skins and horses. Gas is paid by the game.
+ * `owned(items)` reports the shop items the linked wallet holds; `shards(n)` its Shard balance.
+ */
+export function mountStore(root: HTMLElement, owned: (items: Set<string>) => void, shards: (n: number | null) => void) {
+  let eco = createEconomyClient({ net });
+  let perk: Perk | null = null;
+  let inv: Inventory | null = null;
+  let busy = '';
+  let error = '';
+  let notice = '';
+
+  async function act(label: string, fn: () => Promise<string | void>) {
+    if (busy) return;
+    busy = label;
+    error = notice = '';
+    draw();
+    try {
+      notice = (await fn()) ?? '';
+      inv = await eco.inventory();
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    busy = '';
+    report();
+    draw();
+  }
+
+  function report() {
+    owned(new Set(inv?.items ?? []));
+    shards(inv ? inv.shards : null);
+  }
+
+  const link = (w: () => Promise<Wallet> | Wallet) =>
+    act('link', async () => {
+      const wallet = await w();
+      perk = await eco.link(wallet);
+      localStorage.setItem(REMEMBER, wallet.kind);
+    });
+
+  function draw() {
+    const s = net.state;
+    if (!s.connected || !s.user) {
+      root.innerHTML = `<p class="panel-note">Sign in under Multiplayer to earn Shards on expeditions and spend them here.</p>
+        <button type="button" data-tab="online">Go to Multiplayer</button>`;
+      root.querySelector('[data-tab]')!.addEventListener('click', () => (root.closest('.menu')!.querySelector('.tab[data-tab="online"]') as HTMLElement).click());
+      return;
+    }
+    const w = eco.wallet;
+    if (!w || !inv) {
+      const extensions = browserWallets();
+      root.innerHTML = `
+        <p class="panel-note">Your Shards, skins and horses live in a Sui wallet. The game pays every fee, so a new wallet works straight away.</p>
+        <button class="ol-primary" type="button" data-act="game" ${busy ? 'disabled' : ''}>${busy ? 'Linking…' : 'Use the game wallet'}</button>
+        ${extensions.length ? `<h3 class="ol-head">Or a wallet you already have</h3>
+          <div class="st-wallets">${extensions
+            .map((x, i) => `<button type="button" data-ext="${i}" ${busy ? 'disabled' : ''}><img src="${esc(x.icon)}" alt="">${esc(x.name)}</button>`)
+            .join('')}</div>` : ''}
+        <p class="ol-error" role="alert">${esc(error)}</p>`;
+      root.querySelector('[data-act="game"]')!.addEventListener('click', () => link(() => gameWallet()));
+      root.querySelectorAll<HTMLButtonElement>('[data-ext]').forEach((b) =>
+        b.addEventListener('click', () => link(() => extensions[Number(b.dataset.ext)].connect())),
+      );
+      return;
+    }
+
+    const claimable = Math.min(s.points, DAILY_CLAIM);
+    const has = new Set(inv.items);
+    const skins = HEROES.flatMap((h) => h.skins.filter((k) => k.item).map((k) => ({ hero: h, skin: k })));
+    const off = busy ? 'disabled' : '';
+    root.innerHTML = `
+      <div class="ol-me"><span>${esc(w.name)} <strong>${short(w.address)}</strong></span>
+        ${perk?.dailyCapBonus ? `<em class="st-perk">Mystic Yeti holder, +${perk.dailyCapBonus} daily</em>` : ''}</div>
+      <div class="st-balance">
+        <span class="st-shards"><strong>${inv.shards.toLocaleString()}</strong> Shards</span>
+        <button class="ol-primary" type="button" data-act="claim" ${claimable && !busy ? '' : 'disabled'}>${
+          busy === 'claim' ? 'Claiming…' : claimable ? `Claim ${claimable.toLocaleString()} Shards` : 'Nothing to claim'
+        }</button>
+        <p class="st-hint">${claimable ? `From ${s.points.toLocaleString()} expedition points. One claim a day.` : 'Defeat foes on expeditions to earn points.'}</p>
+      </div>
+      <p class="ol-error" role="alert">${esc(error)}</p>
+      ${notice ? `<p class="st-notice" role="status">${esc(notice)}</p>` : ''}
+
+      <h3 class="ol-head">Skins <span>${skins.filter((x) => has.has(x.skin.item!)).length} / ${skins.length}</span></h3>
+      <ul class="ol-list st-items">${skins
+        .map(({ hero, skin }) => {
+          const mine = has.has(skin.item!);
+          return `<li><span class="st-swatch" style="--a:${skin.swatch[0]};--b:${skin.swatch[1]}"></span>
+            <span class="st-name"><strong>${esc(hero.name)}</strong> ${esc(skin.name)}</span>
+            ${mine ? '<em>Owned</em>' : `<button type="button" data-buy="${esc(skin.item!)}" ${inv!.shards >= skin.shards! ? off : 'disabled'}>${
+              busy === skin.item ? 'Buying…' : `${skin.shards} Shards`
+            }</button>`}</li>`;
+        })
+        .join('')}</ul>
+
+      <h3 class="ol-head">Stable <span>${inv.horses.length}</span></h3>
+      <ul class="ol-list">${inv.horses
+        .map((h) => `<li><strong>${esc(h.name)}</strong><span class="ol-hero">Speed ${h.speed} / Stamina ${h.stamina}</span></li>`)
+        .join('') || '<li class="ol-empty">No horses yet.</li>'}</ul>
+      <button type="button" data-act="horse" ${inv.shards >= HORSE_SHARDS ? off : 'disabled'}>${
+        busy === 'horse' ? 'Buying…' : `Buy a horse for ${HORSE_SHARDS} Shards`
+      }</button>`;
+
+    root.querySelector('[data-act="claim"]')!.addEventListener('click', () =>
+      act('claim', async () => `Claimed ${(await eco.claimShards()).amount.toLocaleString()} Shards.`),
+    );
+    root.querySelector('[data-act="horse"]')!.addEventListener('click', () =>
+      act('horse', async () => {
+        await eco.buyHorse(inv!, HORSE_SHARDS);
+        return 'A new horse is in your stable.';
+      }),
+    );
+    root.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const x = skins.find((k) => k.skin.item === b.dataset.buy)!;
+        act(x.skin.item!, async () => {
+          await eco.buy(inv!, x.skin.item!, x.skin.shards!);
+          return `${x.hero.name} ${x.skin.name} is yours. Pick it under Hero.`;
+        });
+      }),
+    );
+  }
+
+  const off = net.on((m) => {
+    if (m.t === 'auth.ok') {
+      eco = createEconomyClient({ net });
+      perk = inv = null;
+      report();
+      if (localStorage.getItem(REMEMBER) === 'game') link(() => gameWallet());
+      else draw();
+    } else if (m.t === 'auth.err' || m.t === 'err' || m.t === 'points') draw();
+  });
+  draw();
+  if (net.state.user && localStorage.getItem(REMEMBER) === 'game') link(() => gameWallet());
+
+  return {
+    dispose: () => {
+      off();
+      root.innerHTML = '';
+    },
+  };
+}

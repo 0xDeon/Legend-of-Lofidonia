@@ -25,7 +25,9 @@ export function current(s: PickerState, roster: Species[]): { species: Species; 
   return { species, skin: species.skins[s.skinIndex] };
 }
 
-export function toSelection(s: PickerState, roster: Species[], companions: string[] = []): Selection {
+/** A Store skin the player does not own is only a preview: the hero sets out in their first skin. */
+export function toSelection(s: PickerState, roster: Species[], companions: string[] = [], owned: ReadonlySet<string> = new Set()): Selection {
   const { species, skin } = current(s, roster);
-  return { speciesId: species.id, skinId: skin.id, companions };
+  const usable = !skin.item || owned.has(skin.item);
+  return { speciesId: species.id, skinId: usable ? skin.id : species.skins[0].id, companions };
 }

@@ -1,0 +1,31 @@
+// Put every Store skin from the roster on sale in the on-chain shop, at its roster price.
+//   node scripts/catalog.ts
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { HEROES } from '../src/data/roster.ts';
+
+const root = resolve(import.meta.dirname, '..');
+const sui = process.env.SUI_BIN ?? 'sui';
+const env = execFileSync(sui, ['client', 'active-env'], { encoding: 'utf8' }).trim();
+const dep = JSON.parse(readFileSync(join(root, 'deployments', `${env}.json`), 'utf8'));
+const pkg: string = dep.lophidonia.packageId;
+const o = dep.lophidonia.objects;
+const art = 'https://raw.githubusercontent.com/0xDeon/Legend-of-Lofidonia/master/public/nft';
+const str = (s: string) => `"${s}"`;
+
+const calls = HEROES.flatMap((h) =>
+  h.skins
+    .filter((s) => s.item)
+    .flatMap((s) => [
+      '--move-call', `${pkg}::shop::set_item`, `@${o.Shop}`, `@${o.AdminCap}`,
+      str(s.item!), str(`${h.name} ${s.name}`), str(`${art}/skin/${h.id}-${s.id}.png`), String(s.shards), '0',
+    ]),
+);
+const out = execFileSync(sui, ['client', 'ptb', ...calls, '--gas-budget', process.env.GAS_BUDGET ?? '200000000', '--json'], {
+  encoding: 'utf8',
+  stdio: ['ignore', 'pipe', 'inherit'],
+});
+const tx = JSON.parse(out);
+if (tx.effects.status.status !== 'success') throw new Error(`catalog failed: ${JSON.stringify(tx.effects.status)}`);
+console.log(`${calls.filter((c) => c.endsWith('::shop::set_item')).length} items on sale, ${tx.digest}`);
