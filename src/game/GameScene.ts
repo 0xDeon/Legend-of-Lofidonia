@@ -29,6 +29,10 @@ import { createGameAudio } from './gameAudio';
 import { createHorseAudio } from './horseAudio';
 import { audio } from '../engine/audio';
 import { createCombatFx } from './combatFx';
+import { createSpellFx } from './spellFx';
+import { createCaster } from './spellcast';
+import { SPELLS, SPELL_ORDER, cooldownShare, type SpellId } from './spells';
+import { quality } from '../engine/quality';
 import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
 import { ARROW_DAMAGE, ARROW_SPEED, createBow, segmentNear } from './bow';
@@ -353,6 +357,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       whistle();
       return;
     }
+    const spell = SPELL_ORDER.find((id) => SPELLS[id].key === e.code);
+    if (spell) {
+      if (!e.repeat) caster.press(spell);
+      return;
+    }
     const slot = /^Digit([1-5])$/.exec(e.code);
     if (e.code === 'KeyF') attack();
     else if (e.code === 'KeyE') attack(true);
@@ -367,6 +376,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   };
   const onKeyUp = (e: KeyboardEvent) => {
     if (e.code === 'KeyV') blockHeld.key = false;
+    const spell = SPELL_ORDER.find((id) => SPELLS[id].key === e.code);
+    if (spell) caster.release(spell);
   };
   const onMouse = (e: MouseEvent) => {
     if (document.pointerLockElement !== canvas) return;
@@ -377,6 +388,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const onMouseUp = (e: MouseEvent) => {
     if (e.button === 2) blockHeld.mouse = false;
   };
+  // Controller spells: hold RB and press a button
+  const PAD_SPELLS: Partial<Record<Parameters<typeof gamepad.held>[0], SpellId>> = { rt: 'bomb', south: 'lance', west: 'sever', east: 'shear', north: 'eclipse', l3: 'ascend', r3: 'stillmind' };
+  const padHolds = new Map<SpellId, Parameters<typeof gamepad.held>[0]>();
+  let rbSpell = false;
+  let rbWas = false;
+  let padKindShown: PadKind | null | undefined;
   // Controller: the emote wheel takes the d-pad while it is open, otherwise buttons map to actions.
   let whistleHeldAt = 0;
   let wheelPick = 0;
@@ -421,10 +438,23 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       else if (b === 'east') wheel.hidden = true;
       return;
     }
+    if (b === 'rb') {
+      rbSpell = false;
+      return;
+    }
+    if (gamepad.held('rb')) {
+      const id = PAD_SPELLS[b];
+      if (id) {
+        rbSpell = true;
+        caster.press(id);
+        if (SPELLS[id].hold) padHolds.set(id, b);
+      }
+      return;
+    }
     if (b === 'west' || b === 'rt') attack();
     else if (b === 'north') attack(true);
     else if (b === 'east') roll();
-    else if (b === 'rb' || b === 'right') shiftWeapon(1);
+    else if (b === 'right') shiftWeapon(1);
     else if (b === 'left') shiftWeapon(-1);
     else if (b === 'l3') padSprint = !padSprint;
     else if (b === 'r3') cam.cycleZoom();
@@ -612,6 +642,14 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   // hit-stop: for a split second after a blow lands, the fighters all but freeze, so the hit has weight
   let stopUntil = 0;
   const hitStop = (secs: number) => (stopUntil = Math.max(stopUntil, now + secs));
+  // slow motion: big spells slow the fight around them for a moment
+  let slowUntil = 0;
+  let slowScale = 1;
+  const slow = (scale: number, secs: number) => {
+    slowScale = now < slowUntil ? Math.min(slowScale, scale) : scale;
+    slowUntil = Math.max(slowUntil, now + secs);
+  };
+  const timeScale = () => (now < stopUntil ? 0.05 : now < slowUntil ? slowScale : 1);
   if (import.meta.env.DEV)
     Object.assign(window, {
       __foes: () => enemies.snapshot(),
@@ -716,6 +754,39 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         }
       : undefined,
   );
+  const spellFx = createSpellFx(scene, heightAt, !quality().post);
+  const caster = createCaster({
+    scene,
+    fx: spellFx,
+    camera,
+    ground: heightAt,
+    hero: () => hero,
+    player: () => player,
+    face: (yaw) => (player = { ...player, yaw }),
+    aimPoint: (out) => aimTarget(out),
+    canCast: () => !!hero && !deadUntil && !riding && !map.open && player.mode !== 'swim' && player.mode !== 'climb' && player.mode !== 'roll',
+    enemies,
+    hunt: (test, dmg, from) => {
+      const r = world.hunt.hit(test, dmg, now, from);
+      scoreGame(r.killed);
+      return r.struck > 0;
+    },
+    shake: (n) => cam.shake(n),
+    hitStop,
+    slow,
+    landed: (n) => {
+      landed(n);
+      if (n) lastFight = now;
+    },
+    toast: (text) => toast(text),
+  });
+  const spellBar = document.createElement('div');
+  spellBar.className = 'spell-bar';
+  spellBar.innerHTML = SPELL_ORDER.map(
+    (id) => `<div class="spell-slot" data-spell="${id}" style="--c:${SPELLS[id].colour}" title="${SPELLS[id].name}: ${SPELLS[id].description}"><kbd>${SPELLS[id].label}</kbd><span>${SPELLS[id].name}</span><i></i></div>`,
+  ).join('');
+  hud.appendChild(spellBar);
+  const spellSlots = SPELL_ORDER.map((id) => ({ id, el: spellBar.querySelector<HTMLElement>(`[data-spell="${id}"]`)!, key: spellBar.querySelector<HTMLElement>(`[data-spell="${id}"] kbd`)! }));
   const map = createMinimap(hud, [{ name: 'Stables', x: STABLES.x, z: STABLES.z }]);
   const ridePrompt = document.createElement('div');
   ridePrompt.className = 'story-prompt';
@@ -757,10 +828,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   const KEYS_HINT =
-    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
+    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), Spells: Z bomb (hold to throw farther), X frost lance, G sever, Y shear storm, U eclipse (hold, let go), K ascend, L stillmind. B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
   const padHint = (k: PadKind) => {
     const l = (b: Parameters<typeof padLabel>[1]) => padLabel(k, b);
-    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon, d-pad up emotes, d-pad down talk / get on or off a horse (hold it to whistle for your horse), ${l('select')} map, ${l('start')} menu.`;
+    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon (hold ${l('rb')} for spells: ${l('rt')} bomb, ${l('south')} lance, ${l('west')} sever, ${l('east')} shear storm, ${l('north')} eclipse, ${l('l3')} ascend, ${l('r3')} stillmind), d-pad up emotes, d-pad down talk / get on or off a horse (hold it to whistle for your horse), ${l('select')} map, ${l('start')} menu.`;
   };
   let hideHint = 0;
   const showHint = (k: PadKind | null) => {
@@ -813,6 +884,14 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         moveY: -stick.y,
       };
       blockHeld.pad = gamepad.held('lt');
+      for (const [id, b] of padHolds)
+        if (!gamepad.held(b) || !gamepad.held('rb')) {
+          padHolds.delete(id);
+          caster.release(id);
+        }
+      const rbNow = gamepad.held('rb');
+      if (rbWas && !rbNow && !rbSpell) shiftWeapon(1);
+      rbWas = rbNow;
       if (!map.open) cam.stick(gamepad.look.x, gamepad.look.y, dt);
       const move = busy ? { ...ctl, forward: false, back: false, left: false, right: false, jump: false, moveX: 0, moveY: 0 } : ctl;
       aiming = weapon === 'bow' && !!hero && !deadUntil && canAim() && (blockHeld.mouse || blockHeld.key || blockHeld.pad || quickShotAt > 0);
@@ -820,6 +899,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       if (blocking && !wasBlocking) blockAt = t;
       wasBlocking = blocking;
       player = stepActor(player, blocking || aiming ? { ...move, sprint: false, jump: false } : move, cam.yaw, dt, heightAt, BOUND, WATER_LEVEL, riding ? HORSE_GAIT : undefined, dragAt);
+      const fast = caster.mods().speed;
+      if (fast > 1 && !riding && player.mode === 'ground') player = { ...player, x: player.x + player.vx * dt * (fast - 1), z: player.z + player.vz * dt * (fast - 1) };
       if (riding && WATER_LEVEL - heightAt(player.x, player.z) > 1.1) {
         toggleRide();
         toast('Too deep to ride: you slide off into the water');
@@ -894,7 +975,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         // combat stance (guarded idle/run) only around a fight; otherwise normal locomotion with free arm swing
         const fighting = weapon !== 'bow' && t - lastFight < 5;
         hero.setStance(fighting && player.mode !== 'swim' ? WEAPON_INFO[weapon].stance : null);
-        hero.setOverride(blocking ? MOVESETS[weapon].block.idle : null);
+        hero.setOverride(blocking ? MOVESETS[weapon].block.idle : caster.override());
         const drawn = t - lastFight < 6;
         held.forEach((o) => (o.visible = drawn && player.mode !== 'swim'));
         for (const side of ['l', 'r'] as const)
@@ -949,7 +1030,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           camera.getWorldDirection(aimDir);
           hero.setAim({ dir: aimDir, draw });
         } else hero.setAim(null);
-        hero.update(t < stopUntil ? dt * 0.05 : dt);
+        hero.update(dt * timeScale());
         if (weapon === 'bow' && player.mode !== 'swim') {
           hero.root.updateMatrixWorld(true);
           const held = hero.bowPose();
@@ -965,7 +1046,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       for (const h of pending.filter((p) => t >= p.at)) {
         const w = weaponHit(h.w);
         const from = { x: player.x, z: player.z, yaw: player.yaw };
-        const dmg = w.damage * h.move.dmg;
+        const dmg = w.damage * h.move.dmg * caster.mods().damage;
+        caster.shatter((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), from);
         const struck = enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera);
         landed(struck);
         if (struck) {
@@ -1016,7 +1098,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         const r = world.colliders.resolve(x, z, 0.05);
         return r.x !== x || r.z !== z;
       });
-      enemies.update(t < stopUntil ? dt * 0.05 : dt, t, focus, camera, (dmg, from, user) => {
+      enemies.update(dt * timeScale(), t, focus, camera, (dmg, from, user) => {
         if (user) net.send({ t: 'relay', data: { k: 'hurt', user, dmg, fx: from.x, fz: from.z, heavy: from.heavy } });
         else takeHit(dmg, from);
       }, remotes?.targets() ?? []);
@@ -1031,6 +1113,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       }
       function takeHit(dmg: number, from: { x: number; z: number; id?: number; heavy?: boolean }) {
         if (deadUntil || player.mode === 'roll') return;
+        const slip = caster.dodge(from);
+        if (slip) {
+          const to = world.colliders.resolve(player.x + slip.x, player.z + slip.z, PLAYER_RADIUS);
+          player = { ...player, x: to.x, z: to.z, y: heightAt(to.x, to.z) };
+          return;
+        }
         // a heavy (red) swing goes through a block: only a roll avoids it
         if (blocking && !from.heavy && blocks(player, from)) {
           // blocked: no damage, the attacker reels back; raised just in time, a parry: it reels much longer
@@ -1060,6 +1148,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         hitStop(from.heavy ? 0.16 : 0.09);
         if (from.heavy) audio.play('land', { volume: 1, rate: 0.6 });
         if (hp === 0) {
+          caster.cancel();
           deadUntil = t + 3.5;
           pending = [];
           deadEl.hidden = false;
@@ -1107,6 +1196,28 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       }
       if (hits) rankEl.querySelector('u')!.style.width = `${100 * Math.max(0, 1 - (t - lastHitAt) / COMBO_HOLD)}%`;
       fx.update(dt, t);
+      caster.update(dt, t);
+      spellFx.update(dt * Math.max(0.25, timeScale()), t, camera);
+      const cds = caster.cooldowns();
+      const forms = caster.forms();
+      for (const sl of spellSlots) {
+        const share = cooldownShare(cds, sl.id, t);
+        sl.el.style.setProperty('--cd', `${share}`);
+        sl.el.classList.toggle('is-ready', share === 0);
+        const charge = caster.holding(sl.id);
+        sl.el.classList.toggle('is-charging', charge >= 0);
+        if (charge >= 0) sl.el.style.setProperty('--charge', `${charge}`);
+        const until = sl.id === 'ascend' || sl.id === 'stillmind' ? forms[sl.id] ?? 0 : 0;
+        sl.el.classList.toggle('is-active', until > t);
+      }
+      if (gamepad.kind !== padKindShown) {
+        padKindShown = gamepad.kind;
+        const padKeys = Object.entries(PAD_SPELLS) as [Parameters<typeof gamepad.held>[0], SpellId][];
+        for (const sl of spellSlots) {
+          const b = padKeys.find(([, id]) => id === sl.id)?.[0];
+          sl.key.textContent = padKindShown && b ? `${padLabel(padKindShown, 'rb')}+${padLabel(padKindShown, b)}` : SPELLS[sl.id].label;
+        }
+      }
       cam.update(focus, dt, player.speed / RUN_SPEED);
       audio.listen(camera, focus);
       sounds.update(player, world.env, dt, t, !!riding);
@@ -1206,6 +1317,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       window.removeEventListener('mouseup', onMouseUp);
       enemies.dispose();
       fx.dispose();
+      caster.dispose();
+      spellFx.dispose();
       map.dispose();
       sounds.dispose();
       hud.remove();

@@ -1,4 +1,4 @@
-import { ENEMY_TYPES, applyDamage, inArc, newEnemy, stepEnemy, weaponHit, type Enemy } from './combat';
+import { ENEMY_TYPES, applyDamage, inArc, newEnemy, stepAir, stepEnemy, weaponHit, type Enemy } from './combat';
 
 const target = { x: 0, z: 0 };
 
@@ -93,4 +93,15 @@ test('a heavy swing winds up longer, so it can be read and dodged', () => {
     return t;
   };
   expect(windup(true)).toBeGreaterThan(windup(false) * 1.2);
+});
+
+test('a launched body rises, falls back and settles on the ground', () => {
+  let a = { y: 0, vy: 8 };
+  let peak = 0;
+  for (let i = 0; i < 200; i++) {
+    a = stepAir(a, 1 / 60);
+    peak = Math.max(peak, a.y);
+  }
+  expect(peak).toBeGreaterThan(2);
+  expect(a).toEqual({ y: 0, vy: 0 });
 });

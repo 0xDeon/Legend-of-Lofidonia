@@ -5,7 +5,7 @@ import { rng } from '../world/noise';
 import { HUB_RADIUS, WATER_LEVEL, heightAt, slopeAt } from '../world/terrain';
 import { inGarden } from '../world/valleyMap';
 import { VALLEY_SPAWN } from '../realism/valley';
-import { ENEMY_TYPES, HEAVY_WINDUP, applyDamage, newEnemy, stepEnemy, type Enemy, type EnemyKind } from './combat';
+import { ENEMY_TYPES, HEAVY_WINDUP, applyDamage, newEnemy, stepAir, stepEnemy, type Enemy, type EnemyKind } from './combat';
 import type { FoeSnap } from '../net/protocol';
 
 export type { FoeSnap };
@@ -58,6 +58,8 @@ type Slot = {
   glintAt: number;
   /** Where the body is drawn behind where a blow put it, closing over a moment (a knock-back slides, not jumps). */
   knock: THREE.Vector3;
+  /** Thrown into the air by a blast: height above the ground and upward speed. */
+  air: { y: number; vy: number };
   /** The body has been cleared away. */
   cleared?: boolean;
 };
@@ -156,7 +158,7 @@ export function createEnemies(
     ui.appendChild(bar);
     const eid = forcedId ?? ++id;
     id = Math.max(id, eid);
-    const slot: Slot = { enemy: newEnemy(kind, x, z, eid), char: null, bar, diedAt: -1, wasState: 'idle', story, glintAt: -1, knock: new THREE.Vector3() };
+    const slot: Slot = { enemy: newEnemy(kind, x, z, eid), char: null, bar, diedAt: -1, wasState: 'idle', story, glintAt: -1, knock: new THREE.Vector3(), air: { y: 0, vy: 0 } };
     slots.push(slot);
     return slot;
   }
@@ -236,6 +238,12 @@ export function createEnemies(
       const s = slots.find((x) => x.enemy.id === target.id);
       if (s && !s.enemy.dead) s.enemy = { ...s.enemy, stagger: Math.max(s.enemy.stagger, seconds), state: 'recover', stateAt: performance.now() / 1000 };
     },
+    /** Throw every enemy the test accepts (alive or just killed) up into the air at `vy` m/s. */
+    launch(test: (e: Enemy) => boolean, vy: number) {
+      for (const s of slots) if (test(s.enemy)) s.air = { y: Math.max(0.01, s.air.y), vy: Math.max(s.air.vy, vy) };
+    },
+    /** How tall an enemy of this kind stands. */
+    heightOf: (kind: EnemyKind) => SPECIES[kind].height,
     /** A live enemy by id (lock-on), or null. */
     find(id: number) {
       const s = slots.find((x) => x.enemy.id === id);
@@ -377,7 +385,8 @@ export function createEnemies(
           s.knock.multiplyScalar(Math.exp(-dt * 12));
           const x = s.enemy.x + s.knock.x;
           const z = s.enemy.z + s.knock.z;
-          c.root.position.set(x, heightAt(x, z), z);
+          s.air = stepAir(s.air, dt);
+          c.root.position.set(x, heightAt(x, z) + s.air.y, z);
           c.root.rotation.y = s.enemy.yaw;
           // a body lies a while; then it is cleared away the first moment it is out of sight
           if (s.enemy.dead && !s.cleared && s.diedAt > 0 && performance.now() / 1000 - s.diedAt > CORPSE) {
