@@ -20,7 +20,8 @@ import { createWater } from './water';
 import { carve, waterGeometry, WATER_Y } from './river';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
-import { createShafts, hazeFog, translucent } from './atmosphere';
+import { createShafts, hazeFog, submerged, translucent } from './atmosphere';
+import { createUnderwater } from './underwater';
 import { createPollen } from './drift';
 import { toonFill, toonLevel } from '../characters/toon';
 import { ALPINE, DEADWOOD, DESERT, MARSH } from './biomes';
@@ -259,7 +260,12 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   (river.mesh as THREE.Mesh).geometry = riverShape.geometry;
   river.mesh.position.set(0, WATER_Y, 0);
   river.mesh.name = 'river';
+  // seen from below too, so the surface closes over a diver
+  (river.mesh.material as THREE.Material).side = THREE.DoubleSide;
   scene.add(river.mesh);
+  // fish, weed, moss and a wreck in the lake and the river's pools
+  const underwater = createUnderwater({ heightAt, windDir, base: '/models/underwater' });
+  scene.add(underwater.group);
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, density: Math.max(0.4, Math.min(1, Q.flowerDensity)) }));
   for (const f of fields) {
     f.group.name = 'fields';
@@ -400,11 +406,14 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
         river.update(camera);
         const c = camera.position;
         this.underwater = c.y < WATER_Y - 0.1 && heightAt(c.x, c.z) < c.y;
+        submerged.on.value = this.underwater ? 1 : 0;
+        underwater.update(t, dt, camera, focus);
       }
       ripples.update(dt, focus);
       trails.update(dt, focus);
       splashes.update(dt);
       postMood.gold.value = env.gold;
+      underwater.light.value = submerged.light.value = 1 - env.night;
       push.value.copy(focus);
       if (camera) for (const u of updaters) u.update(camera.position);
       sun.target.position.copy(focus);

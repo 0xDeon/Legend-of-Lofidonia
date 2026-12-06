@@ -108,6 +108,9 @@ export function translucent(m: THREE.MeshStandardNodeMaterial, strength: object 
 type Num = number | THREE.Node<'float'>;
 const num = (v: Num) => (typeof v === 'number' ? float(v) : v);
 
+/** 1 while the camera is under the river or lake: the haze turns to murky water. `light` dims it by night. */
+export const submerged = { on: uniform(0), light: uniform(1) };
+
 export function hazeFog(o: {
   sky: THREE.Texture;
   sunDir: ReturnType<typeof mkV3>;
@@ -155,7 +158,9 @@ export function hazeFog(o: {
   const lum = dot(raw, vec3(0.2126, 0.7152, 0.0722));
   const col = raw.div(lum.div(mix(0.35, 0.75, sunward)).max(1.0)).add(o.sunColor.mul(glow.mul(0.25)));
   // swap skies at runtime without a rebuild: hazeFog(...).sky.value = otherHdr
-  return Object.assign(fog(col, factor), { sky: skyNode });
+  const murk = float(1).sub(exp(dist.mul(0.045).pow(2).negate()));
+  const deep = vec3(0.043, 0.227, 0.235).mul(submerged.light.max(0.12));
+  return Object.assign(fog(mix(col, deep, submerged.on), mix(factor, murk, submerged.on)), { sky: skyNode });
 }
 
 /** Shared state of the sunlit patches: the canopy's height, how much shade it casts, and whether it is on. */
