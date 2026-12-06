@@ -1,3 +1,5 @@
+import * as THREE from 'three/webgpu';
+
 /**
  * The valley's river and its lake. Water stands at the world's water level (0); the land is carved
  * down to a bed below it. The river rises at a spring in the north-east foothills, passes east of
@@ -140,3 +142,32 @@ export function carve(x: number, z: number, h: number) {
 
 /** How deep the water is at (x, z), given the ground height there (0 on dry land). */
 export const waterDepth = (ground: number) => Math.max(0, WATER_Y - ground);
+
+/**
+ * The river and lake surface as world-space quads at WATER_Y, kept to the cells where the ground
+ * dips below it; the banks hide the square edges.
+ */
+export function waterGeometry(heightAt: (x: number, z: number) => number, cell = 4) {
+  let x0 = LAKE.x - LAKE.r, x1 = LAKE.x + LAKE.r, z0 = LAKE.z - LAKE.r, z1 = LAKE.z + LAKE.r;
+  for (const [x, z, w] of COURSE) {
+    x0 = Math.min(x0, x - w - 8); x1 = Math.max(x1, x + w + 8);
+    z0 = Math.min(z0, z - w - 8); z1 = Math.max(z1, z + w + 8);
+  }
+  const nx = Math.ceil((x1 - x0) / cell);
+  const nz = Math.ceil((z1 - z0) / cell);
+  const h = new Float32Array((nx + 1) * (nz + 1));
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) h[j * (nx + 1) + i] = heightAt(x0 + i * cell, z0 + j * cell);
+  const pos: number[] = [];
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i;
+      if (Math.min(h[a], h[a + 1], h[a + nx + 1], h[a + nx + 2]) > WATER_Y + 0.1) continue;
+      const xa = x0 + i * cell, xb = xa + cell, za = z0 + j * cell, zb = za + cell;
+      pos.push(xa, 0, za, xa, 0, zb, xb, 0, za, xb, 0, za, xa, 0, zb, xb, 0, zb);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+  g.computeBoundingSphere();
+  return { geometry: g, x: (x0 + x1) / 2, z: (z0 + z1) / 2, width: x1 - x0, depth: z1 - z0 };
+}

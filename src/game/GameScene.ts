@@ -11,6 +11,7 @@ import { HUB_HEIGHT, WATER_LEVEL, heightAt } from '../world/terrain';
 import { VALLEY_BOUND, VALLEY_SPAWN, buildValleyWorld, pickMood } from '../realism/valley';
 import { followTargets, MOUNTED_SPEED, MOUNTED_TELEPORT, stepFollower, type Follower } from './follow';
 import { dragFactor, snowDepth, waterDepth } from './terrainDrag';
+import { waterDepth as riverDepth } from '../realism/river';
 import { createInput } from './input';
 import { gamepad, padLabel, type PadKind } from './gamepad';
 import { CLIMB_SPEED, CROUCH_SPEED, HORSE_GAIT, SWIM_SPEED, initActor, slopeHere, startRoll, stepActor, type ActorState } from './actor';
@@ -191,11 +192,13 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   /** Share of full speed left in deep snow or wading through the marsh. */
   const dragAt = (x: number, z: number) => {
     const g = heightAt(x, z);
-    return dragFactor(snowDepth(x, z, g), waterDepth(x, z, g));
+    return dragFactor(snowDepth(x, z, g), Math.max(waterDepth(x, z, g), riverDepth(g)));
   };
-  /** Rings and splashes on the marsh water round anyone wading through it. */
+  /** Rings and splashes on the marsh, river or lake round anyone wading through it. */
   const wadeAt = (x: number, z: number, speed: number) => {
-    if (waterDepth(x, z, heightAt(x, z)) > 0.05) valley.wade(x, z, speed);
+    const g = heightAt(x, z);
+    if (waterDepth(x, z, g) > 0.05) valley.wade(x, z, speed);
+    else if (riverDepth(g) > 0.05) valley.wade(x, z, speed, 0);
   };
   /** Prints in deep snow: a foot (or hoof) each stride, left and right in turn. */
   const strides = new Map<unknown, { x: number; z: number; side: number }>();

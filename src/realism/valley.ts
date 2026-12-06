@@ -17,6 +17,7 @@ import { createNightSky, navyNight } from './nightSky';
 import { createRipples, createSplashes } from './ripples';
 import { createTrails } from './trails';
 import { createWater } from './water';
+import { carve, waterGeometry, WATER_Y } from './river';
 import { realismGround } from './ground';
 import { createRocks, type RockSpot } from './rocks';
 import { createShafts, hazeFog, translucent } from './atmosphere';
@@ -44,7 +45,7 @@ const base = (x: number, z: number) => {
 
 export function valleyHeight(hubHeight: number) {
   const lift = hubHeight - base(0, -10);
-  return (x: number, z: number) => Math.max(0.6, biomeHeight(x, z, base(x, z) + lift));
+  return (x: number, z: number) => carve(x, z, Math.max(0.6, biomeHeight(x, z, base(x, z) + lift)));
 }
 
 /** The valley's extent (m from the centre) the player is kept inside. */
@@ -135,6 +136,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     if (spots.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 4.8 * 4.8)) continue;
     if (FIELDS.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (f.r + 5) ** 2)) continue;
     if ((GROVE.x - x) ** 2 + (GROVE.z - z) ** 2 < (GROVE.r + 4) ** 2) continue;
+    if (heightAt(x, z) < WATER_Y + 0.6) continue;
     const bw = biomeAt(x, z);
     if (bw.alpine + bw.desert + bw.marsh + bw.deadwood > 0.3) continue;
     spots.push(fr() < 0.33 ? { x, z, h: 6 + fr() * 6 } : { x, z });
@@ -181,8 +183,8 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
         const steep = smoothstep(0.9, 0.65, normalWorldGeometry.y);
         const y = positionWorld.y;
         return {
-          litter: max(regions.woods(wp).mul(0.85), B.w.mul(0.75)).mul(float(1).sub(B.z)),
-          mud: B.z,
+          litter: max(regions.woods(wp).mul(0.85), B.w.mul(0.75)).mul(float(1).sub(B.z)).mul(smoothstep(WATER_Y + 0.4, WATER_Y + 1.2, y)),
+          mud: max(B.z, smoothstep(WATER_Y + 0.5, WATER_Y - 0.4, y)),
           shore: B.z.mul(smoothstep(MARSH_WATER - 0.3, MARSH_WATER + 0.05, y)).mul(smoothstep(MARSH_WATER + 0.9, MARSH_WATER + 0.3, y)),
           sand: B.y,
           snow: B.x.mul(float(1).sub(steep.mul(0.8))).mul(smoothstep(9, 16, y)),
@@ -216,7 +218,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     // no grass on snow or sand; sparse in the dead woods and the marsh, so the water reads open
     density: (xz) => {
       const B = regions.sample(xz);
-      return float(1).sub(smoothstep(0.15, 0.5, max(B.x, B.y))).sub(B.w.mul(0.7)).sub(B.z.mul(0.55)).max(0);
+      return float(1).sub(smoothstep(0.15, 0.5, max(B.x, B.y))).sub(B.w.mul(0.7)).sub(B.z.mul(0.55)).max(0).mul(smoothstep(WATER_Y - 0.1, WATER_Y + 0.5, texture(heightTex, xz.div(EXT * 2).add(0.5)).r));
     },
   });
   meadow.name = 'grass';
@@ -251,6 +253,13 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     mirror: mirrorOn ? () => [sun, ...(csm as unknown as { lights: THREE.DirectionalLight[] }).lights] : undefined,
   });
   scene.add(marsh.mesh);
+  const riverShape = waterGeometry(heightAt);
+  const river = createWater({ ...riverShape, y: WATER_Y, ripples, opacity: () => float(0.9) });
+  river.mesh.geometry.dispose();
+  (river.mesh as THREE.Mesh).geometry = riverShape.geometry;
+  river.mesh.position.set(0, WATER_Y, 0);
+  river.mesh.name = 'river';
+  scene.add(river.mesh);
   const fields = FIELDS.map((field) => createFlowerField({ field, heightTex, extent: EXT, windDir, sunDir: sunDirU, sunColor: sunColU, push, density: Math.max(0.4, Math.min(1, Q.flowerDensity)) }));
   for (const f of fields) {
     f.group.name = 'fields';
@@ -285,6 +294,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     if (b.alpine > 0.5) snowRocks.push({ x, z, s: 0.8 + rr() * rr() * 4, model: i % 7 });
     else if (b.desert > 0.5) rockSpots.push({ x, z, s: 0.6 + rr() * rr() * 3.5, model: 0 });
   }
+  for (let i = rockSpots.length - 1; i >= 0; i--) if (heightAt(rockSpots[i].x, rockSpots[i].z) < WATER_Y + 0.3) rockSpots.splice(i, 1);
   for (const s of [...rockSpots, ...snowRocks]) if ((s.s ?? 1) > 1) colliders.add(s.x, s.z, (s.s ?? 1) * 0.45);
   void createRocks({ spots: snowRocks, heightAt, base: ASSETS, snow: float(1) }).then((rocks) => {
     rocks.group.name = 'rocks-snow';
@@ -306,7 +316,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       base: ASSETS,
       density: (xz) => {
         const B = regions.sample(xz);
-        return float(1).sub(max(max(B.x, B.y), B.z));
+        return float(1).sub(max(max(B.x, B.y), B.z)).mul(smoothstep(WATER_Y - 0.1, WATER_Y + 0.5, texture(heightTex, xz.div(EXT * 2).add(0.5)).r));
       },
     }).then((g) => scene.add(unmirrored(Object.assign(g, { name: 'cover' }))));
 
@@ -346,7 +356,7 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     }
   });
 
-  const wildlife = createWildlife({ heightAt, meadow: (x, z) => 1 - biomeAt(x, z).desert, snow: (x, z) => biomeAt(x, z).alpine, waterLevel: -100 }, clearings);
+  const wildlife = createWildlife({ heightAt, meadow: (x, z) => 1 - biomeAt(x, z).desert, snow: (x, z) => biomeAt(x, z).alpine, waterLevel: WATER_Y }, clearings);
   scene.add(wildlife.group);
   const hub = buildHub(colliders);
   scene.add(hub.group);
@@ -387,6 +397,9 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       if (camera) {
         camera.layers.enable(1);
         marsh.update(camera);
+        river.update(camera);
+        const c = camera.position;
+        this.underwater = c.y < WATER_Y - 0.1 && heightAt(c.x, c.z) < c.y;
       }
       ripples.update(dt, focus);
       trails.update(dt, focus);
@@ -439,6 +452,7 @@ function placeBiomes(heightAt: (x: number, z: number) => number, props = 1) {
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
       if (biomeAt(x, z)[name] < 0.55) continue;
+      if (name !== 'marsh' && heightAt(x, z) < WATER_Y + 0.6) continue;
       if (list.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < gap * gap)) continue;
       // marsh: cypresses on the islands, reeds at and in the water
       const model = name === 'marsh' ? (heightAt(x, z) > MARSH_WATER + 0.15 ? Math.floor(r() * 2) : 2 + Math.floor(r() * 2)) : Math.floor(r() * models);
