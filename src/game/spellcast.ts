@@ -12,6 +12,8 @@ import {
   inLine,
   ready,
   severDamage,
+  severCuts,
+  SEVER_CUTS,
   shatterBonus,
   startCooldown,
   type Cooldowns,
@@ -33,6 +35,8 @@ export type CasterDeps = {
   wreck: Destruction;
   /** Magic circles: on the ground, in the sky, before the hand. */
   sigils: Sigils;
+  /** The HUD layer: screen-wide flashes and the storm's darkness are laid just under it. */
+  screen?: HTMLElement;
   camera: THREE.Camera;
   ground: (x: number, z: number) => number;
   hero: () => Character | null;
@@ -238,7 +242,7 @@ export function createCaster(d: CasterDeps) {
     fx.debris(c, fx.low ? 10 : 30, 16 * power, 'rock', { up: 1.4, size: 0.4 });
     fx.smoke(c, fx.low ? 14 : 34, radius * 0.5);
     fx.smoke(v.set(at.x, g + radius * 0.9, at.z), fx.low ? 6 : 16, radius * 0.7, 0x24201d);
-    fx.decal(at.x, at.z, 'scorch', radius * 2.4, undefined, 1, 900);
+    fx.decal(at.x, at.z, 'scorch', radius * 2.4, undefined, 1, 330);
   }
   function quakeFeel(at: XZ, power: number, reach = 60) {
     const me = d.player();
@@ -619,116 +623,212 @@ export function createCaster(d: CasterDeps) {
     }
   }
 
-  // --- thunder: the sky darkens over a place, then lightning comes down on it again and again ---
-  const segGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).translate(0, 0.5, 0);
-  const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x6fa0ff).multiplyScalar(4), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-  const coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf0f6ff).multiplyScalar(8), depthWrite: false, blending: THREE.AdditiveBlending, transparent: true, fog: false });
-  type Bolt2 = { glow: THREE.InstancedMesh; core: THREE.InstancedMesh; at: number };
-  const bolts2: Bolt2[] = [];
-  const segUp = new THREE.Vector3(0, 1, 0);
-  /** A jagged path of light from high in the sky down to `to`, with a few forks off it. */
-  function boltMesh(to: THREE.Vector3, big: boolean) {
-    const pts: THREE.Vector3[] = [];
-    const top = new THREE.Vector3(to.x + rnd(-8, 8), to.y + 75, to.z + rnd(-8, 8));
-    const N = 16;
-    for (let i = 0; i <= N; i++) {
-      const k = i / N;
-      const p = top.clone().lerp(to, k);
-      if (i > 0 && i < N) p.add(new THREE.Vector3(rnd(-1, 1), rnd(-0.3, 0.3), rnd(-1, 1)).multiplyScalar(4.5 * Math.sin(Math.PI * k) + 1));
-      pts.push(p);
-    }
-    const segs: [THREE.Vector3, THREE.Vector3, number][] = [];
-    for (let i = 0; i < N; i++) segs.push([pts[i], pts[i + 1], 1]);
-    for (let f = 0; f < (big ? 4 : 2); f++) {
-      let a = pts[2 + Math.floor(Math.random() * (N - 6))];
-      const dir = new THREE.Vector3(rnd(-1, 1), rnd(-1.4, -0.6), rnd(-1, 1)).normalize();
-      for (let j = 0; j < 5; j++) {
-        const b = a.clone().addScaledVector(dir, rnd(3, 6)).add(new THREE.Vector3(rnd(-1.5, 1.5), 0, rnd(-1.5, 1.5)));
-        segs.push([a, b, 0.5 - j * 0.07]);
-        a = b;
+  // --- thunder: the sky goes dark over a place, then lightning tears down into it again and again ---
+  /** Across a ribbon of lightning: a hair-thin white-hot core and a wide soft glow round it. */
+  const strokeTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 4;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(128, 4);
+    for (let x = 0; x < 128; x++) {
+      const u = Math.abs(x / 127 - 0.5) * 2;
+      const core = Math.exp(-((u / 0.05) ** 2));
+      const glow = Math.exp(-u * 5) * 0.55 + Math.exp(-u * 14) * 0.6;
+      const a = Math.min(1, core + glow);
+      const w = Math.min(1, core * 1.2);
+      for (let y = 0; y < 4; y++) {
+        const o = (y * 128 + x) * 4;
+        img.data[o] = 255 * (0.55 + 0.45 * w);
+        img.data[o + 1] = 255 * (0.62 + 0.38 * w);
+        img.data[o + 2] = 255;
+        img.data[o + 3] = 255 * a;
       }
     }
-    const mk = (mat: THREE.Material, w: number) => {
-      const m = new THREE.InstancedMesh(segGeo, mat, segs.length);
-      m.frustumCulled = false;
-      m.renderOrder = 11;
-      const q = new THREE.Quaternion();
-      const d3 = new THREE.Vector3();
-      const M = new THREE.Matrix4();
-      segs.forEach(([a, b, t], i) => {
-        d3.copy(b).sub(a);
-        const len = d3.length();
-        q.setFromUnitVectors(segUp, d3.divideScalar(len));
-        M.compose(a, q, new THREE.Vector3(w * t, len, w * t));
-        m.setMatrixAt(i, M);
-      });
-      scene.add(m);
-      return m;
-    };
-    const s = big ? 1.6 : 1;
-    bolts2.push({ glow: mk(glowMat, 0.7 * s), core: mk(coreMat, 0.14 * s), at: now });
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  /** A crooked path from a to b: halved again and again, each middle knocked sideways. */
+  function crooked(a: THREE.Vector3, b: THREE.Vector3, depth: number, rough: number) {
+    let pts = [a.clone(), b.clone()];
+    const side = new THREE.Vector3();
+    const along = new THREE.Vector3();
+    for (let it = 0; it < depth; it++) {
+      const next: THREE.Vector3[] = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = pts[i];
+        const q = pts[i + 1];
+        along.copy(q).sub(p);
+        const len = along.length();
+        side.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).projectOnPlane(along.normalize()).normalize();
+        next.push(p, p.clone().lerp(q, rnd(0.4, 0.6)).addScaledVector(side, len * rough * rnd(-1, 1)));
+      }
+      next.push(pts[pts.length - 1]);
+      pts = next;
+    }
+    return pts;
   }
-  function stepBolts() {
+  type Strand = { pts: THREE.Vector3[]; w: number; taper: number };
+  type Bolt2 = { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; at: number; trunk: number; big: boolean; k: number };
+  const bolts2: Bolt2[] = [];
+  /** How bright a bolt is `age` seconds after its leader starts: a few return strokes, flickering out. */
+  const strokeLight = (age: number) => {
+    const keys: [number, number][] = [[0, 0.25], [0.07, 0.3], [0.075, 1], [0.11, 0.12], [0.15, 0.95], [0.19, 0.08], [0.24, 0.75], [0.28, 0.05], [0.34, 0.55], [0.6, 0]];
+    for (let i = 0; i < keys.length - 1; i++)
+      if (age < keys[i + 1][0]) return keys[i][1] + ((keys[i + 1][1] - keys[i][1]) * (age - keys[i][0])) / (keys[i + 1][0] - keys[i][0]);
+    return 0;
+  };
+  function boltMesh(to: THREE.Vector3, big: boolean) {
+    const top = new THREE.Vector3(to.x + rnd(-14, 14), to.y + rnd(90, 120), to.z + rnd(-14, 14));
+    const main = crooked(top, to, big ? 7 : 6, 0.2);
+    const W = big ? 3.2 : 2;
+    const strands: Strand[] = [{ pts: main, w: W, taper: 0.3 }];
+    const forks = big ? 12 : 6;
+    for (let f = 0; f < forks; f++) {
+      const i = Math.floor(rnd(0.05, 0.8) * (main.length - 1));
+      const from = main[i];
+      const dir = new THREE.Vector3(rnd(-1, 1), rnd(-1.6, -0.3), rnd(-1, 1)).normalize();
+      const pts = crooked(from, from.clone().addScaledVector(dir, rnd(10, 34)), 4, 0.25);
+      strands.push({ pts, w: W * rnd(0.35, 0.55), taper: 0.95 });
+      if (Math.random() < 0.5) {
+        const j = Math.floor(rnd(0.2, 0.7) * (pts.length - 1));
+        const d2 = dir.clone().add(new THREE.Vector3(rnd(-0.8, 0.8), rnd(-0.4, 0.2), rnd(-0.8, 0.8))).normalize();
+        strands.push({ pts: crooked(pts[j], pts[j].clone().addScaledVector(d2, rnd(5, 14)), 3, 0.3), w: W * 0.25, taper: 0.95 });
+      }
+    }
+    // ribbons turned to face the camera
+    const cam = d.camera.position;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const dir = new THREE.Vector3();
+    const toCam = new THREE.Vector3();
+    const side = new THREE.Vector3();
+    let trunk = 0;
+    strands.forEach((s, si) => {
+      const n = s.pts.length - 1;
+      for (let i = 0; i < n; i++) {
+        const a = s.pts[i];
+        const b = s.pts[i + 1];
+        dir.copy(b).sub(a);
+        toCam.copy(cam).sub(a);
+        side.crossVectors(dir, toCam).normalize();
+        const wa = s.w * (1 - s.taper * (i / n));
+        const wb = s.w * (1 - s.taper * ((i + 1) / n));
+        const a0 = a.clone().addScaledVector(side, -wa);
+        const a1 = a.clone().addScaledVector(side, wa);
+        const b0 = b.clone().addScaledVector(side, -wb);
+        const b1 = b.clone().addScaledVector(side, wb);
+        for (const p of [a0, a1, b1, a0, b1, b0]) pos.push(p.x, p.y, p.z);
+        uv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+      }
+      if (si === 0) trunk = pos.length / 3;
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.MeshBasicMaterial({ map: strokeTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = false;
+    m.renderOrder = 11;
+    scene.add(m);
+    bolts2.push({ m, mat, at: now, trunk, big, k: 0 });
+  }
+
+  // the sky going dark, and the white of each stroke over everything
+  const host = d.screen?.parentElement ?? null;
+  const veil = (css: string) => {
+    const el = document.createElement('div');
+    el.style.cssText = `position:absolute;inset:0;pointer-events:none;opacity:0;${css}`;
+    if (host && d.screen) host.insertBefore(el, d.screen);
+    return el;
+  };
+  const gloom = veil('background:radial-gradient(ellipse at 50% 35%, rgba(18,22,38,0.35), rgba(4,5,10,0.85));');
+  const glare = veil('background:#e6edff;mix-blend-mode:screen;');
+  let gloomUntil = -1;
+  let gloomV = 0;
+  function stepBolts(dt: number) {
+    let lit = 0;
     for (let i = bolts2.length - 1; i >= 0; i--) {
       const b = bolts2[i];
       const age = now - b.at;
-      if (age > 0.45) {
-        scene.remove(b.glow, b.core);
-        b.glow.dispose();
-        b.core.dispose();
+      if (age > 0.6) {
+        scene.remove(b.m);
+        b.m.geometry.dispose();
+        b.mat.dispose();
         bolts2.splice(i, 1);
         continue;
       }
-      // it flickers: on, off, on again, fading
-      const on = age < 0.08 || (age > 0.13 && age < 0.2) || (age > 0.26 && Math.random() < 0.6);
-      b.glow.visible = b.core.visible = on;
+      const geo = b.m.geometry;
+      const all = geo.getAttribute('position').count;
+      // the leader feels its way down first, faint; then the whole tree lights at once
+      if (age < 0.07) geo.setDrawRange(0, Math.floor((b.trunk * (age / 0.07)) / 6) * 6);
+      else geo.setDrawRange(0, all);
+      b.k = strokeLight(age) * (0.85 + Math.random() * 0.3);
+      b.mat.color.setRGB(0.75, 0.82, 1).multiplyScalar((age < 0.07 ? 2 : 14) * b.k);
+      lit = Math.max(lit, age < 0.07 ? 0 : b.k * (b.big ? 0.8 : 0.45));
     }
+    glare.style.opacity = lit.toFixed(3);
+    gloomV += ((now < gloomUntil ? 1 : 0) - gloomV) * Math.min(1, dt * (now < gloomUntil ? 2.5 : 0.8));
+    gloom.style.opacity = (gloomV * (1 - lit * 0.8)).toFixed(3);
   }
   function lightning(p: THREE.Vector3, big: boolean) {
     const g = d.ground(p.x, p.z);
     const at = new THREE.Vector3(p.x, g, p.z);
     boltMesh(at, big);
-    const r = big ? 8 : 4.5;
-    d.wreck.blast(at, r, big ? 2.2 : 1.1, { burn: true });
-    d.wreck.blaze(at, r * 0.7, 7);
-    const c = v.set(at.x, g + 1, at.z);
-    fx.flash(c, 0xbfd8ff, big ? 700 : 300, big ? 0.35 : 0.22);
-    fx.flash(w.set(at.x, g + 40, at.z), 0xbfd8ff, big ? 400 : 160, 0.2);
-    fx.ball(c, 0xbfd8ff, 0.3, r * 0.7, 0.25);
-    fx.ring(v.set(at.x, g + 0.2, at.z), 0x9fc4ff, 0.4, r * 3, 0.45);
-    fx.sparks(c, fx.low ? 30 : 90, 0xcfe2ff, 22, { white: true, life: 0.6, up: 0.6 });
-    fx.sparks(c, fx.low ? 10 : 30, 0xffd080, 8, { life: 1.6, g: -2, drag: 1, size: 0.2 });
-    fx.debris(c, fx.low ? 12 : 36, 15, 'dirt', { up: 1.3, size: 0.3 });
-    fx.smoke(c, fx.low ? 6 : 16, r * 0.45, 0x3a3632);
-    fx.decal(at.x, at.z, 'scorch', r * 2.2, undefined, 1, 900);
-    spellAudio.thunder(near(at), big);
-    quakeFeel(at, big ? 2 : 1, 70);
-    d.hitStop(big ? 0.1 : 0.04);
-    strike((q) => Math.hypot(q.x - at.x, q.z - at.z) < r * 1.3, big ? 150 : 70, 8, { x: at.x, z: at.z }, big ? 12 : 7, 1.4);
+    // the strike lands as the return stroke lights, a breath after the leader starts down
+    after(0.075, () => {
+      const r = big ? 9 : 5;
+      d.wreck.blast(at, r, big ? 2.6 : 1.3, { burn: true });
+      d.wreck.blaze(at, r * 0.7, 8);
+      const c = v.set(at.x, g + 1, at.z);
+      fx.flash(c, 0xc8dcff, big ? 1400 : 600, big ? 0.5 : 0.3);
+      fx.flash(w.set(at.x, g + 60, at.z), 0xc8dcff, big ? 900 : 400, 0.35);
+      fx.ball(c, 0xd8e6ff, 0.3, r * 0.6, 0.18);
+      fx.ring(v.set(at.x, g + 0.2, at.z), 0xbfd4ff, 0.4, r * 3.4, 0.35);
+      fx.sparks(c, fx.low ? 40 : 140, 0xdfeaff, 30, { white: true, life: 0.45, up: 0.5, size: 0.18 });
+      fx.sparks(c, fx.low ? 14 : 50, 0xffd890, 10, { life: 2, g: -2, drag: 1, size: 0.16 });
+      fx.debris(c, fx.low ? 14 : 44, 18, 'dirt', { up: 1.4, size: 0.3 });
+      fx.smoke(c, fx.low ? 8 : 22, r * 0.5, 0x2e2b29);
+      fx.decal(at.x, at.z, 'scorch', r * 2.2, undefined, 1, 330);
+      // electricity left crawling over the ground for a moment
+      for (let i = 0; i < (fx.low ? 2 : 5); i++)
+        after(rnd(0.02, 0.35), () => fx.slash(v.set(at.x + rnd(-r, r) * 0.5, g + 0.3, at.z + rnd(-r, r) * 0.5), w.set(rnd(-1, 1), 0, rnd(-1, 1)).normalize(), UP, 0xcfe0ff, rnd(1.5, 3.5), 0.08, 0, 0.1));
+      spellAudio.thunder(near(at), big);
+      quakeFeel(at, big ? 2.4 : 1.2, 80);
+      d.hitStop(big ? 0.12 : 0.05);
+      if (big) d.slow(0.3, 0.2);
+      strike((q) => Math.hypot(q.x - at.x, q.z - at.z) < r * 1.3, big ? 170 : 75, 8, { x: at.x, z: at.z }, big ? 12 : 7, 1.4);
+    });
   }
   function thunder(at: THREE.Vector3) {
     const R = SPELLS.thunder.aim! / 2;
     play(['Spell_Simple_Shoot', 'Punch_Cross'], 0.9);
     handSigil(0x9fc4ff, 2.4, 1.2, 6);
-    d.sigils.spawn(v.set(at.x, groundTop(at.x, at.z, R), at.z), UP, R * 2.4, 0x9fc4ff, 3.6, { sides: 6, spin: 1, bright: 3, seed: 9 });
-    d.sigils.spawn(v.set(at.x, at.y + 42, at.z), UP, R * 3.4, 0xbfd8ff, 3.6, { sides: 8, spin: -0.6, bright: 2.4, seed: 10 });
-    // the storm gathers: dark cloud over the spot
-    for (let i = 0; i < (fx.low ? 8 : 22); i++)
-      fx.smoke(v.set(at.x + rnd(-R, R) * 1.6, at.y + rnd(34, 44), at.z + rnd(-R, R) * 1.6), 1, rnd(9, 15), 0x1c1e24);
-    spellAudio.thunder(0.35, false);
-    d.shake(0.4);
-    after(0.6, () => lightning(at, true));
-    const n = fx.low ? 6 : 10;
+    d.sigils.spawn(v.set(at.x, groundTop(at.x, at.z, R), at.z), UP, R * 2.4, 0x8fb4ff, 4.5, { sides: 6, spin: 0.8, bright: 2.2, seed: 9 });
+    const n = fx.low ? 6 : 11;
+    const total = 1.2 + n * 0.2 + 0.6;
+    gloomUntil = now + total;
+    // a low ceiling of black cloud rolls in over the spot
+    for (let i = 0; i < (fx.low ? 10 : 30); i++)
+      after(rnd(0, 0.6), () => fx.smoke(v.set(at.x + rnd(-1, 1) * R * 2.2, at.y + rnd(30, 42), at.z + rnd(-1, 1) * R * 2.2), 1, rnd(12, 22), 0x0e1016));
+    // far-off grumbling and sheet lightning inside the cloud before the first strike
+    spellAudio.thunder(0.25, false);
+    for (let i = 0; i < 3; i++) after(0.2 + i * 0.25, () => fx.flash(v.set(at.x + rnd(-R, R), at.y + 38, at.z + rnd(-R, R)), 0x9fb8ff, 200, 0.15));
+    d.shake(0.5);
+    after(1.1, () => lightning(at, true));
     for (let i = 0; i < n; i++)
-      after(0.85 + i * rnd(0.14, 0.24), () => {
+      after(1.4 + i * rnd(0.12, 0.26), () => {
         // the lightning seeks out foes under the storm; otherwise it falls anywhere in it
         const foes = live().filter((e) => Math.hypot(e.x - at.x, e.z - at.z) < R * 1.3);
         const f = foes.length && Math.random() < 0.7 ? foes[Math.floor(Math.random() * foes.length)] : null;
         const a = rnd(0, Math.PI * 2);
         const rr = Math.sqrt(Math.random()) * R;
-        lightning(f ? new THREE.Vector3(f.x, 0, f.z) : new THREE.Vector3(at.x + Math.cos(a) * rr, 0, at.z + Math.sin(a) * rr), false);
+        lightning(f ? new THREE.Vector3(f.x, 0, f.z) : new THREE.Vector3(at.x + Math.cos(a) * rr, 0, at.z + Math.sin(a) * rr), Math.random() < 0.2);
       });
-    after(0.9 + n * 0.22, () => lightning(at, true));
+    after(total - 0.4, () => lightning(at, true));
   }
 
   // --- frost lance ---
@@ -762,36 +862,65 @@ export function createCaster(d: CasterDeps) {
     spellAudio.ice(false, near(e));
   }
 
-  // --- sever: one invisible cut ---
-  function sever() {
+  // --- sever: held, ten cuts gather round the hero one by one, then all fly at once ---
+  const bladeGeo = new THREE.TorusGeometry(0.75, 0.035, 3, 18, Math.PI * 0.85);
+  const bladeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff3b4a).multiplyScalar(2.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const blades = Array.from({ length: SEVER_CUTS }, () => {
+    const m = new THREE.Mesh(bladeGeo, bladeMat);
+    m.visible = false;
+    scene.add(m);
+    return m;
+  });
+  let severShown = 0;
+  let severQueued = false;
+  const hideBlades = () => {
+    for (const b of blades) b.visible = false;
+    severShown = 0;
+  };
+  function chargeSever(k: number) {
     const p = d.player();
     const dir = aimFlat(w);
+    faceDir(dir);
+    const n = severCuts(k);
+    const c = chest(new THREE.Vector3());
+    for (let i = 0; i < SEVER_CUTS; i++) {
+      const b = blades[i];
+      b.visible = i < n;
+      if (!b.visible) continue;
+      // a fan of blades behind the shoulders, each turning slowly on its own tilt
+      const a = Math.PI + (i / (SEVER_CUTS - 1) - 0.5) * 2.6 + Math.atan2(dir.x, dir.z);
+      b.position.set(c.x + Math.sin(a) * 1.3, p.y + 0.9 + (i % 3) * 0.45 + Math.sin(now * 3 + i) * 0.06, c.z + Math.cos(a) * 1.3);
+      b.rotation.set(0.4 * Math.sin(i * 1.7), a + Math.PI / 2, i * 0.63 + now * 0.8);
+    }
+    if (n > severShown) {
+      const b = blades[n - 1];
+      fx.sparks(b.position, 8, 0xff3b4a, 3, { white: true, life: 0.3 });
+      spellAudio.whoosh(1.2 + n * 0.08, 0.5);
+      d.shake(0.05 + n * 0.02);
+    }
+    severShown = n;
+    hum?.set(k);
+  }
+  function sever() {
+    hideBlades();
+    const p = d.player();
+    const dir = aimFlat(w).clone();
     const lockOn = live()
-      .filter((e) => inLine(p, dir, 9, 2.2, e))
+      .filter((e) => inLine(p, dir, 14, 2.4, e))
       .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
     if (lockOn) dir.set(lockOn.x - p.x, 0, lockOn.z - p.z).normalize();
     faceDir(dir);
     play(['Sword_Slash1', 'Great_Slash1', 'Punch_Cross'], 2.2);
-    const at = lockOn ? new THREE.Vector3(lockOn.x, enemyY(lockOn), lockOn.z) : chest(new THREE.Vector3()).addScaledVector(dir, 4);
-    const tilt = rnd(-0.6, 0.6);
-    const edge = new THREE.Vector3(dir.z, tilt, -dir.x).normalize();
-    // the cut shows a beat after it lands: the world catches up with the blade
-    fx.slash(at, dir, edge, 0xff3b4a, 4.2, 0.24, 0, 0.1);
-    fx.slash(at, dir, edge.clone().applyAxisAngle(dir, 0.25), 0xffffff, 3, 0.16, 6, 0.2);
-    d.wreck.slice(chest(new THREE.Vector3()), dir, 30, 1.2, p.y + rnd(1.2, 2.6));
-    fx.slash(chest(new THREE.Vector3()).addScaledVector(dir, 14), dir, edge, 0xff3b4a, 9, 0.3, 30, 0.3);
+    for (let i = 0; i < SEVER_CUTS; i++)
+      cuts.push({ at: now + i * 0.03, p: new THREE.Vector3(), dir: dir.clone().applyAxisAngle(UP, rnd(-0.05, 0.05)), flown: 0, hit: new Set(), launched: false, sever: true, h: 0.5 + (i / (SEVER_CUTS - 1)) * 1.8 });
+    fx.flash(chest(new THREE.Vector3()).addScaledVector(dir, 2), 0xff3b4a, 40, 0.3);
     spellAudio.slice(1);
-    d.hitStop(0.12);
-    if (lockOn) {
-      const e = lockOn;
-      fx.sparks(at, 30, 0xff3b4a, 10, { white: true, life: 0.5 });
-      d.shake(1.1);
-      strike((x) => (x as Enemy).id === e.id, severDamage(e.max), 3, p, 0, 0.8);
-    } else strike((x) => inLine(p, dir, 6, 1.6, x), severDamage(60), 3, p);
+    d.hitStop(0.1);
+    d.shake(1.2);
   }
 
   // --- shear storm: a flurry of flying cuts ---
-  type Cut = { at: number; p: THREE.Vector3; dir: THREE.Vector3; flown: number; hit: Set<number>; launched: boolean };
+  type Cut = { at: number; p: THREE.Vector3; dir: THREE.Vector3; flown: number; hit: Set<number>; launched: boolean; sever?: boolean; h?: number };
   const cuts: Cut[] = [];
   function shear() {
     const p = d.player();
@@ -804,6 +933,8 @@ export function createCaster(d: CasterDeps) {
   }
   const SHEAR_RANGE = 34;
   const SHEAR_SPEED = 48;
+  const SEVER_RANGE = 42;
+  const SEVER_SPEED = 62;
 
   // --- eclipse: two stars pulled together, the violet orb they make ---
   const orbGeo = new THREE.SphereGeometry(1, 24, 16);
@@ -819,7 +950,7 @@ export function createCaster(d: CasterDeps) {
   const blue = mkOrb(0x2a7aff);
   const violet = mkOrb(0xa04bff);
   const violetCore = mkOrb(0xffffff);
-  let shot: { p: THREE.Vector3; dir: THREE.Vector3; r: number; flown: number; power: number; hit: Set<number>; trail: number } | null = null;
+  let shot: { p: THREE.Vector3; start: THREE.Vector3; dir: THREE.Vector3; r: number; flown: number; power: number; hit: Set<number>; trail: number } | null = null;
   function chargeEclipse(k: number) {
     const p = d.player();
     const dir = aimFlat(w);
@@ -852,7 +983,7 @@ export function createCaster(d: CasterDeps) {
     play(['Spell_Simple_Shoot', 'Punch_Cross'], 1.2);
     const start = chest(new THREE.Vector3()).addScaledVector(dir, 1.6).setY(p.y + 1.6);
     const power = 0.5 + k;
-    shot = { p: start, dir, r: 1.6 + 2.4 * k, flown: 0, power, hit: new Set(), trail: 0 };
+    shot = { p: start, start: start.clone(), dir, r: 1.6 + 2.4 * k, flown: 0, power, hit: new Set(), trail: 0 };
     violet.visible = violetCore.visible = true;
     fx.flash(start, 0xb46bff, 90 * power, 0.6);
     fx.wall(start.clone(), dir, 0xd0a0ff, 0.5, 7 * power, 0.5);
@@ -919,7 +1050,6 @@ export function createCaster(d: CasterDeps) {
       }
       cd = startCooldown(cd, id, now);
       if (id === 'lance') throwLance();
-      else if (id === 'sever') sever();
       else if (id === 'shear') shear();
       else if (id === 'ascend') ascend();
       else if (id === 'stillmind') stillmind();
@@ -928,6 +1058,12 @@ export function createCaster(d: CasterDeps) {
     release(id: SpellId) {
       const from = holding.get(id);
       if (from === undefined) return;
+      // sever always flies with all ten cuts: let go early and it goes the moment the tenth is there
+      if (id === 'sever' && severCuts(chargeOf(now - from, SPELLS.sever.hold!)) < SEVER_CUTS) {
+        severQueued = true;
+        return;
+      }
+      severQueued = false;
       holding.delete(id);
       const k = SPELLS[id].hold ? chargeOf(now - from, SPELLS[id].hold!) : 1;
       cd = startCooldown(cd, id, now);
@@ -940,6 +1076,7 @@ export function createCaster(d: CasterDeps) {
       const at = mk?.at ?? aimAt(new THREE.Vector3(), REACH[id] ?? 60);
       if (id === 'fire') castFire(k, at);
       else if (id === 'eclipse') fireEclipse(k);
+      else if (id === 'sever') sever();
       else if (id === 'explosion') explosion(at);
       else if (id === 'singularity') singularity(at);
       else if (id === 'tornado') tornado(at);
@@ -950,6 +1087,8 @@ export function createCaster(d: CasterDeps) {
       hum?.stop();
       hum = null;
       if (holding.has('eclipse')) red.visible = blue.visible = false;
+      hideBlades();
+      severQueued = false;
       if (fireCircle) d.sigils.end(fireCircle);
       fireCircle = null;
       dropMarks();
@@ -1018,6 +1157,12 @@ export function createCaster(d: CasterDeps) {
       if (fireHeld !== undefined) chargeFire(chargeOf(now - fireHeld, SPELLS.fire.hold!));
       const ecl = holding.get('eclipse');
       if (ecl !== undefined) chargeEclipse(chargeOf(now - ecl, SPELLS.eclipse.hold!));
+      const sev = holding.get('sever');
+      if (sev !== undefined) {
+        const k = chargeOf(now - sev, SPELLS.sever.hold!);
+        chargeSever(k);
+        if (severQueued && severCuts(k) === SEVER_CUTS) api.release('sever');
+      }
 
       // fire bolts fly, trailing flame, and burst where they strike
       for (let i = bolts.length - 1; i >= 0; i--) {
@@ -1044,7 +1189,7 @@ export function createCaster(d: CasterDeps) {
 
       stepWell(dt);
       stepTwister(dt);
-      stepBolts();
+      stepBolts(dt);
       if (pillar.visible) {
         const k = (now - pillarAt) / 1.1;
         if (k >= 1) pillar.visible = false;
@@ -1109,27 +1254,30 @@ export function createCaster(d: CasterDeps) {
         const c = cuts[i];
         if (now < c.at) continue;
         if (!c.flown) {
-          c.p.set(me.x, me.y + rnd(0.6, 1.8), me.z).addScaledVector(c.dir, 1);
+          c.p.set(me.x, me.y + (c.h ?? rnd(0.6, 1.8)), me.z).addScaledVector(c.dir, 1);
           const tilt = rnd(-1.2, 1.2);
-          fx.slash(c.p.clone(), c.dir, new THREE.Vector3(c.dir.z, tilt, -c.dir.x), i % 3 ? 0xff6d7a : 0xffffff, rnd(2.2, 3.4), SHEAR_RANGE / SHEAR_SPEED, SHEAR_SPEED, 0.6);
+          if (c.sever) fx.slash(c.p.clone(), c.dir, new THREE.Vector3(c.dir.z, tilt, -c.dir.x), i % 2 ? 0xff3b4a : 0xffffff, rnd(3.6, 4.6), SEVER_RANGE / SEVER_SPEED, SEVER_SPEED, 0.8);
+          else fx.slash(c.p.clone(), c.dir, new THREE.Vector3(c.dir.z, tilt, -c.dir.x), i % 3 ? 0xff6d7a : 0xffffff, rnd(2.2, 3.4), SHEAR_RANGE / SHEAR_SPEED, SHEAR_SPEED, 0.6);
           spellAudio.whoosh(rnd(1.1, 1.6), 0.7);
           c.flown = 0.001;
         }
-        const step = SHEAR_SPEED * dt;
+        const step = (c.sever ? SEVER_SPEED : SHEAR_SPEED) * dt;
+        const half = c.sever ? 1.8 : 1.4;
         const from = { x: c.p.x, z: c.p.z };
         c.p.addScaledVector(c.dir, step);
         c.flown += step;
         for (const e of live()) {
-          if (c.hit.has(e.id) || !inLine(from, c.dir, step + 0.6, 1.4, e)) continue;
+          if (c.hit.has(e.id) || !inLine(from, c.dir, step + 0.6, half, e)) continue;
           c.hit.add(e.id);
-          fx.sparks(new THREE.Vector3(e.x, enemyY(e), e.z), 10, 0xff6d7a, 7, { white: true, life: 0.4 });
-          strike((x) => (x as Enemy).id === e.id, 9, 0.6, from, 0, 0.35);
+          fx.sparks(new THREE.Vector3(e.x, enemyY(e), e.z), 10, c.sever ? 0xff3b4a : 0xff6d7a, 7, { white: true, life: 0.4 });
+          if (c.sever) strike((x) => (x as Enemy).id === e.id, severDamage(e.max) * 0.35, 1.2, from, 0, 0.5);
+          else strike((x) => (x as Enemy).id === e.id, 9, 0.6, from, 0, 0.35);
           spellAudio.slice(0.6);
           d.shake(0.25);
         }
-        d.hunt((x) => inLine(from, c.dir, step + 0.6, 1.4, x), 9, from);
-        d.wreck.slice(new THREE.Vector3(from.x, c.p.y, from.z), c.dir, step + 0.6, 1.3, c.p.y, i % 3 === 0);
-        if (c.flown >= SHEAR_RANGE) cuts.splice(i, 1);
+        d.hunt((x) => inLine(from, c.dir, step + 0.6, half, x), c.sever ? 40 : 9, from);
+        d.wreck.slice(new THREE.Vector3(from.x, c.p.y, from.z), c.dir, step + 0.6, half - 0.1, c.p.y, i % 3 === 0);
+        if (c.flown >= (c.sever ? SEVER_RANGE : SHEAR_RANGE)) cuts.splice(i, 1);
       }
 
       // the violet orb tears through everything on its line
@@ -1139,7 +1287,7 @@ export function createCaster(d: CasterDeps) {
         const from = { x: s.p.x, z: s.p.z };
         s.p.addScaledVector(s.dir, step);
         s.flown += step;
-        d.wreck.tear(new THREE.Vector3(from.x, 0, from.z), s.p, s.r * 0.9, 1.4 + 1.6 * (s.power - 0.5));
+        d.wreck.tear(new THREE.Vector3(from.x, 0, from.z), s.p, s.r * 0.9, 1.4 + 1.6 * (s.power - 0.5), s.start);
         const g = d.ground(s.p.x, s.p.z);
         s.p.y = Math.max(s.p.y, g + s.r * 0.6);
         violet.position.copy(s.p);
@@ -1209,11 +1357,13 @@ export function createCaster(d: CasterDeps) {
       well?.drone.stop();
       twister?.wind.stop();
       scene.remove(pillar, hole, halo, disc, ...funnels);
-      for (const b of bolts2) scene.remove(b.glow, b.core);
+      for (const b of bolts2) scene.remove(b.m);
+      gloom.remove();
+      glare.remove();
       dropMarks();
       for (const L of lances) scene.remove(L.m);
       for (const id of [...ice.keys()]) thaw(id, false);
-      scene.remove(red, blue, violet, violetCore);
+      scene.remove(red, blue, violet, violetCore, ...blades);
       if (auraLight) scene.remove(auraLight);
     },
   };

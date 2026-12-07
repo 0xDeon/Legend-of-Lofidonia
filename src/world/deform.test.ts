@@ -44,6 +44,16 @@ test('a trench runs between two points and nowhere else', () => {
   expect(d.height(-8, 0)).toBe(5);
 });
 
+test('a trench given a start line digs nothing behind it (the caster keeps their footing)', () => {
+  const d = createDeform(flat, noRiver);
+  d.trench(2, 0, 30, 0, 3.6, 3, { x: 2, z: 0 });
+  expect(d.height(0, 0)).toBe(5);
+  expect(d.height(0.5, 2)).toBe(5);
+  expect(d.height(8, 0)).toBeLessThan(3);
+  d.trench(3, 0, 6, 0, 3.6, 3, { x: 2, z: 0 });
+  expect(d.height(0, 0)).toBe(5);
+});
+
 test('listeners hear the box that changed', () => {
   const d = createDeform(flat, noRiver);
   const boxes: number[][] = [];
@@ -63,4 +73,39 @@ test('a trench carved again along the same line stays the same depth (a moving b
   const once = d.height(5, 0);
   for (let x = 0; x < 10; x += 0.5) d.trench(x, 0, x + 0.5, 0, 2, 1.5);
   expect(d.height(5, 0)).toBeCloseTo(once, 5);
+});
+
+const healFor = (d: ReturnType<typeof createDeform>, from: number, secs: number) => {
+  for (let t = from; t <= from + secs; t += 0.5) d.heal(t, 0.5);
+};
+
+test('torn ground mends itself once it has been left alone for five minutes', () => {
+  const d = createDeform(flat, noRiver);
+  d.heal(0, 0);
+  d.crater(0, 0, 6, 2);
+  healFor(d, 0, 290);
+  expect(d.height(0, 0)).toBeLessThan(3.5);
+  healFor(d, 290, 60);
+  expect(d.height(0, 0)).toBeCloseTo(5, 2);
+});
+
+test('fresh damage waits its own five minutes even next to old damage that is mending', () => {
+  const d = createDeform(flat, noRiver);
+  d.heal(0, 0);
+  d.crater(0, 0, 4, 2);
+  healFor(d, 0, 200);
+  d.crater(12, 0, 4, 2);
+  healFor(d, 200, 150);
+  expect(d.height(0, 0)).toBeCloseTo(5, 2);
+  expect(d.height(12, 0)).toBeLessThan(3.5);
+});
+
+test('mending ground tells whoever draws it, and says which box mended', () => {
+  const d = createDeform(flat, noRiver);
+  const mended: number[] = [];
+  d.onHeal((b, k) => mended.push(k + b.x0 * 0));
+  d.heal(0, 0);
+  d.crater(0, 0, 4, 2);
+  healFor(d, 0, 340);
+  expect(mended.length).toBeGreaterThan(0);
 });

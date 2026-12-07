@@ -25,6 +25,8 @@ export type Body = {
   invMass: number;
   invI: number;
   asleep: boolean;
+  /** Rubble: grinds to a stop on the ground instead of rolling like a ball. */
+  rough: boolean;
   still: number;
   /** Anything to keep with the body (its mesh). */
   data?: unknown;
@@ -97,6 +99,7 @@ export function createPhysics(ground: (x: number, z: number) => number, cap = 40
     // ground
     for (const b of bodies) {
       if (b.asleep || !b.invMass) continue;
+      let touching = false;
       for (const s of b.spheres) {
         worldSphere(b, s, sa);
         const g = ground(sa.x, sa.z);
@@ -107,6 +110,16 @@ export function createPhysics(ground: (x: number, z: number) => number, cap = 40
         b.p.addScaledVector(n, pen / Math.max(1, b.spheres.length * 0.5));
         r.copy(sa).sub(b.p).addScaledVector(n, -s[3]);
         impulse(b, r, n, 0.25, 0.7);
+        touching = true;
+      }
+      // rubble is not round: on the ground it grinds and tumbles to a stop instead of rolling away,
+      // and once slow it grips the slope it lies on
+      if (touching && b.rough) {
+        const slow = b.v.lengthSq() < 4 && b.w.lengthSq() < 16;
+        b.w.multiplyScalar(Math.exp(-(slow ? 16 : 4) * dt));
+        tan.copy(b.v).addScaledVector(n, -b.v.dot(n));
+        b.v.addScaledVector(tan, -(1 - Math.exp(-(slow ? 14 : 1.6) * dt)));
+        if (slow && n.y > 0.7) b.v.addScaledVector(n, -Math.min(0, b.v.dot(n))).addScaledVector(tmp.set(0, G * dt, 0).addScaledVector(n, -G * dt * n.y), 1);
       }
     }
     // each other: broad phase on a hash of bounding spheres
@@ -180,7 +193,7 @@ export function createPhysics(ground: (x: number, z: number) => number, cap = 40
      * Add a body at `at`: spheres [x, y, z, radius] in its own frame, `centre` its middle in that
      * frame (default: the spheres' average). Mass Infinity makes it fixed.
      */
-    add(o: { at: THREE.Vector3; spheres: Sphere[]; mass: number; q?: THREE.Quaternion; centre?: THREE.Vector3; v?: THREE.Vector3; w?: THREE.Vector3; data?: unknown }) {
+    add(o: { at: THREE.Vector3; spheres: Sphere[]; mass: number; q?: THREE.Quaternion; centre?: THREE.Vector3; v?: THREE.Vector3; w?: THREE.Vector3; data?: unknown; rough?: boolean }) {
       const c = o.centre ?? o.spheres.reduce((acc, s) => acc.add(tmp.set(s[0], s[1], s[2])), new THREE.Vector3()).divideScalar(o.spheres.length);
       const spheres = o.spheres.map((s) => [s[0] - c.x, s[1] - c.y, s[2] - c.z, s[3]] as Sphere);
       const q = o.q?.clone() ?? new THREE.Quaternion();
@@ -200,6 +213,7 @@ export function createPhysics(ground: (x: number, z: number) => number, cap = 40
         invMass: fixed ? 0 : 1 / o.mass,
         invI: fixed ? 0 : 1 / (0.4 * o.mass * reach * reach),
         asleep: false,
+        rough: !!o.rough,
         still: 0,
         data: o.data,
       };

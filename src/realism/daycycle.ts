@@ -32,7 +32,8 @@ export function createSchedule(start: number, seed: number, frozen = false) {
   const spans: { a: number; len: number; blend: number }[] = [];
   let a = start;
   const grow = () => {
-    spans.push({ a, len: 240 + r() * 60, blend: 60 + r() * 30 });
+    // showers pass quicker than the clear spells, so most of the day is open sky and golden light
+    spans.push(PHASES[a].rain ? { a, len: 130 + r() * 30, blend: 40 + r() * 15 } : { a, len: 240 + r() * 60, blend: 60 + r() * 30 });
     a = (a + 1) % PHASES.length;
   };
   return {

@@ -775,11 +775,14 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     wreck.physics.wakeNear((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 2);
   });
   const sigils = createSigils(scene, !quality().post);
+  const offMend = ground().onHeal((b, k) => valley.unscar(b, k));
+  let mendClock = 0;
   const caster = createCaster({
     scene,
     fx: spellFx,
     wreck,
     sigils,
+    screen: hud,
     camera,
     ground: heightAt,
     hero: () => hero,
@@ -853,7 +856,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   const KEYS_HINT =
-    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), Spells: hold the key to place the circle where you look, let go to drop it there. Z fire (hold longer for a bigger firestorm), X frost lance, G sever, Y shear storm, U eclipse (hold, let go), I explosion, O singularity, P tornado (follows your aim), N thunder, K ascend, L stillmind. B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
+    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), Spells: hold the key to place the circle where you look, let go to drop it there. Z fire (hold longer for a bigger firestorm), X frost lance, G sever (hold: ten cuts gather, let go to throw them), Y shear storm, U eclipse (hold, let go), I explosion, O singularity, P tornado (follows your aim), N thunder, K ascend, L stillmind. B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
   const padHint = (k: PadKind) => {
     const l = (b: Parameters<typeof padLabel>[1]) => padLabel(k, b);
     return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon (hold ${l('rb')} for spells: ${l('rt')} fire, ${l('south')} lance, ${l('west')} sever, ${l('east')} shear storm, ${l('north')} eclipse, d-pad left explosion, d-pad up singularity, d-pad down tornado, d-pad right thunder; hold to aim, let go to cast, ${l('l3')} ascend, ${l('r3')} stillmind), d-pad up emotes, d-pad down talk / get on or off a horse (hold it to whistle for your horse), ${l('select')} map, ${l('start')} menu.`;
@@ -1223,6 +1226,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       fx.update(dt, t);
       caster.update(dt, t);
       wreck.update(dt * Math.max(0.3, timeScale()), t);
+      mendClock += dt;
+      if (mendClock >= 0.5) {
+        ground().heal(t, mendClock);
+        mendClock = 0;
+      }
       spellFx.update(dt * Math.max(0.25, timeScale()), t, camera);
       sigils.update(dt, t);
       const cds = caster.cooldowns();
@@ -1346,6 +1354,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       fx.dispose();
       caster.dispose();
       offTorn();
+      offMend();
       wreck.dispose();
       spellFx.dispose();
       sigils.dispose();

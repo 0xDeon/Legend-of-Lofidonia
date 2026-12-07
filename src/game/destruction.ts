@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { rubbleGeometry } from './rubble';
+import { rubbleGeometry, rubbleSize } from './rubble';
+import { MEND_AFTER } from '../world/deform';
 import type { Colliders } from '../world/colliders';
 import type { Deform } from '../world/deform';
 import { splitByGrid, splitByHeight, type Chunk } from './fracture';
@@ -16,6 +17,7 @@ import { inLine } from './spells';
 
 type Forest = {
   near(x: number, z: number, r: number): { model: number; i: number; x: number; z: number; height: number }[];
+  give(model: number, i: number): void;
   take(model: number, i: number): { bark: THREE.BufferGeometry; leaves: THREE.BufferGeometry | null; barkMat: THREE.Material; leafMat: THREE.Material; matrix: THREE.Matrix4; colour: THREE.Color; height: number } | null;
 };
 type World = {
@@ -102,11 +104,21 @@ export function createDestruction(d: DestructionDeps) {
     const m = pools.get(kind)!.meshes;
     return m[slot % m.length];
   };
-  type ChunkData = { chunk: Kind; slot: number; size: number; shape: THREE.Vector3 };
+  type ChunkData = { chunk: Kind; slot: number; size: number; shape: THREE.Vector3; bornAt: number };
   type PieceData = { piece: THREE.Mesh; offset: THREE.Matrix4 };
   type TreeData = { tree: Tree };
 
   const trees: Tree[] = [];
+  /**
+   * What the world needs to put itself back: each felled tree and broken house, undone a while after
+   * the last damage near it (the ground itself mends in world/deform on the same clock).
+   */
+  const mends: { x: number; z: number; due: number; undo: () => void }[] = [];
+  const mend = (x: number, z: number, undo: () => void) => mends.push({ x, z, due: now + MEND_AFTER, undo });
+  /** Fresh damage near old damage starts its clock again: nothing mends while you are still fighting. */
+  const stir = (x: number, z: number, r: number) => {
+    for (const m of mends) if (Math.hypot(m.x - x, m.z - z) < r + 25) m.due = now + MEND_AFTER;
+  };
   const MAX_TREES = low ? 14 : 48;
 
   physics.onRemove((b) => {
@@ -131,15 +143,27 @@ export function createDestruction(d: DestructionDeps) {
       slot = pool.free.pop();
       if (slot === undefined) return;
     }
-    const spheres: Sphere[] = kind === 'wood' ? [[0, 0, -0.8 * size, 0.3 * size], [0, 0, 0.8 * size, 0.3 * size]] : [[0, 0, 0, size * 0.8]];
+    // a lump flatter than it is wide: several balls across it, so it lies on its flat side
+    const shape = new THREE.Vector3(rnd(0.7, 1.4), rnd(0.45, 1), rnd(0.7, 1.3)).multiplyScalar(size);
+    let spheres: Sphere[];
+    if (kind === 'wood') spheres = [[0, 0, -0.8 * size, 0.3 * size], [0, 0, 0.8 * size, 0.3 * size]];
+    else {
+      const rr = Math.max(0.05, shape.y * 0.65);
+      const dx = Math.max(0, shape.x * 0.95 - rr);
+      const dz = Math.max(0, shape.z * 0.8 - rr);
+      spheres = [[0, 0, 0, rr]];
+      if (dx > 0.05) spheres.push([dx, 0, 0, rr], [-dx, 0, 0, rr]);
+      if (dz > 0.05) spheres.push([0, 0, dz, rr], [0, 0, -dz, rr]);
+    }
     physics.add({
       at,
       spheres,
-      mass: size * size * size * (kind === 'rock' ? 2600 : 1600),
+      rough: true,
+      mass: shape.x * shape.y * shape.z * (kind === 'rock' ? 2600 : 1600),
       q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(0, 6), rnd(0, 6), rnd(0, 6))),
       v,
-      w: new THREE.Vector3(rnd(-14, 14), rnd(-14, 14), rnd(-14, 14)),
-      data: { chunk: kind, slot, size, shape: new THREE.Vector3(rnd(0.7, 1.3), rnd(0.6, 1.2), rnd(0.7, 1.3)).multiplyScalar(size) } satisfies ChunkData,
+      w: new THREE.Vector3(rnd(-14, 14), rnd(-14, 14), rnd(-14, 14)).multiplyScalar(Math.min(1, 0.6 / size)),
+      data: { chunk: kind, slot, size, shape, bornAt: now } satisfies ChunkData,
     });
   }
 
@@ -150,8 +174,14 @@ export function createDestruction(d: DestructionDeps) {
       const v = dir
         ? dir.clone().multiplyScalar(speed * rnd(0.5, 1.1)).add(new THREE.Vector3(rnd(-1, 1), rnd(0.4, 1.2), rnd(-1, 1)).multiplyScalar(speed * 0.4))
         : new THREE.Vector3(rnd(-1, 1), rnd(0.6, 1.6), rnd(-1, 1)).normalize().multiplyScalar(speed * rnd(0.45, 1.1));
-      chunk(kind, at.clone().add(new THREE.Vector3(rnd(-1, 1), rnd(0, 0.6), rnd(-1, 1))), v, rnd(size[0], size[1]));
+      const s = kind === 'wood' ? rnd(size[0], size[1]) : rubbleSize(size[0], size[1]);
+      // the big pieces are heavy: they heave up and drop close, the grit flies far
+      chunk(kind, at.clone().add(new THREE.Vector3(rnd(-1, 1), rnd(0, 0.6), rnd(-1, 1)).multiplyScalar(1 + s)), v.multiplyScalar(Math.min(1, 0.45 / s + 0.35)), s);
     }
+    if (kind === 'wood') return;
+    // grit and gravel too fine to be worth a body, and a cloud of dust
+    fx.debris(at, Math.round(n * 1.5), speed * 0.9, kind === 'ice' ? 'ice' : 'dirt', { up: 1, size: 0.09 });
+    fx.smoke(at, Math.max(1, Math.round(n / 5)), 1.5 + speed * 0.12, kind === 'rock' ? 0x8a8278 : 0x7d6c58);
   }
 
   // --- trees ---
@@ -186,7 +216,15 @@ export function createDestruction(d: DestructionDeps) {
     const q = tmpQ.clone();
     const scale = tmpS.clone();
     const h = got.height;
-    d.colliders.removeNear(base.x, base.z, 0.6);
+    const gone = d.colliders.removeNear(base.x, base.z, 0.6);
+    let stumpBody: Body | null = null;
+    let t: Tree | null = null;
+    mend(base.x, base.z, () => {
+      for (const x of [t, stump]) if (x && trees.includes(x)) dropTree(x);
+      if (stumpBody) physics.remove(stumpBody);
+      for (const g of gone) d.colliders.add(g.x, g.z, g.r);
+      f.give(hit.model, hit.i);
+    });
     let barkGeo = got.bark;
     let leafGeo = got.leaves;
     let stump: Tree | null = null;
@@ -213,7 +251,7 @@ export function createDestruction(d: DestructionDeps) {
       };
       stump.bark.setMatrixAt(0, got.matrix);
       trees.push(stump);
-      physics.add({ at: base, spheres: [[0, from - 0.4, 0, 0.42]], mass: Infinity, data: undefined });
+      stumpBody = physics.add({ at: base, spheres: [[0, from - 0.4, 0, 0.42]], mass: Infinity, data: undefined });
       // a fresh cut: bright wood chips fly from it
       spray('wood', base.clone().setY(base.y + from), 4, 5, [0.12, 0.25]);
       fx.sparks(base.clone().setY(base.y + from), 14, 0xffe2b0, 5, { life: 0.5 });
@@ -226,7 +264,7 @@ export function createDestruction(d: DestructionDeps) {
     if (!spheres.length) spheres.push([0, from + 0.5, 0, 0.4]);
     const centre = new THREE.Vector3(0, from + (h - from) * 0.45, 0);
     const offset = new THREE.Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z).multiply(new THREE.Matrix4().makeScale(scale.x, scale.y, scale.z));
-    const t: Tree = {
+    t = {
       bark: treeMesh(barkGeo, got.barkMat, got.colour),
       leaves: leafGeo ? treeMesh(leafGeo, got.leafMat, got.colour) : null,
       body: null,
@@ -250,7 +288,6 @@ export function createDestruction(d: DestructionDeps) {
       if (!old) break;
       dropTree(old);
     }
-    void stump;
     return t;
   }
 
@@ -280,7 +317,14 @@ export function createDestruction(d: DestructionDeps) {
     const s = house.scale.x;
     const pos = new THREE.Vector3();
     house.getWorldPosition(pos);
-    d.colliders.removeNear(pos.x, pos.z, 8);
+    const gone = d.colliders.removeNear(pos.x, pos.z, 8);
+    const bits: Body[] = [];
+    mend(pos.x, pos.z, () => {
+      for (const b of bits) physics.remove(b);
+      for (const g of gone) d.colliders.add(g.x, g.z, g.r);
+      house.visible = true;
+      broken.delete(house);
+    });
     const q = house.getWorldQuaternion(new THREE.Quaternion());
     const parts = house.children.filter((c): c is THREE.Mesh => (c as THREE.Mesh).isMesh);
     const budget = low ? 40 : 160;
@@ -307,7 +351,8 @@ export function createDestruction(d: DestructionDeps) {
         const k = Math.max(0, 1 - dist / (14 * power));
         const v = (dir ? dir.clone().multiplyScalar(18 * power * k) : away.multiplyScalar(16 * power * k)).add(new THREE.Vector3(rnd(-1, 1), rnd(0.5, 1.5) * 9 * power * k, rnd(-1, 1)));
         const r = Math.min(c.radius * 0.75, 1.6);
-        physics.add({ at: world, q, spheres: [[0, 0, 0, r]], mass: 900 * r * r * r, v, w: new THREE.Vector3(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)).multiplyScalar(k + 0.2), data: { piece: mesh, offset } satisfies PieceData });
+        const piece = physics.add({ at: world, q, spheres: [[0, 0, 0, r]], rough: true, mass: 900 * r * r * r, v, w: new THREE.Vector3(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)).multiplyScalar(k + 0.2), data: { piece: mesh, offset } satisfies PieceData });
+        bits.push(piece);
       }
     }
     house.visible = false;
@@ -328,6 +373,7 @@ export function createDestruction(d: DestructionDeps) {
      * and rock flung out to land in heaps.
      */
     blast(at: THREE.Vector3, radius: number, power: number, o: { burn?: boolean; ice?: boolean } = {}) {
+      stir(at.x, at.z, radius * 2);
       const g = d.heightAt(at.x, at.z);
       d.ground.crater(at.x, at.z, radius * 0.62, Math.min(4.5, 0.55 * radius * power * 0.5));
       d.world.scar(at.x, at.z, radius * 0.95, 'earth', 1);
@@ -362,6 +408,7 @@ export function createDestruction(d: DestructionDeps) {
      * and falls along the cut, houses in its path are split and slide apart, and the ground is gouged.
      */
     slice(from: THREE.Vector3, dir: THREE.Vector3, len: number, half: number, height: number, gouge = true) {
+      stir(from.x + dir.x * len * 0.5, from.z + dir.z * len * 0.5, len * 0.5);
       for (const { f, hit } of standing(from.x + dir.x * len * 0.5, from.z + dir.z * len * 0.5, len * 0.5 + half)) {
         if (!inLine(from, dir, len, half + 0.6, hit)) continue;
         const cut = Math.min(hit.height * 0.7, Math.max(0.5, height - d.heightAt(hit.x, hit.z)));
@@ -383,15 +430,23 @@ export function createDestruction(d: DestructionDeps) {
         for (let s = 0; s < len; s += 2) d.world.scar(from.x + dir.x * s, from.z + dir.z * s, 0.9, 'earth', 0.9);
       }
     },
-    /** A trench torn from a to b (Eclipse): w wide, depth deep, everything in it erased or flung aside. */
-    tear(a: THREE.Vector3, b: THREE.Vector3, w: number, depth: number) {
-      d.ground.trench(a.x, a.z, b.x, b.z, w, depth);
+    /**
+     * A trench torn from a to b (Eclipse): w wide, depth deep, everything in it erased or flung aside.
+     * `start`: where the blast set out; nothing behind it is torn up.
+     */
+    tear(a: THREE.Vector3, b: THREE.Vector3, w: number, depth: number, start?: THREE.Vector3) {
+      stir(b.x, b.z, w * 3);
+      d.ground.trench(a.x, a.z, b.x, b.z, w, depth, start);
       const dir = new THREE.Vector3(b.x - a.x, 0, b.z - a.z);
       const len = dir.length();
       dir.divideScalar(len || 1);
       for (let s = 0; s < len; s += 2) {
-        d.world.scar(a.x + dir.x * s, a.z + dir.z * s, w * 1.3, 'char', 0.9);
-        d.world.scar(a.x + dir.x * s, a.z + dir.z * s, w * 0.8, 'earth', 1);
+        const x = a.x + dir.x * s;
+        const z = a.z + dir.z * s;
+        const room = start ? (x - start.x) * dir.x + (z - start.z) * dir.z : Infinity;
+        if (room <= 0) continue;
+        d.world.scar(x, z, Math.min(w * 1.3, room), 'char', 0.9);
+        d.world.scar(x, z, Math.min(w * 0.8, room), 'earth', 1);
       }
       for (const { f, hit } of standing(a.x + dir.x * len * 0.5, a.z + dir.z * len * 0.5, len * 0.5 + w * 3)) {
         if (!inLine(a, dir, len, w * 3, hit)) continue;
@@ -415,6 +470,7 @@ export function createDestruction(d: DestructionDeps) {
     },
     /** Set fire to everything burnable within r of at. */
     burn(at: THREE.Vector3, r: number) {
+      stir(at.x, at.z, r);
       for (const { f, hit } of standing(at.x, at.z, r)) {
         const t = free(f, hit, 0);
         if (!t?.body) continue;
@@ -439,6 +495,7 @@ export function createDestruction(d: DestructionDeps) {
      * every loose body is drawn in, swirled and lifted.
      */
     vortex(centre: THREE.Vector3, foot: THREE.Vector3, radius: number, dt: number, o: { pull: number; swirl: number; lift: number; rip: number; dig?: number }) {
+      stir(foot.x, foot.z, radius);
       physics.pull(centre, radius, o.pull, o.swirl, o.lift, dt);
       const reach = radius * 0.6;
       for (const { f, hit } of standing(foot.x, foot.z, reach)) {
@@ -467,6 +524,7 @@ export function createDestruction(d: DestructionDeps) {
     },
     /** Ground cracked open round `at` (a power-up's burst). */
     quake(at: THREE.Vector3, r: number) {
+      stir(at.x, at.z, r);
       d.ground.crater(at.x, at.z, r * 0.5, 0.7);
       d.world.scar(at.x, at.z, r * 0.8, 'earth', 0.7);
       spray('rock', new THREE.Vector3(at.x, d.heightAt(at.x, at.z) + 0.3, at.z), 14, 7, [0.2, 0.45]);
@@ -480,6 +538,18 @@ export function createDestruction(d: DestructionDeps) {
     },
     update(dt: number, t: number) {
       now = t;
+      // the world puts itself back: trees stand again, houses rebuild, the rubble is cleared away
+      for (let i = mends.length - 1; i >= 0; i--)
+        if (now >= mends[i].due) {
+          const m = mends[i];
+          mends.splice(i, 1);
+          m.undo();
+        }
+      if (Math.floor(now) !== Math.floor(now - dt))
+        for (const b of [...physics.bodies]) {
+          const c = b.data as ChunkData | undefined;
+          if (c && 'chunk' in c && now - c.bornAt > MEND_AFTER && !mends.some((m) => Math.hypot(m.x - b.p.x, m.z - b.p.z) < 30)) physics.remove(b);
+        }
       physics.step(dt);
       // draw every body where it is
       for (const b of physics.bodies) {

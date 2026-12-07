@@ -37,3 +37,12 @@ test('a removed collider stops blocking', () => {
   expect(c.resolve(5, 5.5, 0.5)).toEqual({ x: 5, z: 5.5 });
   expect(c.resolve(20, 20.5, 0.5)).not.toEqual({ x: 20, z: 20.5 });
 });
+
+test('what was knocked down can be put back where it stood', () => {
+  const c = new Colliders();
+  c.add(5, 5, 1);
+  const gone = c.removeNear(5, 5, 0.5);
+  expect(gone).toEqual([{ x: 5, z: 5, r: 1 }]);
+  for (const g of gone) c.add(g.x, g.z, g.r);
+  expect(c.resolve(5, 5.5, 0.5)).not.toEqual({ x: 5, z: 5.5 });
+});

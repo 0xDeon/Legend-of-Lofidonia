@@ -326,6 +326,13 @@ export function createForest(opts: {
       const [barkMesh, leafMesh] = md.lods[0].meshes;
       return { bark: barkMesh.geometry, leaves: leafMesh?.geometry ?? null, barkMat: md.bark, leafMat: md.leaf, matrix: md.mats[i].clone(), colour: md.cols[i].clone(), height: md.height[i] };
     },
+    /** Put a taken tree back where it stood, whole (the land has mended). */
+    give(model: number, i: number) {
+      const md = models[model];
+      if (!md || !md.dead[i]) return;
+      md.dead[i] = false;
+      last.set(1e9, 0, 0);
+    },
     get verts() {
       return verts;
     },
@@ -357,8 +364,8 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
   const col = tex.rgb.mul(uniform(tint.clone())).mul(mix(uniform(range[0].clone()), uniform(range[1].clone()), vary));
   // the bottom of the crown sits in its own shade, and a leaf seen from below is darker
   const h = positionGeometry.y.div(uniform(modelH)).clamp(0, 1);
-  const low = mix(0.72, 1.0, smoothstep(0.25, 0.75, h));
-  const under = mix(1.0, 0.86, smoothstep(0.1, -0.6, normalWorld.y));
+  const low = mix(0.9, 1.0, smoothstep(0.25, 0.75, h));
+  const under = mix(1.0, 0.95, smoothstep(0.1, -0.6, normalWorld.y));
   const lit = col.mul(low).mul(under);
   m.colorNode = vec4(o.snow ? mix(lit, vec3(0.9, 0.93, 0.97), smoothstep(0.15, 0.6, normalWorld.y).mul(o.snow)) : lit, alpha);
   // sway: the crown rocks slowly, each leaf flutters; both grow toward the top of the tree
@@ -387,7 +394,7 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
   // under a crown stay leaf-coloured rather than black
   // plus skylight scattered into the crown (forestFill, set per time of day), so the shaded side of a
   // crown reads as green leaves, not a black mass
-  m.emissiveNode = col.mul(low).mul(o.sunColor.mul(0.12).add(vec3(0.78, 0.88, 1.0).mul(forestFill)));
+  m.emissiveNode = col.mul(low).mul(o.sunColor.mul(0.12).add(vec3(0.78, 0.88, 1.0).mul(forestFill.add(0.3))));
   // sunlight through the leaves
   translucent(m, 0.45, 4, 0.2);
   // unlit copy for baking impostors

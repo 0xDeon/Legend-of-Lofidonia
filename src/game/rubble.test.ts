@@ -1,4 +1,4 @@
-import { rubbleGeometry } from './rubble';
+import { rubbleGeometry, rubbleSize } from './rubble';
 
 const radii = (seed: number) => {
   const p = rubbleGeometry(seed).getAttribute('position');
@@ -17,5 +17,18 @@ describe('rubble', () => {
   });
   it('fits roughly in a unit ball so sizes still mean what they say', () => {
     expect(Math.max(...radii(5))).toBeLessThan(1.5);
+  });
+});
+
+describe('rubble sizes', () => {
+  const sizes = Array.from({ length: 4000 }, () => rubbleSize(0.2, 0.5));
+  const sorted = [...sizes].sort((a, b) => a - b);
+  it('runs from grit to boulders, not one size', () => {
+    expect(sorted[sorted.length - 1] / sorted[0]).toBeGreaterThan(15);
+  });
+  it('is mostly small bits with a few huge chunks', () => {
+    expect(sorted[2000]).toBeLessThan(0.35);
+    expect(sizes.filter((s) => s > 0.9).length).toBeGreaterThan(40);
+    expect(sizes.filter((s) => s > 0.9).length).toBeLessThan(600);
   });
 });

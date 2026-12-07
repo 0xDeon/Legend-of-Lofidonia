@@ -35,3 +35,15 @@ export function rubbleGeometry(seed: number) {
   geo.computeBoundingSphere();
   return geo;
 }
+
+/**
+ * How big one piece of rubble is, for a blast that throws pieces of about `lo`..`hi` metres: most
+ * are grit and stones smaller than that, some are fist to head sized, and now and then a slab or
+ * boulder several times `hi` comes out.
+ */
+export function rubbleSize(lo: number, hi: number, r = Math.random) {
+  const u = r();
+  if (u < 0.045) return hi * (2 + r() * 2.5);
+  if (u < 0.16) return hi * (1 + r() * 1);
+  return lo * 0.15 + (hi - lo * 0.15) * r() ** 2.4;
+}

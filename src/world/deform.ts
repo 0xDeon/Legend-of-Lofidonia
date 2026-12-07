@@ -6,6 +6,10 @@
  */
 
 export const FLOOR = 0.6;
+/** Seconds torn ground is left alone before it starts to mend. */
+export const MEND_AFTER = 300;
+/** How fast it mends once it starts: the time to close about two thirds of the way. */
+const MEND_RATE = 6;
 const EXTENT = 360;
 const CELL = 1;
 const N = (EXTENT * 2) / CELL + 1;
@@ -15,6 +19,12 @@ export type Box = { x0: number; z0: number; x1: number; z1: number };
 export function createDeform(base: (x: number, z: number) => number, riverDist: (x: number, z: number) => number) {
   const off = new Float32Array(N * N);
   const listeners = new Set<(b: Box) => void>();
+  const mendListeners = new Set<(b: Box, k: number) => void>();
+  /** When each cell was last torn. */
+  const when = new Float32Array(N * N);
+  /** Boxes (in cells) holding torn ground still to mend. */
+  const regions: { i0: number; i1: number; j0: number; j1: number }[] = [];
+  let now = 0;
   let touched = false;
 
   const idx = (i: number, j: number) => j * N + i;
@@ -53,10 +63,18 @@ export function createDeform(base: (x: number, z: number) => number, riverDist: 
         const k = idx(i, j);
         const next = !carve ? off[k] + dh : dh < 0 ? Math.min(off[k], dh) : off[k] >= 0 ? Math.max(off[k], dh) : off[k];
         off[k] = Math.max(FLOOR + 0.001 - b, next);
+        when[k] = now;
         any = true;
       }
     if (!any) return;
     touched = true;
+    const hit = regions.find((r) => r.i0 <= i1 && r.i1 >= i0 && r.j0 <= j1 && r.j1 >= j0);
+    if (hit) {
+      hit.i0 = Math.min(hit.i0, i0);
+      hit.i1 = Math.max(hit.i1, i1);
+      hit.j0 = Math.min(hit.j0, j0);
+      hit.j1 = Math.max(hit.j1, j1);
+    } else regions.push({ i0, i1, j0, j1 });
     const box = { x0: i0 * CELL - EXTENT, z0: j0 * CELL - EXTENT, x1: i1 * CELL - EXTENT, z1: j1 * CELL - EXTENT };
     for (const f of listeners) f(box);
   }
@@ -76,16 +94,55 @@ export function createDeform(base: (x: number, z: number) => number, riverDist: 
       const R = r * 1.4 + CELL;
       apply(x - R, z - R, x + R, z + R, (px, pz) => bowl(Math.hypot(px - x, pz - z), r, depth));
     },
-    /** A channel `w` either side of the line from a to b, `depth` deep, rounded at the ends. */
-    trench(ax: number, az: number, bx: number, bz: number, w: number, depth: number) {
+    /**
+     * A channel `w` either side of the line from a to b, `depth` deep, rounded at the ends. `start`:
+     * nothing behind this point (along the line) is dug, so whoever made it keeps their footing.
+     */
+    trench(ax: number, az: number, bx: number, bz: number, w: number, depth: number, start?: { x: number; z: number }) {
       const R = w * 1.4 + CELL;
       const dx = bx - ax;
       const dz = bz - az;
       const l2 = dx * dx + dz * dz || 1;
       apply(Math.min(ax, bx) - R, Math.min(az, bz) - R, Math.max(ax, bx) + R, Math.max(az, bz) + R, (px, pz) => {
+        if (start && (px - start.x) * dx + (pz - start.z) * dz < 0) return 0;
         const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
         return bowl(Math.hypot(ax + dx * t - px, az + dz * t - pz), w, depth);
       }, true);
+    },
+    /**
+     * Let time pass to `t` (`dt` since the last call): ground torn more than MEND_AFTER seconds ago
+     * eases back to how it was. Mended boxes are told to onChange (to redraw) and onHeal.
+     */
+    heal(t: number, dt: number) {
+      now = t;
+      const k = 1 - Math.exp(-dt / MEND_RATE);
+      for (let r = regions.length - 1; r >= 0; r--) {
+        const g = regions[r];
+        let left = false;
+        let moved = false;
+        for (let j = g.j0; j <= g.j1; j++)
+          for (let i = g.i0; i <= g.i1; i++) {
+            const c = idx(i, j);
+            if (!off[c]) continue;
+            if (t - when[c] < MEND_AFTER) {
+              left = true;
+              continue;
+            }
+            off[c] -= off[c] * k;
+            if (Math.abs(off[c]) < 0.005) off[c] = 0;
+            else left = true;
+            moved = true;
+          }
+        if (!left) regions.splice(r, 1);
+        if (!moved) continue;
+        const box = { x0: g.i0 * CELL - EXTENT, z0: g.j0 * CELL - EXTENT, x1: g.i1 * CELL - EXTENT, z1: g.j1 * CELL - EXTENT };
+        for (const f of listeners) f(box);
+        for (const f of mendListeners) f(box, k);
+      }
+    },
+    onHeal(f: (b: Box, k: number) => void) {
+      mendListeners.add(f);
+      return () => mendListeners.delete(f);
     },
     onChange(f: (b: Box) => void) {
       listeners.add(f);

@@ -10,6 +10,8 @@ import {
   lobVelocity,
   ready,
   severDamage,
+  severCuts,
+  SEVER_CUTS,
   shatterBonus,
   startCooldown,
   type Forms,
@@ -104,4 +106,14 @@ test('forms: Ascend hits harder and moves faster while it lasts; Stillmind dodge
   expect(m.dodge).toBe(false);
   expect(formMods(up, 5 + SPELLS.ascend.lasts! + 0.1).damage).toBe(1);
   expect(formMods({ stillmind: 20 }, 10).dodge).toBe(true);
+});
+
+test('sever is held: the cuts gather one by one up to ten, never more', () => {
+  const hold = SPELLS.sever.hold!;
+  expect(SEVER_CUTS).toBe(10);
+  expect(severCuts(0)).toBe(0);
+  expect(severCuts(chargeOf(hold * 0.35, hold))).toBe(3);
+  expect(severCuts(chargeOf(hold * 0.95, hold))).toBe(9);
+  expect(severCuts(chargeOf(hold, hold))).toBe(10);
+  expect(severCuts(chargeOf(hold * 5, hold))).toBe(10);
 });

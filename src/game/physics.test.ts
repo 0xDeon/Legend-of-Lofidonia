@@ -62,3 +62,19 @@ test('a pull field draws loose things in, swirls them round and lifts them', () 
   expect(b.p.y).toBeGreaterThan(1);
   expect(Math.abs(b.p.z)).toBeGreaterThan(0.1);
 });
+
+test('a lump of rock thrown along the ground tumbles to a stop instead of rolling on like a ball', () => {
+  const w = createPhysics(flat);
+  const b = w.add({ at: new THREE.Vector3(0, 0.6, 0), spheres: [[0, 0, 0, 0.5]], mass: 40, v: new THREE.Vector3(8, 0, 0), rough: true });
+  run(w, 6);
+  expect(b.p.x).toBeLessThan(9);
+  expect(b.asleep).toBe(true);
+});
+
+test('a rock on a gentle slope stays put once it has settled', () => {
+  const slope = (x: number) => -x * 0.2;
+  const w = createPhysics(slope);
+  const b = w.add({ at: new THREE.Vector3(0, 0.55, 0), spheres: [[0, 0, 0, 0.5]], mass: 40, rough: true });
+  run(w, 6);
+  expect(b.p.x).toBeLessThan(2);
+});

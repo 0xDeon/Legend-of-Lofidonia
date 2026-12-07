@@ -100,6 +100,8 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   sc.far = 600;
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
+  // shade is lighter, never black: leaves and grass in shadow stay green
+  sun.shadow.intensity = 0.55;
   const csm = new CSMShadowNode(sun, { cascades: Q.shadowRes <= 1024 ? 1 : Q.ao ? 3 : 2, maxFar: 140 * Math.min(1, Q.shadowDistance), mode: 'practical', lightMargin: 120 });
   csm.fade = true;
   sun.shadow.shadowNode = csm;
@@ -406,6 +408,21 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
       torn.z0 = Math.min(torn.z0, b.z0);
       torn.x1 = Math.max(torn.x1, b.x1);
       torn.z1 = Math.max(torn.z1, b.z1);
+    },
+    /** Fade the char and raw earth inside a box by share `k` (the ground there is mending). */
+    unscar(b: { x0: number; z0: number; x1: number; z1: number }, k: number) {
+      const cell = (SCAR_EXT * 2) / SCAR_N;
+      const i0 = Math.max(0, Math.floor((b.x0 + SCAR_EXT) / cell) - 2);
+      const i1 = Math.min(SCAR_N - 1, Math.ceil((b.x1 + SCAR_EXT) / cell) + 2);
+      const j0 = Math.max(0, Math.floor((b.z0 + SCAR_EXT) / cell) - 2);
+      const j1 = Math.min(SCAR_N - 1, Math.ceil((b.z1 + SCAR_EXT) / cell) + 2);
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const o = (j * SCAR_N + i) * 4;
+          scars[o] = Math.floor(scars[o] * (1 - k));
+          scars[o + 1] = Math.floor(scars[o + 1] * (1 - k));
+        }
+      scarred = true;
     },
     /** Mark the ground round x, z: 'char' blackens it, 'earth' turns up raw soil; `k` 0..1 strength. */
     scar(x: number, z: number, r: number, kind: 'char' | 'earth', k = 1) {
