@@ -17,6 +17,8 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@mysten/walrus": "^2.0.4",
+    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^22.10.2",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.5.13",
