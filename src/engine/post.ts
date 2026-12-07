@@ -30,7 +30,7 @@ const finite = (v: Node<'float'>) => bitAnd(floatBitsToUint(v) as unknown as Nod
 const clean = (c: Node<'vec3'>) => vec3(select(finite(c.x), c.x, 0), select(finite(c.y), c.y, 0), select(finite(c.z), c.z, 0)).min(60000);
 
 export function createPost(renderer: THREE.WebGPURenderer, samples: number): Post {
-  const settings = { debug: 0, exposure: 0.75, ao: 0.85, bloom: 0.18, contrast: 1.08, saturation: 1.1, vignette: 0.35 };
+  const settings = { debug: 0, exposure: 0.75, ao: 0.4, bloom: 0.18, contrast: 1.08, saturation: 1.1, vignette: 0.35 };
   const u = {
     ao: uniform(settings.ao),
     contrast: uniform(settings.contrast),
