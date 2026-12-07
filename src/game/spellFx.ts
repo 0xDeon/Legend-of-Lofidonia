@@ -1,4 +1,9 @@
 import * as THREE from 'three/webgpu';
+import { abs, normalView, pow } from 'three/tsl';
+import { rubbleGeometry } from './rubble';
+
+/** Opacity that fades to nothing at a sphere's rim. */
+export const softEdge = pow(abs(normalView.z), 1.6);
 
 /**
  * The look of spells, built from a few pools that are made once and reused: glowing particles and
@@ -197,7 +202,7 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
   // --- debris: chunks thrown out that bounce, roll to rest, then sink away ---
   const DEBRIS = low ? 70 : 240;
   const debrisMesh = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(0.5, 0),
+    rubbleGeometry(7).scale(0.5, 0.5, 0.5),
     new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }),
     DEBRIS,
   );
@@ -209,8 +214,8 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
     debrisMesh.setColorAt(i, tmpC.set(0x777777));
   }
   scene.add(debrisMesh);
-  type D = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; size: number; age: number; life: number; rest: number };
-  const debris: D[] = Array.from({ length: DEBRIS }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), size: 0.2, age: 0, life: 6, rest: 0 }));
+  type D = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; size: number; shape: THREE.Vector3; age: number; life: number; rest: number };
+  const debris: D[] = Array.from({ length: DEBRIS }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), size: 0.2, shape: new THREE.Vector3(1, 1, 1), age: 0, life: 6, rest: 0 }));
   let nextDebris = 0;
   const spin = new THREE.Quaternion();
   const axis = new THREE.Vector3();
@@ -228,17 +233,6 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
   });
   let nextRing = 0;
 
-  // --- balls: the hot core of a blast ---
-  const ballGeo = new THREE.SphereGeometry(1, low ? 12 : 24, low ? 8 : 16);
-  type B = { m: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>; at: number; secs: number; from: number; to: number; c: THREE.Color; on: boolean };
-  const balls: B[] = Array.from({ length: 6 }, () => {
-    const m = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-    m.visible = false;
-    m.renderOrder = 9;
-    scene.add(m);
-    return { m, at: 0, secs: 1, from: 1, to: 2, c: new THREE.Color(), on: false };
-  });
-  let nextBall = 0;
 
   // --- light: a few point lights kept in the scene at zero, so a flash never recompiles a shader ---
   type L = { l: THREE.PointLight; at: number; secs: number; peak: number };
@@ -284,6 +278,7 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
 
   let now = 0;
   const v3 = new THREE.Vector3();
+  const p3 = new THREE.Vector3();
   const rnd = (a: number, b: number) => a + Math.random() * (b - a);
   const scale = low ? 0.35 : 1;
 
@@ -324,6 +319,7 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
         d.q.setFromEuler(new THREE.Euler(rnd(0, 6.3), rnd(0, 6.3), rnd(0, 6.3)));
         d.w.set(rnd(-12, 12), rnd(-12, 12), rnd(-12, 12));
         d.size = (o.size ?? 0.35) * rnd(0.4, 1.3);
+        d.shape.set(rnd(0.5, 1.5), rnd(0.35, 1), rnd(0.5, 1.4));
         d.age = 0;
         d.life = rnd(4, 7);
         d.rest = 0;
@@ -352,16 +348,19 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
       r.m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
       return r;
     },
+    /**
+     * A fireball: a cluster of soft glowing puffs bursting out from `from` to `to` metres across over
+     * `secs`, hot white in the middle, the spell's colour at the edge. No hard rim, unlike a sphere.
+     */
     ball(at: THREE.Vector3, colour: THREE.ColorRepresentation, from: number, to: number, secs: number) {
-      const b = balls[nextBall++ % balls.length];
-      b.on = true;
-      b.at = now;
-      b.secs = secs;
-      b.from = from;
-      b.to = to;
-      b.c.set(colour);
-      b.m.position.copy(at);
-      b.m.visible = true;
+      const n = Math.max(6, Math.round((low ? 12 : 34) * scale));
+      for (let i = 0; i < n; i++) {
+        v3.set(rnd(-1, 1), rnd(-0.5, 1), rnd(-1, 1)).normalize();
+        const r = rnd(0.2, 1);
+        p3.copy(at).addScaledVector(v3, from * 0.5 * r);
+        v3.multiplyScalar(((to - from) / secs) * r * 0.7);
+        glow.emit(p3, v3, secs * rnd(0.8, 1.4), to * rnd(0.4, 0.75), i % 4 === 0 ? 0xffffff : i % 4 === 1 ? 0xffe0a0 : colour, 0, 2.2, 0.6);
+      }
     },
     flash(at: THREE.Vector3, colour: THREE.ColorRepresentation, peak: number, secs: number) {
       if (!lights.length) return;
@@ -438,7 +437,7 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
           const w = d.w.length();
           if (w > 0.01) d.q.premultiply(spin.setFromAxisAngle(axis.copy(d.w).divideScalar(w), w * dt));
         } else d.p.y = g + d.size * 0.5 - Math.max(0, d.age - d.life + 1.2) * d.size * 0.9;
-        tmpM.compose(d.p, d.q, tmpS.setScalar(d.size));
+        tmpM.compose(d.p, d.q, tmpS.copy(d.shape).multiplyScalar(d.size));
         debrisMesh.setMatrixAt(i, tmpM);
       }
       debrisMesh.instanceMatrix.needsUpdate = true;
@@ -462,19 +461,6 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
           r.m.scale.setScalar(r.from + (r.to - r.from) * e);
           r.m.material.color.copy(r.c).multiplyScalar(2.2 * (1 - k) ** 1.5);
         }
-      }
-
-      for (const b of balls) {
-        if (!b.on) continue;
-        const k = (now - b.at) / b.secs;
-        if (k >= 1) {
-          b.on = false;
-          b.m.visible = false;
-          continue;
-        }
-        b.m.scale.setScalar(b.from + (b.to - b.from) * (1 - (1 - k) ** 2));
-        // white-hot, cooling through the spell's colour to nothing
-        b.m.material.color.copy(b.c).lerp(tmpC.set(0xffffff), Math.max(0, 1 - k * 3)).multiplyScalar(3 * (1 - k) ** 2);
       }
 
       for (const L of lights) {
@@ -506,7 +492,7 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
       }
     },
     dispose() {
-      scene.remove(glow.mesh, smoke.mesh, debrisMesh, ...rings.map((r) => r.m), ...balls.map((b) => b.m), ...lights.map((l) => l.l), ...decals.map((d) => d.m), ...slashes.map((s) => s.m));
+      scene.remove(glow.mesh, smoke.mesh, debrisMesh, ...rings.map((r) => r.m), ...lights.map((l) => l.l), ...decals.map((d) => d.m), ...slashes.map((s) => s.m));
     },
   };
   return api;

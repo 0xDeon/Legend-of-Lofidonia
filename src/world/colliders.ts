@@ -19,6 +19,19 @@ export class Colliders {
     this.maxR = Math.max(this.maxR, r);
   }
 
+  /** Drop every circle whose middle lies within `r` of x, z (a tree felled, a wall knocked down). */
+  removeNear(x: number, z: number, r: number) {
+    const reach = Math.ceil(r / this.cell);
+    const cx = Math.floor(x / this.cell);
+    const cz = Math.floor(z / this.cell);
+    for (let i = cx - reach; i <= cx + reach; i++)
+      for (let j = cz - reach; j <= cz + reach; j++) {
+        const list = this.cells.get(this.key(i, j));
+        if (!list) continue;
+        for (let k = list.length - 1; k >= 0; k--) if (Math.hypot(list[k].x - x, list[k].z - z) <= r) list.splice(k, 1);
+      }
+  }
+
   resolve(x: number, z: number, radius: number): { x: number; z: number } {
     const reach = Math.ceil((this.maxR + radius) / this.cell);
     const cx = Math.floor(x / this.cell);

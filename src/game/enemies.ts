@@ -242,6 +242,19 @@ export function createEnemies(
     launch(test: (e: Enemy) => boolean, vy: number) {
       for (const s of slots) if (test(s.enemy)) s.air = { y: Math.max(0.01, s.air.y), vy: Math.max(s.air.vy, vy) };
     },
+    /** Drag every live enemy within `r` of (x, z) toward it at up to `speed` m/s, swirling by `swirl` m/s. */
+    pull(x: number, z: number, r: number, speed: number, swirl: number, dt: number) {
+      for (const s of slots) {
+        if (s.enemy.dead) continue;
+        const dx = x - s.enemy.x;
+        const dz = z - s.enemy.z;
+        const d = Math.hypot(dx, dz);
+        if (d > r || d < 0.6) continue;
+        const k = 1 - d / r;
+        const step = Math.min(d - 0.6, speed * (0.4 + k) * dt);
+        s.enemy = { ...s.enemy, x: s.enemy.x + (dx / d) * step + (-dz / d) * swirl * k * dt, z: s.enemy.z + (dz / d) * step + (dx / d) * swirl * k * dt };
+      }
+    },
     /** How tall an enemy of this kind stands. */
     heightOf: (kind: EnemyKind) => SPECIES[kind].height,
     /** A live enemy by id (lock-on), or null. */

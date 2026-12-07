@@ -7,7 +7,7 @@ import type { GameView } from '../engine/sceneManager';
 import { current, initialState } from '../picker/pickerState';
 import { buildHub } from '../world/hub';
 import { placeName } from '../world/valleyMap';
-import { HUB_HEIGHT, WATER_LEVEL, heightAt } from '../world/terrain';
+import { HUB_HEIGHT, WATER_LEVEL, ground, heightAt } from '../world/terrain';
 import { VALLEY_BOUND, VALLEY_SPAWN, buildValleyWorld, pickMood } from '../realism/valley';
 import { followTargets, MOUNTED_SPEED, MOUNTED_TELEPORT, stepFollower, type Follower } from './follow';
 import { dragFactor, snowDepth, waterDepth } from './terrainDrag';
@@ -31,6 +31,8 @@ import { audio } from '../engine/audio';
 import { createCombatFx } from './combatFx';
 import { createSpellFx } from './spellFx';
 import { createCaster } from './spellcast';
+import { createSigils } from './sigils';
+import { createDestruction } from './destruction';
 import { SPELLS, SPELL_ORDER, cooldownShare, type SpellId } from './spells';
 import { quality } from '../engine/quality';
 import { mounts } from './weaponMounts';
@@ -389,7 +391,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     if (e.button === 2) blockHeld.mouse = false;
   };
   // Controller spells: hold RB and press a button
-  const PAD_SPELLS: Partial<Record<Parameters<typeof gamepad.held>[0], SpellId>> = { rt: 'bomb', south: 'lance', west: 'sever', east: 'shear', north: 'eclipse', l3: 'ascend', r3: 'stillmind' };
+  const PAD_SPELLS: Partial<Record<Parameters<typeof gamepad.held>[0], SpellId>> = { rt: 'fire', south: 'lance', west: 'sever', east: 'shear', north: 'eclipse', left: 'explosion', up: 'singularity', down: 'tornado', right: 'thunder', l3: 'ascend', r3: 'stillmind' };
   const padHolds = new Map<SpellId, Parameters<typeof gamepad.held>[0]>();
   let rbSpell = false;
   let rbWas = false;
@@ -421,7 +423,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       return;
     }
     if (b === 'select') return toggleMap();
-    if (b === 'down' && wheel.hidden) {
+    if (b === 'down' && wheel.hidden && !gamepad.held('rb')) {
       if (story?.talk(player)) return;
       const was = riding;
       toggleRide();
@@ -447,7 +449,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       if (id) {
         rbSpell = true;
         caster.press(id);
-        if (SPELLS[id].hold) padHolds.set(id, b);
+        if (SPELLS[id].hold || SPELLS[id].aim) padHolds.set(id, b);
       }
       return;
     }
@@ -665,6 +667,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       __hunt: world.hunt,
       __camera: camera,
       __equip: (w: Weapon) => equip(w),
+      __valley: valley,
+      /** Swing the camera round behind the player to look at x, z. */
+      __lookAt: (x: number, z: number) => cam.face(Math.atan2(player.x - x, player.z - z), 1),
       /** Put the crosshair on world point x, y, z (as a player would) and loose at `power` draw. */
       __shootAt: (x: number, y: number, z: number, power = 1) => {
         camera.lookAt(x, y, z);
@@ -755,15 +760,35 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       : undefined,
   );
   const spellFx = createSpellFx(scene, heightAt, !quality().post);
+  const wreck = createDestruction({
+    scene,
+    world: valley,
+    ground: ground(),
+    heightAt,
+    colliders: world.colliders,
+    fx: spellFx,
+    low: !quality().post,
+    thud: (amount, at) => cam.shake(amount * Math.max(0, 1 - Math.hypot(at.x - player.x, at.z - player.z) / 45)),
+  });
+  const offTorn = ground().onChange((b) => {
+    valley.deformed(b);
+    wreck.physics.wakeNear((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 2);
+  });
+  const sigils = createSigils(scene, !quality().post);
   const caster = createCaster({
     scene,
     fx: spellFx,
+    wreck,
+    sigils,
     camera,
     ground: heightAt,
     hero: () => hero,
     player: () => player,
     face: (yaw) => (player = { ...player, yaw }),
-    aimPoint: (out) => aimTarget(out),
+    aimPoint: (out) => {
+      const dev = import.meta.env.DEV ? (window as unknown as { __aimAt?: { x: number; z: number } | null }).__aimAt : null;
+      return dev ? out.set(dev.x, heightAt(dev.x, dev.z), dev.z) : aimTarget(out);
+    },
     canCast: () => !!hero && !deadUntil && !riding && !map.open && player.mode !== 'swim' && player.mode !== 'climb' && player.mode !== 'roll',
     enemies,
     hunt: (test, dmg, from) => {
@@ -828,10 +853,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   const KEYS_HINT =
-    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), Spells: Z bomb (hold to throw farther), X frost lance, G sever, Y shear storm, U eclipse (hold, let go), K ascend, L stillmind. B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
+    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), Spells: hold the key to place the circle where you look, let go to drop it there. Z fire (hold longer for a bigger firestorm), X frost lance, G sever, Y shear storm, U eclipse (hold, let go), I explosion, O singularity, P tornado (follows your aim), N thunder, K ascend, L stillmind. B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
   const padHint = (k: PadKind) => {
     const l = (b: Parameters<typeof padLabel>[1]) => padLabel(k, b);
-    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon (hold ${l('rb')} for spells: ${l('rt')} bomb, ${l('south')} lance, ${l('west')} sever, ${l('east')} shear storm, ${l('north')} eclipse, ${l('l3')} ascend, ${l('r3')} stillmind), d-pad up emotes, d-pad down talk / get on or off a horse (hold it to whistle for your horse), ${l('select')} map, ${l('start')} menu.`;
+    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon (hold ${l('rb')} for spells: ${l('rt')} fire, ${l('south')} lance, ${l('west')} sever, ${l('east')} shear storm, ${l('north')} eclipse, d-pad left explosion, d-pad up singularity, d-pad down tornado, d-pad right thunder; hold to aim, let go to cast, ${l('l3')} ascend, ${l('r3')} stillmind), d-pad up emotes, d-pad down talk / get on or off a horse (hold it to whistle for your horse), ${l('select')} map, ${l('start')} menu.`;
   };
   let hideHint = 0;
   const showHint = (k: PadKind | null) => {
@@ -1197,7 +1222,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       if (hits) rankEl.querySelector('u')!.style.width = `${100 * Math.max(0, 1 - (t - lastHitAt) / COMBO_HOLD)}%`;
       fx.update(dt, t);
       caster.update(dt, t);
+      wreck.update(dt * Math.max(0.3, timeScale()), t);
       spellFx.update(dt * Math.max(0.25, timeScale()), t, camera);
+      sigils.update(dt, t);
       const cds = caster.cooldowns();
       const forms = caster.forms();
       for (const sl of spellSlots) {
@@ -1318,7 +1345,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       enemies.dispose();
       fx.dispose();
       caster.dispose();
+      offTorn();
+      wreck.dispose();
       spellFx.dispose();
+      sigils.dispose();
       map.dispose();
       sounds.dispose();
       hud.remove();

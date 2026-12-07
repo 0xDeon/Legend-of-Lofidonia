@@ -27,3 +27,13 @@ test('handles a point exactly at a circle center', () => {
   const p = c.resolve(3, 3, 0.5);
   expect(Math.hypot(p.x - 3, p.z - 3)).toBeCloseTo(1.5);
 });
+
+test('a removed collider stops blocking', () => {
+  const c = new Colliders();
+  c.add(5, 5, 1);
+  c.add(20, 20, 1);
+  expect(c.resolve(5, 5.5, 0.5)).not.toEqual({ x: 5, z: 5.5 });
+  c.removeNear(5, 5, 0.5);
+  expect(c.resolve(5, 5.5, 0.5)).toEqual({ x: 5, z: 5.5 });
+  expect(c.resolve(20, 20.5, 0.5)).not.toEqual({ x: 20, z: 20.5 });
+});

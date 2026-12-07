@@ -55,6 +55,7 @@ export function buildHub(colliders: Colliders) {
 
   // Farmhouses with windmills around the plaza, doors facing the crystal.
   const windmills: { sails: THREE.Mesh; speed: number }[] = [];
+  const houses: THREE.Group[] = [];
   void loadPack('/world/env/house.glb', { '*': { solid: true } }).then((pack) => {
     const loaded = pack.get('house_0');
     if (!loaded) return;
@@ -88,6 +89,7 @@ export function buildHub(colliders: Colliders) {
         windmills.push({ sails, speed: 0.5 + ((a * 7) % 1) * 0.3 });
       }
       g.add(house);
+      houses.push(house);
       const side = new THREE.Vector3(Math.cos(a + Math.PI / 2), 0, Math.sin(a + Math.PI / 2));
       for (const k of [-4.8, -1.6, 1.6, 4.8]) colliders.add(hx + side.x * k, hz + side.z * k, 3);
     }
@@ -95,6 +97,7 @@ export function buildHub(colliders: Colliders) {
 
   return {
     group: g,
+    houses,
     update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number) {
       crystal.rotation.y = t * 0.8;
       for (const w of windmills) w.sails.rotation.z = -t * w.speed;

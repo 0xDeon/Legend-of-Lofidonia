@@ -195,7 +195,7 @@ export function createForest(opts: {
   const per: Spot[][] = MODELS.map(() => []);
   for (const s of opts.spots) per[s.model ?? Math.floor(r() * MODELS.length)].push(s);
   type Lod = { meshes: THREE.InstancedMesh[]; verts: number; leaf: THREE.InstancedMesh };
-  const models: { mats: THREE.Matrix4[]; pos: THREE.Vector3[]; cols: THREE.Color[]; lods: Lod[] }[] = [];
+  const models: { mats: THREE.Matrix4[]; pos: THREE.Vector3[]; cols: THREE.Color[]; lods: Lod[]; dead: boolean[]; height: number[]; bark: THREE.Material; leaf: THREE.Material }[] = [];
   let fullVerts = 0;
   MODELS.forEach((m, i) => {
     if (!per[i].length) return;
@@ -245,6 +245,7 @@ export function createForest(opts: {
     const mats: THREE.Matrix4[] = [];
     const pos: THREE.Vector3[] = [];
     const cols: THREE.Color[] = [];
+    const heights: number[] = [];
     const qq = new THREE.Quaternion();
     const tilt = new THREE.Quaternion();
     for (const s of per[i]) {
@@ -259,11 +260,13 @@ export function createForest(opts: {
         rot.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
         p.y += (box.max.x - box.min.x) * 0.3 * k;
       }
-      mats.push(new THREE.Matrix4().compose(p, rot, new THREE.Vector3(k, m.lie ? k : k * (0.92 + r() * 0.16), k)));
+      const sy = m.lie ? k : k * (0.92 + r() * 0.16);
+      mats.push(new THREE.Matrix4().compose(p, rot, new THREE.Vector3(k, sy, k)));
+      heights.push(m.lie ? 0 : modelH * sy);
       pos.push(p);
       cols.push(opts.tint ? opts.tint(r) : new THREE.Color(1, 1, 1));
     }
-    models.push({ mats, pos, cols, lods });
+    models.push({ mats, pos, cols, lods, dead: mats.map(() => false), height: heights, bark: barkMat, leaf: leafMat });
   });
 
   const FAR = opts.far ?? Infinity;
@@ -277,6 +280,7 @@ export function createForest(opts: {
     for (const md of models) {
       const counts = [0, 0, 0];
       md.pos.forEach((p, i) => {
+        if (md.dead[i]) return;
         const d = Math.hypot(p.x - cam.x, p.z - cam.z);
         if (d > FAR) return;
         const level = forceLod ? +forceLod : d < BANDS[0] ? 0 : d < BANDS[1] ? 1 : 2;
@@ -299,6 +303,29 @@ export function createForest(opts: {
     group,
     update,
     fullVerts,
+    /** Standing trees whose base is within `r` of x, z. */
+    near(x: number, z: number, r: number) {
+      const out: { model: number; i: number; x: number; z: number; height: number }[] = [];
+      models.forEach((md, model) =>
+        md.pos.forEach((p, i) => {
+          if (!md.dead[i] && md.height[i] > 0 && (p.x - x) ** 2 + (p.z - z) ** 2 < r * r) out.push({ model, i, x: p.x, z: p.z, height: md.height[i] });
+        }),
+      );
+      return out;
+    },
+    /**
+     * Pull one tree out of the forest (it is felled, burnt or blown away) and hand back what is needed
+     * to draw it on its own: its full-detail bark and leaves with their materials, where it stood, and
+     * its leaf colour.
+     */
+    take(model: number, i: number) {
+      const md = models[model];
+      if (!md || md.dead[i]) return null;
+      md.dead[i] = true;
+      last.set(1e9, 0, 0);
+      const [barkMesh, leafMesh] = md.lods[0].meshes;
+      return { bark: barkMesh.geometry, leaves: leafMesh?.geometry ?? null, barkMat: md.bark, leafMat: md.leaf, matrix: md.mats[i].clone(), colour: md.cols[i].clone(), height: md.height[i] };
+    },
     get verts() {
       return verts;
     },

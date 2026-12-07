@@ -3,7 +3,7 @@
  * Everything here is plain data and maths, so it can be tested without a scene.
  */
 
-export type SpellId = 'bomb' | 'lance' | 'sever' | 'shear' | 'eclipse' | 'ascend' | 'stillmind';
+export type SpellId = 'fire' | 'lance' | 'sever' | 'shear' | 'eclipse' | 'explosion' | 'singularity' | 'tornado' | 'thunder' | 'ascend' | 'stillmind';
 
 export type SpellDef = {
   name: string;
@@ -15,22 +15,28 @@ export type SpellDef = {
   cooldown: number;
   /** Seconds of holding for a full charge; tap-cast when absent. */
   hold?: number;
+  /** Dropped on a spot: hold to place a marker this many metres across, let go to cast it there. */
+  aim?: number;
   /** Forms: how long they last. */
   lasts?: number;
   description: string;
 };
 
 export const SPELLS: Record<SpellId, SpellDef> = {
-  bomb: { name: 'Bomb Toss', key: 'KeyZ', label: 'Z', colour: '#ff7a1c', cooldown: 5, hold: 1, description: 'Hold to throw farther. A sputtering bomb that blows foes off their feet.' },
+  fire: { name: 'Fire', key: 'KeyZ', label: 'Z', colour: '#ff6a1a', cooldown: 2.5, hold: 1.2, aim: 12, description: 'A bolt of fire that bursts into a firestorm where it lands. Hold to make it bigger. Everything that can burn, burns.' },
   lance: { name: 'Frost Lance', key: 'KeyX', label: 'X', colour: '#9fe6ff', cooldown: 3.5, description: 'A spear of ice that freezes the first foe it hits. Strike a frozen foe to shatter it.' },
   sever: { name: 'Sever', key: 'KeyG', label: 'G', colour: '#ff3b4a', cooldown: 3, description: 'One cut, too fast to see. The tougher the foe, the deeper it goes.' },
   shear: { name: 'Shear Storm', key: 'KeyY', label: 'Y', colour: '#ff6d7a', cooldown: 8, description: 'A storm of flying cuts down a long line, slicing everything in it.' },
   eclipse: { name: 'Eclipse', key: 'KeyU', label: 'U', colour: '#b46bff', cooldown: 16, hold: 1.6, description: 'Hold: a crimson star and a blue one are pulled together. Let go and the violet orb they make erases a line through the world.' },
+  explosion: { name: 'Explosion', key: 'KeyI', label: 'I', colour: '#ff4a1c', cooldown: 10, aim: 36, description: 'Circles gather in the sky over where you look, and then nothing there is left standing.' },
+  singularity: { name: 'Singularity', key: 'KeyO', label: 'O', colour: '#a06bff', cooldown: 16, lasts: 5, aim: 30, description: 'A black hole held open over a place. It tears up the ground, trees and houses and takes them in, then throws it all out.' },
+  tornado: { name: 'Tornado', key: 'KeyP', label: 'P', colour: '#9fd0d4', cooldown: 14, lasts: 8, aim: 16, description: 'A whirlwind called down where you look, led about by your aim. It rips up whatever it crosses.' },
+  thunder: { name: 'Thunder', key: 'KeyN', label: 'N', colour: '#9fc4ff', cooldown: 12, aim: 26, description: 'The sky over where you look goes dark, then lightning comes down on it again and again. Each strike blasts the ground and sets it alight.' },
   ascend: { name: 'Ascend', key: 'KeyK', label: 'K', colour: '#ffd25a', cooldown: 40, lasts: 15, description: 'Power up in a blaze of gold: hit harder and move faster for a while.' },
   stillmind: { name: 'Stillmind', key: 'KeyL', label: 'L', colour: '#dfe9ff', cooldown: 45, lasts: 12, description: 'A silver calm: the body slips every blow by itself, and answers each with a counter.' },
 };
 
-export const SPELL_ORDER: SpellId[] = ['bomb', 'lance', 'sever', 'shear', 'eclipse', 'ascend', 'stillmind'];
+export const SPELL_ORDER: SpellId[] = ['fire', 'lance', 'sever', 'shear', 'eclipse', 'explosion', 'singularity', 'tornado', 'thunder', 'ascend', 'stillmind'];
 
 /** When each spell is next ready (game time). */
 export type Cooldowns = Partial<Record<SpellId, number>>;
@@ -42,7 +48,18 @@ export const cooldownShare = (cd: Cooldowns, id: SpellId, now: number) => Math.m
 
 export const chargeOf = (held: number, max: number) => Math.max(0, Math.min(1, held / max));
 
-export const bombRange = (charge: number) => 8 + 20 * charge;
+/** Where an aimed spell drops: the spot aimed at, kept at least `min` and at most `max` metres away. */
+export function dropPoint(me: { x: number; z: number }, at: { x: number; z: number }, min: number, max: number) {
+  const dx = at.x - me.x;
+  const dz = at.z - me.z;
+  const l = Math.hypot(dx, dz);
+  if (l < 1e-6) return { x: me.x, z: me.z + min };
+  const k = Math.min(max, Math.max(min, l)) / l;
+  return { x: me.x + dx * k, z: me.z + dz * k };
+}
+
+/** Firestorm radius (m) for a charge 0..1. */
+export const fireRadius = (charge: number) => 6 + 10 * charge;
 
 /** Share of full blast damage at `dist` from the centre of a blast of `radius`. */
 export function blastFalloff(dist: number, radius: number) {

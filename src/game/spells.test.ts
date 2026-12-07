@@ -1,7 +1,9 @@
 import {
   SPELLS,
+  SPELL_ORDER,
+  dropPoint,
   blastFalloff,
-  bombRange,
+  fireRadius,
   chargeOf,
   formMods,
   inLine,
@@ -15,10 +17,10 @@ import {
 
 test('a spell is ready until cast, then waits out its cooldown', () => {
   let cd = {};
-  expect(ready(cd, 'bomb', 0)).toBe(true);
-  cd = startCooldown(cd, 'bomb', 10);
-  expect(ready(cd, 'bomb', 10 + SPELLS.bomb.cooldown - 0.1)).toBe(false);
-  expect(ready(cd, 'bomb', 10 + SPELLS.bomb.cooldown)).toBe(true);
+  expect(ready(cd, 'fire', 0)).toBe(true);
+  cd = startCooldown(cd, 'fire', 10);
+  expect(ready(cd, 'fire', 10 + SPELLS.fire.cooldown - 0.1)).toBe(false);
+  expect(ready(cd, 'fire', 10 + SPELLS.fire.cooldown)).toBe(true);
   expect(ready(cd, 'lance', 10)).toBe(true);
 });
 
@@ -29,9 +31,28 @@ test('holding charges from 0 to 1 over the spell hold time, never past it', () =
   expect(chargeOf(max * 3, max)).toBe(1);
 });
 
-test('a longer hold throws the bomb farther', () => {
-  expect(bombRange(1)).toBeGreaterThan(bombRange(0));
-  expect(bombRange(0)).toBeGreaterThan(4);
+test('holding fire longer makes a bigger firestorm', () => {
+  expect(fireRadius(1)).toBeGreaterThan(fireRadius(0) * 2);
+  expect(fireRadius(0)).toBeGreaterThan(5);
+});
+
+test('every spell has its own key', () => {
+  const keys = Object.values(SPELLS).map((s) => s.key);
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(Object.keys(SPELLS)).toEqual(expect.arrayContaining(['fire', 'explosion', 'singularity', 'tornado']));
+});
+
+test('spells that land somewhere are aimed: held to place a marker, let go to drop them there', () => {
+  for (const id of ['fire', 'explosion', 'singularity', 'tornado', 'thunder'] as const) expect(SPELLS[id].aim).toBeGreaterThan(0);
+  for (const id of ['sever', 'shear', 'ascend', 'stillmind'] as const) expect(SPELLS[id].aim).toBeUndefined();
+  expect(SPELL_ORDER).toContain('thunder');
+});
+
+test('an aimed spell lands no closer than a few metres and no farther than its reach', () => {
+  const me = { x: 0, z: 0 };
+  expect(Math.hypot(...Object.values(dropPoint(me, { x: 1, z: 0 }, 6, 80)))).toBeCloseTo(6);
+  expect(dropPoint(me, { x: 200, z: 0 }, 6, 80)).toEqual({ x: 80, z: 0 });
+  expect(dropPoint(me, { x: 30, z: 40 }, 6, 80)).toEqual({ x: 30, z: 40 });
 });
 
 test('blast is full at the centre, weaker at the edge, nothing outside', () => {
