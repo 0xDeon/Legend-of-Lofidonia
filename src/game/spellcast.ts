@@ -912,27 +912,124 @@ export function createCaster(d: CasterDeps) {
     faceDir(dir);
     play(['Sword_Slash1', 'Great_Slash1', 'Punch_Cross'], 2.2);
     for (let i = 0; i < SEVER_CUTS; i++)
-      cuts.push({ at: now + i * 0.03, p: new THREE.Vector3(), dir: dir.clone().applyAxisAngle(UP, rnd(-0.05, 0.05)), flown: 0, hit: new Set(), launched: false, sever: true, h: 0.5 + (i / (SEVER_CUTS - 1)) * 1.8 });
+      cuts.push({ at: now + i * 0.03, p: new THREE.Vector3(), dir: dir.clone().applyAxisAngle(UP, rnd(-0.05, 0.05)), flown: 0, hit: new Set(), launched: false, h: 0.5 + (i / (SEVER_CUTS - 1)) * 1.8 });
     fx.flash(chest(new THREE.Vector3()).addScaledVector(dir, 2), 0xff3b4a, 40, 0.3);
     spellAudio.slice(1);
     d.hitStop(0.1);
     d.shake(1.2);
   }
 
-  // --- shear storm: a flurry of flying cuts ---
-  type Cut = { at: number; p: THREE.Vector3; dir: THREE.Vector3; flown: number; hit: Set<number>; launched: boolean; sever?: boolean; h?: number };
+  // --- crimson domain: a ring of runes at the hero's feet, and inside it everything is cut, over and over ---
+  type Cut = { at: number; p: THREE.Vector3; dir: THREE.Vector3; flown: number; hit: Set<number>; launched: boolean; h?: number };
   const cuts: Cut[] = [];
+  const DOMAIN_R = 26;
+  const DOMAIN_SECS = 5;
+  // laid straight over the game canvas, so the blends work on the picture itself
+  const view = document.querySelector<HTMLCanvasElement>('#app canvas');
+  const blend = (css: string) => {
+    const el = document.createElement('div');
+    el.style.cssText = `position:fixed;inset:0;pointer-events:none;opacity:0;${css}`;
+    view?.after(el);
+    return el;
+  };
+  const crimson = blend('background:#ff1428;mix-blend-mode:multiply;');
+  const burn = blend('background:#c4c4c4;mix-blend-mode:color-burn;');
+  const grey = blend('background:#808080;mix-blend-mode:saturation;');
+  const dusk = veil('background:radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 35%, rgba(0,0,0,0.85));');
+  let domain: { at: number; c: THREE.Vector3; owed: number; tick: number; cuts: number; heard: number; ended: boolean } | null = null;
+  const sweep = new THREE.Vector3();
+  function rendAt(c: THREE.Vector3, r: number, big: boolean) {
+    const a = Math.sqrt(Math.random()) * r;
+    const t = rnd(0, Math.PI * 2);
+    const x = c.x + Math.cos(t) * a;
+    const z = c.z + Math.sin(t) * a;
+    const y = d.ground(x, z) + (big ? rnd(0.4, 2.5) : rnd(0.2, 7));
+    const yaw = rnd(0, Math.PI * 2);
+    sweep.set(Math.cos(yaw), rnd(-0.55, 0.55), Math.sin(yaw)).normalize();
+    const len = big ? rnd(30, 52) : Math.random() < 0.08 ? rnd(18, 30) : rnd(4, 15);
+    const from = v.set(x, y, z).addScaledVector(sweep, -len / 2);
+    fx.rend(from, sweep, len, big ? rnd(1, 1.6) : rnd(0.35, 0.85), big ? rnd(0.5, 0.7) : rnd(0.22, 0.4), big ? 0.08 : rnd(0.03, 0.06));
+    return { x, y, z, len };
+  }
   function shear() {
     const p = d.player();
-    const dir = aimFlat(w).clone();
-    faceDir(dir);
-    for (let i = 0; i < 22; i++) cuts.push({ at: now + i * 0.06, p: new THREE.Vector3(), dir: dir.clone().applyAxisAngle(UP, rnd(-0.12, 0.12)), flown: 0, hit: new Set(), launched: false });
-    const swings = [['Sword_Slash1', 'Punch_Jab'], ['Sword_Slash3', 'Punch_Cross']];
-    for (let i = 0; i < 4; i++) setTimeout(() => play(swings[i % 2], 2.6), i * 210);
-    void p;
+    const c = new THREE.Vector3(p.x, d.ground(p.x, p.z), p.z);
+    domain = { at: now, c, owed: 0, tick: 0, cuts: 0, heard: 0, ended: false };
+    d.sigils.spawn(v.set(c.x, groundTop(c.x, c.z, 4) + 0.05, c.z), UP, DOMAIN_R * 2.1, 0xff1428, DOMAIN_SECS + 0.8, { sides: 7, spin: 0.25, bright: 3, seed: 6 });
+    d.sigils.spawn(v.set(c.x, groundTop(c.x, c.z, 2) + 0.08, c.z), UP, 7, 0xff1428, DOMAIN_SECS + 0.8, { sides: 5, spin: -0.8, bright: 4, seed: 9 });
+    play(['Sword_Slash3', 'Great_Slash1', 'Punch_Cross'], 1.6);
+    fx.flash(v.set(c.x, c.y + 3, c.z), 0xff1428, 60, 0.5);
+    spellAudio.cataclysm(1);
+    spellAudio.slice(1);
+    d.hitStop(0.12);
+    d.shake(1.4);
   }
-  const SHEAR_RANGE = 34;
-  const SHEAR_SPEED = 48;
+  function stepDomain(dt: number) {
+    const D = domain;
+    const age = D ? now - D.at : 99;
+    // the world goes red and black: hard ink at the open and the close, a red cast all through
+    const burst = !D ? 0 : Math.max(age < 0.45 ? 1 - age / 0.45 : 0, age > DOMAIN_SECS - 0.1 && age < DOMAIN_SECS + 0.5 ? 1 - Math.abs(age - DOMAIN_SECS - 0.1) / 0.4 : 0);
+    const inside = D && age < DOMAIN_SECS + 0.6 ? Math.min(1, age / 0.25, (DOMAIN_SECS + 0.6 - age) / 0.6) : 0;
+    const k = Math.max(burst, inside * 0.9);
+    grey.style.opacity = k.toFixed(3);
+    burn.style.opacity = (fx.low ? 0 : k * 0.8).toFixed(3);
+    crimson.style.opacity = Math.max(burst, inside * 0.85).toFixed(3);
+    dusk.style.opacity = (inside * 0.8).toFixed(3);
+    if (!D) return;
+    if (age > DOMAIN_SECS + 0.7) {
+      domain = null;
+      return;
+    }
+    const c = D.c;
+    if (age < DOMAIN_SECS) {
+      // cuts everywhere inside the ring, faster as it goes on
+      D.owed += dt * (fx.low ? 40 : 130) * (0.6 + 0.8 * (age / DOMAIN_SECS));
+      while (D.owed >= 1) {
+        D.owed--;
+        const r = rendAt(c, DOMAIN_R, false);
+        // one in three also cuts the world: trees, houses, the ground
+        if (++D.cuts % (fx.low ? 4 : 3) === 0) {
+          sweep.setY(0).normalize();
+          d.wreck.slice(v.set(r.x, r.y, r.z).addScaledVector(sweep, -r.len / 2), sweep, r.len, 0.4, r.y, Math.random() < 0.45);
+        }
+        if (Math.random() < 0.12) fx.sparks(v.set(r.x, r.y, r.z), 6, 0xff1428, 9, { white: true, life: 0.3, g: 0 });
+      }
+      if (now - D.heard > 0.07) {
+        D.heard = now;
+        spellAudio.slice(rnd(0.35, 0.7));
+        if (Math.random() < 0.4) spellAudio.whoosh(rnd(1.3, 2), 0.5);
+      }
+      D.tick += dt;
+      if (D.tick >= 0.12) {
+        D.tick -= 0.12;
+        const inRing = (x: XZ) => Math.hypot(x.x - c.x, x.z - c.z) < DOMAIN_R;
+        for (const e of live()) {
+          if (!inRing(e)) continue;
+          fx.sparks(v.set(e.x, enemyY(e), e.z), 5, 0xff1428, 7, { white: true, life: 0.3 });
+          strike((x) => (x as Enemy).id === e.id, 3 + e.max * 0.03, 0.4, { x: e.x + rnd(-1, 1), z: e.z + rnd(-1, 1) }, 0, 0.3);
+        }
+        d.hunt(inRing, 8, c);
+        d.shake(0.18);
+      }
+    } else if (!D.ended) {
+      // the close: great cuts right across the ring
+      D.ended = true;
+      for (let i = 0; i < (fx.low ? 10 : 26); i++) {
+        const r = rendAt(c, DOMAIN_R * 0.5, true);
+        if (i % 3 === 0) {
+          sweep.setY(0).normalize();
+          d.wreck.slice(v.set(r.x, r.y, r.z).addScaledVector(sweep, -r.len / 2), sweep, r.len, 0.6, r.y, true);
+        }
+      }
+      fx.sparks(v.set(c.x, c.y + 2, c.z), fx.low ? 60 : 200, 0xff1428, 30, { white: true, life: 0.7, g: 2 });
+      fx.flash(v.set(c.x, c.y + 3, c.z), 0xff1428, 80, 0.4);
+      strike((x) => Math.hypot(x.x - c.x, x.z - c.z) < DOMAIN_R, 30, 5, c, 2, 1.2);
+      spellAudio.boom(1.2, 1);
+      spellAudio.slice(1);
+      d.hitStop(0.12);
+      d.shake(2);
+    }
+  }
   const SEVER_RANGE = 42;
   const SEVER_SPEED = 62;
 
@@ -1190,6 +1287,7 @@ export function createCaster(d: CasterDeps) {
       stepWell(dt);
       stepTwister(dt);
       stepBolts(dt);
+      stepDomain(dt);
       if (pillar.visible) {
         const k = (now - pillarAt) / 1.1;
         if (k >= 1) pillar.visible = false;
@@ -1249,35 +1347,34 @@ export function createCaster(d: CasterDeps) {
         } else encase(e);
       }
 
-      // shear storm cuts fly out, one after another
+      // sever cuts fly out, one after another
       for (let i = cuts.length - 1; i >= 0; i--) {
         const c = cuts[i];
         if (now < c.at) continue;
         if (!c.flown) {
           c.p.set(me.x, me.y + (c.h ?? rnd(0.6, 1.8)), me.z).addScaledVector(c.dir, 1);
           const tilt = rnd(-1.2, 1.2);
-          if (c.sever) fx.slash(c.p.clone(), c.dir, new THREE.Vector3(c.dir.z, tilt, -c.dir.x), i % 2 ? 0xff3b4a : 0xffffff, rnd(3.6, 4.6), SEVER_RANGE / SEVER_SPEED, SEVER_SPEED, 0.8);
-          else fx.slash(c.p.clone(), c.dir, new THREE.Vector3(c.dir.z, tilt, -c.dir.x), i % 3 ? 0xff6d7a : 0xffffff, rnd(2.2, 3.4), SHEAR_RANGE / SHEAR_SPEED, SHEAR_SPEED, 0.6);
+          fx.slash(c.p.clone(), c.dir, new THREE.Vector3(c.dir.z, tilt, -c.dir.x), i % 2 ? 0xff3b4a : 0xffffff, rnd(3.6, 4.6), SEVER_RANGE / SEVER_SPEED, SEVER_SPEED, 0.8);
+          fx.rend(c.p.clone().addScaledVector(c.dir, -2), c.dir.clone().applyAxisAngle(c.dir.clone().cross(UP).normalize(), tilt * 0.25), rnd(14, 22), rnd(0.5, 0.8), 0.45, 0.06);
           spellAudio.whoosh(rnd(1.1, 1.6), 0.7);
           c.flown = 0.001;
         }
-        const step = (c.sever ? SEVER_SPEED : SHEAR_SPEED) * dt;
-        const half = c.sever ? 1.8 : 1.4;
+        const step = SEVER_SPEED * dt;
+        const half = 1.8;
         const from = { x: c.p.x, z: c.p.z };
         c.p.addScaledVector(c.dir, step);
         c.flown += step;
         for (const e of live()) {
           if (c.hit.has(e.id) || !inLine(from, c.dir, step + 0.6, half, e)) continue;
           c.hit.add(e.id);
-          fx.sparks(new THREE.Vector3(e.x, enemyY(e), e.z), 10, c.sever ? 0xff3b4a : 0xff6d7a, 7, { white: true, life: 0.4 });
-          if (c.sever) strike((x) => (x as Enemy).id === e.id, severDamage(e.max) * 0.35, 1.2, from, 0, 0.5);
-          else strike((x) => (x as Enemy).id === e.id, 9, 0.6, from, 0, 0.35);
+          fx.sparks(new THREE.Vector3(e.x, enemyY(e), e.z), 10, 0xff3b4a, 7, { white: true, life: 0.4 });
+          strike((x) => (x as Enemy).id === e.id, severDamage(e.max) * 0.35, 1.2, from, 0, 0.5);
           spellAudio.slice(0.6);
           d.shake(0.25);
         }
-        d.hunt((x) => inLine(from, c.dir, step + 0.6, half, x), c.sever ? 40 : 9, from);
+        d.hunt((x) => inLine(from, c.dir, step + 0.6, half, x), 40, from);
         d.wreck.slice(new THREE.Vector3(from.x, c.p.y, from.z), c.dir, step + 0.6, half - 0.1, c.p.y, i % 3 === 0);
-        if (c.flown >= (c.sever ? SEVER_RANGE : SHEAR_RANGE)) cuts.splice(i, 1);
+        if (c.flown >= SEVER_RANGE) cuts.splice(i, 1);
       }
 
       // the violet orb tears through everything on its line
@@ -1360,6 +1457,10 @@ export function createCaster(d: CasterDeps) {
       for (const b of bolts2) scene.remove(b.m);
       gloom.remove();
       glare.remove();
+      grey.remove();
+      burn.remove();
+      crimson.remove();
+      dusk.remove();
       dropMarks();
       for (const L of lances) scene.remove(L.m);
       for (const id of [...ice.keys()]) thaw(id, false);

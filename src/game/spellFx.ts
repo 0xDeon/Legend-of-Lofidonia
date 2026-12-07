@@ -71,6 +71,36 @@ const crescentTex = () =>
     }
   });
 
+const rendTex = () => {
+  // a long needle: black core, a white-hot rim, red glow; fat near the front, both tips sharp
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  const needle = (hh: number) => {
+    g.beginPath();
+    g.moveTo(4, 32);
+    g.quadraticCurveTo(330, 32 - hh * 2, 508, 32);
+    g.quadraticCurveTo(330, 32 + hh * 2, 4, 32);
+    g.closePath();
+    g.fill();
+  };
+  g.shadowColor = 'rgba(255,20,36,1)';
+  g.shadowBlur = 10;
+  g.fillStyle = 'rgba(255,24,40,0.6)';
+  needle(15);
+  g.shadowBlur = 0;
+  g.fillStyle = 'rgba(255,36,50,1)';
+  needle(12);
+  g.fillStyle = 'rgba(255,190,196,1)';
+  needle(10);
+  g.fillStyle = 'rgba(0,0,0,1)';
+  needle(8);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+
 const scorchTex = () =>
   canvasTex(128, (g, s) => {
     const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
@@ -271,6 +301,29 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
     return { m, at: 0, secs: 0.3, on: false, v: new THREE.Vector3(), size: 1, grow: 0, c: new THREE.Color() };
   });
   let nextSlash = 0;
+
+  // --- rends: straight red cuts with a black core, drawn across in a blink, then closing up ---
+  const RENDS = low ? 70 : 240;
+  const rendMesh = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0),
+    new THREE.MeshBasicMaterial({ map: rendTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+    RENDS,
+  );
+  rendMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  rendMesh.frustumCulled = false;
+  rendMesh.renderOrder = 12;
+  for (let i = 0; i < RENDS; i++) {
+    rendMesh.setMatrixAt(i, zeroM);
+    rendMesh.setColorAt(i, tmpC.set(0));
+  }
+  scene.add(rendMesh);
+  type Rd = { on: boolean; at: number; secs: number; from: THREE.Vector3; dir: THREE.Vector3; len: number; w: number; drawn: number };
+  const rends: Rd[] = Array.from({ length: RENDS }, () => ({ on: false, at: 0, secs: 0.4, from: new THREE.Vector3(), dir: new THREE.Vector3(), len: 1, w: 1, drawn: 0.05 }));
+  let nextRend = 0;
+  const rx = new THREE.Vector3();
+  const ry = new THREE.Vector3();
+  const rz = new THREE.Vector3();
+  const rm = new THREE.Matrix4();
   const basis = new THREE.Matrix4();
   const bx = new THREE.Vector3();
   const by = new THREE.Vector3();
@@ -386,6 +439,18 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
       d.m.scale.set(size, 1, size * len);
       d.m.visible = true;
     },
+    /** A straight red cut with a black core from `from` along unit `dir`, `len` long, drawn in `drawn` secs, gone after `secs`. */
+    rend(from: THREE.Vector3, dir: THREE.Vector3, len: number, w: number, secs: number, drawn = 0.05) {
+      const r = rends[nextRend++ % RENDS];
+      r.on = true;
+      r.at = now;
+      r.secs = secs;
+      r.from.copy(from);
+      r.dir.copy(dir).normalize();
+      r.len = len;
+      r.w = w;
+      r.drawn = drawn;
+    },
     /**
      * A crescent cut at `at`, bulging along unit `dir`, its edge along `edge`. It flies on at `speed`
      * and widens as it goes, gone after `secs`.
@@ -412,6 +477,33 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
       now = t;
       glow.update(dt, cam, true);
       smoke.update(dt, cam, false);
+
+      for (let i = 0; i < RENDS; i++) {
+        const r = rends[i];
+        if (!r.on) continue;
+        const age = now - r.at;
+        if (age >= r.secs) {
+          r.on = false;
+          rendMesh.setMatrixAt(i, zeroM);
+          continue;
+        }
+        const drawn = Math.min(1, age / r.drawn);
+        const k = Math.max(0, (age - r.drawn) / Math.max(0.01, r.secs - r.drawn));
+        // long axis along the cut, face turned to the camera round it
+        rx.copy(r.dir);
+        rz.copy(cam.position).sub(r.from);
+        rz.addScaledVector(rx, -rz.dot(rx));
+        if (rz.lengthSq() < 1e-6) rz.set(0, 1, 0);
+        rz.normalize();
+        ry.crossVectors(rz, rx);
+        const wNow = r.w * (k < 0.15 ? 1 + k * 2 : 1.3 * (1 - (k - 0.15) / 0.85) ** 1.5);
+        rm.makeBasis(rx.multiplyScalar(r.len * drawn), ry.multiplyScalar(wNow), rz);
+        rm.setPosition(r.from);
+        rendMesh.setMatrixAt(i, rm);
+        rendMesh.setColorAt(i, tmpC.setScalar(1.6 + 3 * (1 - k)));
+      }
+      rendMesh.instanceMatrix.needsUpdate = true;
+      if (rendMesh.instanceColor) rendMesh.instanceColor.needsUpdate = true;
 
       for (let i = 0; i < DEBRIS; i++) {
         const d = debris[i];
@@ -492,7 +584,7 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
       }
     },
     dispose() {
-      scene.remove(glow.mesh, smoke.mesh, debrisMesh, ...rings.map((r) => r.m), ...lights.map((l) => l.l), ...decals.map((d) => d.m), ...slashes.map((s) => s.m));
+      scene.remove(glow.mesh, smoke.mesh, debrisMesh, ...rings.map((r) => r.m), ...lights.map((l) => l.l), ...decals.map((d) => d.m), ...slashes.map((s) => s.m), rendMesh);
     },
   };
   return api;

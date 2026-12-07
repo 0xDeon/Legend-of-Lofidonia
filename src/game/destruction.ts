@@ -404,7 +404,7 @@ export function createDestruction(d: DestructionDeps) {
       for (const h of housesNear(at.x, at.z, radius * 1.2)) breakHouse(h, at, power);
     },
     /**
-     * A cut along a line (Sever, Shear Storm): every tree it crosses is sliced through at `height`
+     * A cut along a line (Sever, Crimson Domain): every tree it crosses is sliced through at `height`
      * and falls along the cut, houses in its path are split and slide apart, and the ground is gouged.
      */
     slice(from: THREE.Vector3, dir: THREE.Vector3, len: number, half: number, height: number, gouge = true) {
