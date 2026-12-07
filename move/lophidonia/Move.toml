@@ -1,0 +1,5 @@
+[package]
+name = "lophidonia"
+edition = "2024"
+
+[dependencies]

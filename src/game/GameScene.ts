@@ -23,6 +23,7 @@ import { createEnemies } from './enemies';
 import { createMinimap } from './minimap';
 import { createWaypoints, type Mark } from './waypoint';
 import { createStory } from '../story/story';
+import { owned } from '../economy/owned';
 import { createStables, horseGait, makeHorse, seatRider, STABLES, unseatRider, type Horse, type HorseBody } from './stables';
 import type { HorseRig } from './horseRig';
 import { createGameAudio } from './gameAudio';
@@ -74,7 +75,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
   const valley = buildValleyWorld(scene, heightAt, buildHub, pickMood());
   const world = valley;
-  const stables = createStables(scene, heightAt, world.colliders);
+  const stables = createStables(scene, heightAt, world.colliders, owned.horses.slice(0, 10));
   const horseSounds = createHorseAudio(heightAt);
   /** The horse being ridden, if any. */
   let riding: Horse | null = null;
@@ -1286,6 +1287,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       }
       for (const name of world.hunt.gather(player.x, player.z, t)) {
         bag.set(name, (bag.get(name) ?? 0) + 1);
+        net.send({ t: 'gather', kind: name });
         const total = [...bag.values()].reduce((a, b) => a + b, 0);
         gameEl.hidden = false;
         gameCount.textContent = `${total}`;

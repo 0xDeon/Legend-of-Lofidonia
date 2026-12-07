@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { createCharacter, type Character } from '../characters/character';
 import type { Species } from '../data/types';
 import type { EnemyKind } from '../game/combat';
+import { net } from '../net/client';
 import { NPCS, STEPS, STORY, type NpcId, type Step } from './script';
 
 const SAVE = 'lophidonia.story';
@@ -108,7 +109,10 @@ export function createStory(d: Deps) {
   function complete() {
     const s = step();
     if (!s) return;
-    if (s.kind === 'collect') d.toast(`Found: ${s.item}`);
+    if (s.kind === 'collect') {
+      d.toast(`Found: ${s.item}`);
+      net.send({ t: 'story.collect', item: s.item });
+    }
     progress++;
     spawned = null;
     relic.visible = false;

@@ -1,5 +1,6 @@
 export type Stats = { hp: number; atk: number; def: number; spd: number };
-export type Skin = { id: string; name: string; tint: string; swatch: [string, string] };
+/** `item` marks a Store skin: the Sui shop item id, sold for `shards`, or for `lofi` (whole $LOFI) when premium. */
+export type Skin = { id: string; name: string; tint: string; swatch: [string, string]; item?: string; shards?: number; lofi?: number };
 export type Species = {
   id: string;
   name: string;

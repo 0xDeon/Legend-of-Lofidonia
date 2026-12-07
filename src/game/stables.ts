@@ -349,7 +349,15 @@ export function horseGait(rig: HorseRig, speed: number, drag = 1) {
 }
 
 /** The stables: a paddock with a stall shed and three saddled horses to ride. */
-export function createStables(scene: THREE.Scene, heightAt: (x: number, z: number) => number, colliders: { add(x: number, z: number, r: number): void; resolve(x: number, z: number, r: number): { x: number; z: number } }) {
+/** Tints for the eight coats a Sui horse can have. */
+const COATS = ['#ffffff', '#7a4a2a', '#2b2522', '#d9c7a4', '#9a9a9e', '#b5652e', '#f3efe6', '#5a3a2a'];
+
+export function createStables(
+  scene: THREE.Scene,
+  heightAt: (x: number, z: number) => number,
+  colliders: { add(x: number, z: number, r: number): void; resolve(x: number, z: number, r: number): { x: number; z: number } },
+  mine: { coat: number }[] = [],
+) {
   const group = new THREE.Group();
   scene.add(group);
   const { x: cx, z: cz } = STABLES;
@@ -409,9 +417,24 @@ export function createStables(scene: THREE.Scene, heightAt: (x: number, z: numbe
     { x: cx - 3.4, z: sz - 0.4, yaw: Math.PI },
     { x: cx, z: sz - 0.4, yaw: Math.PI },
     { x: cx + 3.4, z: cz - 1, yaw: 0.6 },
-  ].forEach((p) =>
+    // the player's own horses from Sui graze inside the paddock
+    ...mine.map((_, i) => ({ x: cx - 6 + (i % 5) * 3, z: cz - 6 + Math.floor(i / 5) * 3, yaw: (i * 2.4) % (Math.PI * 2) })),
+  ].forEach((p, i) =>
     void makeHorse().then(({ rig, body }) => {
       if (!alive) return;
+      const coat = i >= 3 ? COATS[mine[i - 3].coat % COATS.length] : null;
+      if (coat) {
+        rig.object.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          const tint = (x: THREE.Material) => {
+            const c = x.clone() as THREE.MeshStandardMaterial;
+            c.color?.multiply(new THREE.Color(coat));
+            return c;
+          };
+          m.material = Array.isArray(m.material) ? m.material.map(tint) : tint(m.material);
+        });
+      }
       scene.add(rig.object);
       horses.push({ rig, body, x: p.x, z: p.z, yaw: p.yaw, home: { x: p.x, z: p.z }, ridden: false, next: 0, called: false, speed: 0, callTime: 0 });
     }),
