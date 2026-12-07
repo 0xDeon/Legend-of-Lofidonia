@@ -6,9 +6,9 @@ export type Mood = 'golden' | 'day' | 'forest';
 
 /** Per-mood post settings: bloom (strength, radius, threshold), saturation, vignette floor, grain. */
 export const GRADE: Record<Mood, { bloom: [number, number, number]; saturation: number; vignette: number; grain: number; exposure: number }> = {
-  golden: { bloom: [0.2, 0.6, 0.72], saturation: 1.02, vignette: 0.7, grain: 0.045, exposure: 0.75 },
-  day: { bloom: [0.08, 0.4, 0.9], saturation: 1.12, vignette: 0.8, grain: 0.06, exposure: 0.75 },
-  forest: { bloom: [0.08, 0.4, 0.9], saturation: 1.12, vignette: 0.8, grain: 0.06, exposure: 0.68 },
+  golden: { bloom: [0.2, 0.6, 2.4], saturation: 1.02, vignette: 0.7, grain: 0.045, exposure: 0.75 },
+  day: { bloom: [0.12, 0.4, 3.0], saturation: 1.12, vignette: 0.8, grain: 0.06, exposure: 0.75 },
+  forest: { bloom: [0.12, 0.4, 3.0], saturation: 1.12, vignette: 0.8, grain: 0.06, exposure: 0.68 },
 };
 
 /**

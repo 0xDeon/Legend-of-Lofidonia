@@ -14,9 +14,9 @@ type C3 = ReturnType<typeof mkC3>;
 
 /** Grassworks' published palette (sRGB), converted to linear for lighting. */
 const lin = (hex: number) => new THREE.Color(hex).convertSRGBToLinear();
-const BASE = lin(0x354d12);
-const TIP = lin(0x82c007);
-const VARIATION = lin(0x13a300);
+const BASE = lin(0x3f7a1a);
+const TIP = lin(0x8fd61e);
+const VARIATION = lin(0x3fb52a);
 const DRY_TIP = lin(0x8c7a3a);
 const DRY_BASE = lin(0x3a3212);
 
@@ -161,12 +161,13 @@ function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0], clea
   // colour: per blade (fresh green, deep green, straw), per patch, dark at the root
   const patchHue = mx_noise_float(vec3(xz.mul(0.045), 3.0)).mul(0.5).add(0.5);
   const fresh = mix(vec3(TIP.r, TIP.g, TIP.b), vec3(VARIATION.r, VARIATION.g, VARIATION.b), patchHue.mul(0.6).add(h1.mul(0.4)).mul(0.55));
-  const dry = smoothstep(0.6, 0.85, h1.mul(0.65).add(patchHue.mul(0.35)));
-  // an olive band between fresh and dry
-  const olive = smoothstep(0.35, 0.6, h2).mul(0.55);
-  const tipC = mix(mix(fresh, vec3(0.2, 0.24, 0.035), olive), vec3(DRY_TIP.r, DRY_TIP.g, DRY_TIP.b), dry).mul(mix(0.62, 1.1, h3));
-  const baseC = mix(vec3(BASE.r, BASE.g, BASE.b).mul(0.5), vec3(DRY_BASE.r, DRY_BASE.g, DRY_BASE.b), dry);
-  const ao = mix(0.05, 1.0, smoothstep(0.0, 0.6, t));
+  const dry = smoothstep(0.9, 0.98, h1.mul(0.65).add(patchHue.mul(0.35)));
+  // a deeper green band among the fresh light green
+  const deep = smoothstep(0.35, 0.6, h2).mul(0.5);
+  const tipC = mix(mix(fresh, vec3(BASE.r, BASE.g, BASE.b), deep), vec3(DRY_TIP.r, DRY_TIP.g, DRY_TIP.b), dry).mul(mix(0.88, 1.1, h3));
+  const baseC = mix(vec3(BASE.r, BASE.g, BASE.b).mul(0.8), vec3(DRY_BASE.r, DRY_BASE.g, DRY_BASE.b), dry);
+  // a little darker at the root, never black
+  const ao = mix(0.6, 1.0, smoothstep(0.0, 0.6, t));
   const col = mix(baseC, tipC, smoothstep(0.05, 0.95, t)).mul(ao);
   // a paler midrib and fine lengthwise streaks
   const xv = varying(x);
@@ -178,6 +179,8 @@ function layer(l: Layer, li: number, o: Parameters<typeof createMeadow>[0], clea
   // sheen toward the tip, matte at the root
   mat.roughnessNode = mix(0.9, 0.62, varying(t)).sub(sheen.mul(0.22));
   mat.metalness = 0;
+  // a floor of light scattered in from the sky, so blades in shade read green, not black
+  mat.emissiveNode = varying(col).mul(0.22);
   // light through the blade when looking toward the sun
   translucent(mat, varying(t).mul(0.55), 3, 0.15);
 

@@ -995,3 +995,48 @@ body.is-aiming .hud-cursor::after {
 .gfx-check input { width: 1.125rem; height: 1.125rem; accent-color: var(--gold); }
 .gfx-row select { background: rgba(0, 0, 0, 0.35); color: var(--text); border: 1px solid rgba(255, 255, 255, 0.15); padding: 0.25rem 0.5rem; }
 .gfx-note { font-size: 0.875rem; }
+
+/* spells: a bar along the bottom, each slot glowing in its spell's colour */
+.hud .hud-hint { bottom: 116px; }
+.spell-bar {
+  position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); display: flex; gap: 0.375rem; pointer-events: none;
+}
+.spell-slot {
+  position: relative; width: 54px; height: 54px; display: grid; place-items: center; overflow: visible;
+  background: rgba(10, 16, 24, 0.6); border: 2px solid rgba(255, 255, 255, 0.14);
+  transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s;
+}
+.spell-slot::before {
+  content: ''; width: 22px; height: 22px; transform: rotate(45deg);
+  background: radial-gradient(circle, #fff 0 18%, var(--c) 45%, transparent 75%); opacity: 0.55; transition: opacity 0.2s;
+}
+.spell-slot.is-ready { border-color: color-mix(in srgb, var(--c) 55%, transparent); }
+.spell-slot.is-ready::before { opacity: 1; }
+.spell-slot i {
+  position: absolute; inset: 0; pointer-events: none;
+  background: conic-gradient(rgba(0, 0, 0, 0.7) calc(var(--cd, 0) * 360deg), transparent 0);
+}
+.spell-slot kbd {
+  position: absolute; top: 1px; left: 4px; font-family: var(--cond); font-size: 0.75rem; opacity: 0.8; z-index: 1;
+  font-variant-numeric: tabular-nums;
+}
+.spell-slot span {
+  position: absolute; bottom: -1.1rem; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  font-family: var(--cond); font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.75; text-shadow: 0 1px 3px #000c;
+}
+.spell-slot.is-charging { transform: translateY(-5px) scale(1.06); border-color: var(--c); }
+.spell-slot.is-charging i { background: linear-gradient(0deg, color-mix(in srgb, var(--c) 55%, transparent) calc(var(--charge, 0) * 100%), transparent 0); }
+.spell-slot.is-active { border-color: var(--c); animation: spell-active 0.9s ease-in-out infinite alternate; }
+@keyframes spell-active {
+  from { box-shadow: 0 0 6px 1px var(--c); }
+  to { box-shadow: 0 0 18px 5px var(--c); }
+}
+@media (max-width: 900px) {
+  .spell-bar { bottom: auto; top: 76px; }
+  .spell-slot { width: 42px; height: 42px; }
+  .spell-slot span { display: none; }
+  .hud .hud-hint { bottom: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spell-slot.is-active { animation: none; box-shadow: 0 0 12px 3px var(--c); }
+}

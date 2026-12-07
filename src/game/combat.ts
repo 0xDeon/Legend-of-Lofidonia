@@ -138,3 +138,10 @@ export function stepEnemy(e: Enemy, player: { x: number; z: number }, dt: number
   }
   return { enemy: { ...e, x, z, yaw, state, stateAt, speed, stagger, swings, heavy }, strike };
 }
+
+/** A body thrown into the air: height above the ground and upward speed, back at rest once it lands. */
+export function stepAir(a: { y: number; vy: number }, dt: number) {
+  const vy = a.vy - 14 * dt;
+  const y = a.y + vy * dt;
+  return y <= 0 ? { y: 0, vy: 0 } : { y, vy };
+}

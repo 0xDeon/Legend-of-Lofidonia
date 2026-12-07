@@ -17,7 +17,7 @@ describe('createSchedule', () => {
       }
   });
 
-  it('holds each phase 4 to 5 minutes, then blends into the next over 60 to 90 s', () => {
+  it('holds each clear phase 4 to 5 minutes and each shower 2 to 3, then blends into the next', () => {
     const s = createSchedule(0, 7);
     let holds = 0;
     let blends = 0;
@@ -28,10 +28,11 @@ describe('createSchedule', () => {
       const p = s.at(t);
       if (p.k > 0 && blendStart < 0) blendStart = t;
       if (p.a !== last.a) {
-        expect(t - runStart).toBeGreaterThanOrEqual(240 - 1);
-        expect(t - runStart).toBeLessThanOrEqual(300 + 1);
-        expect(t - blendStart).toBeGreaterThanOrEqual(60 - 1);
-        expect(t - blendStart).toBeLessThanOrEqual(90 + 1);
+        const shower = PHASES[last.a].rain > 0;
+        expect(t - runStart).toBeGreaterThanOrEqual((shower ? 130 : 240) - 1);
+        expect(t - runStart).toBeLessThanOrEqual((shower ? 160 : 300) + 1);
+        expect(t - blendStart).toBeGreaterThanOrEqual((shower ? 40 : 60) - 1);
+        expect(t - blendStart).toBeLessThanOrEqual((shower ? 55 : 90) + 1);
         holds++;
         blends++;
         runStart = t;

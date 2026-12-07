@@ -155,6 +155,10 @@ function createAudio() {
   }
 
   const api = {
+    /** The running context and the effects bus, for sounds built in code; null until audio has started. */
+    synth() {
+      return ctx && ctx.state === 'running' ? { ctx, out: buses.get('sfx')! } : null;
+    },
     register(name: string, def: SoundDef) {
       defs.set(name, def);
     },

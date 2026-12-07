@@ -67,7 +67,7 @@ export function pickMood(): Mood {
   return all[Math.floor(Math.random() * all.length)];
 }
 
-type Hub = { group: THREE.Group; update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number): void };
+type Hub = { group: THREE.Group; houses: THREE.Group[]; update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number): void };
 
 export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: number) => number, buildHub: (c: Colliders) => Hub, mood: Mood = 'day') {
   /**
@@ -100,6 +100,8 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   sc.far = 600;
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
+  // shade is lighter, never black: leaves and grass in shadow stay green
+  sun.shadow.intensity = 0.55;
   const csm = new CSMShadowNode(sun, { cascades: Q.shadowRes <= 1024 ? 1 : Q.ao ? 3 : 2, maxFar: 140 * Math.min(1, Q.shadowDistance), mode: 'practical', lightMargin: 120 });
   csm.fade = true;
   sun.shadow.shadowNode = csm;
@@ -156,6 +158,14 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     const grad = vec2(at([e, 0]).sub(at([-e, 0])), at([0, e]).sub(at([0, -e]))).div(2 * cellM);
     return { depth: at([0, 0]), slope: grad.mul(0.35) };
   })();
+  // scars torn into the ground by spells: R charred, G fresh earth turned up
+  const SCAR_N = 512;
+  const SCAR_EXT = 350;
+  const scars = new Uint8Array(SCAR_N * SCAR_N * 4);
+  const scarTex = new THREE.DataTexture(scars, SCAR_N, SCAR_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  scarTex.magFilter = scarTex.minFilter = THREE.LinearFilter;
+  scarTex.needsUpdate = true;
+  const scarAt = texture(scarTex, wp.div(SCAR_EXT * 2).add(0.5));
   const ground = new THREE.Mesh(
     geo,
     realismGround({
@@ -178,7 +188,8 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
         let g = g0;
         for (const f of FIELDS) g = mix(g, vec3(...f.ground), smoothstep(f.r + 2, f.r - 8, length(wp.sub(vec2(f.x, f.z)))).mul(k.mul(0.55)));
         const petals = smoothstep(GROVE.r, GROVE.r - 10, length(wp.sub(vec2(GROVE.x, GROVE.z)))).mul(smoothstep(-0.2, 0.5, mx_noise_float(vec3(wp.mul(0.4), 6.0))));
-        return mix(g, vec3(0.5, 0.32, 0.34), petals.mul(0.35));
+        const g1 = mix(g, vec3(0.5, 0.32, 0.34), petals.mul(0.35));
+        return mix(mix(g1, vec3(0.3, 0.21, 0.13), scarAt.g), vec3(0.03, 0.026, 0.024), scarAt.r);
       },
     }),
   );
@@ -353,7 +364,87 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   const windNow = new THREE.Vector2();
   let relayer = 0;
   let lastDt = 1 / 60;
+  // ground torn up since the last frame: the mesh, its normals and the grass height map follow it
+  const torn = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+  let scarred = false;
+  const SEG = 350;
+  const STEP = 700 / SEG;
+  function flushTorn() {
+    if (torn.x0 > torn.x1) return;
+    const pos = geo.attributes.position;
+    const nrm = geo.attributes.normal;
+    const i0 = Math.max(0, Math.floor((torn.x0 + 350) / STEP) - 1);
+    const i1 = Math.min(SEG, Math.ceil((torn.x1 + 350) / STEP) + 1);
+    const j0 = Math.max(0, Math.floor((torn.z0 + 350) / STEP) - 1);
+    const j1 = Math.min(SEG, Math.ceil((torn.z1 + 350) / STEP) + 1);
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const x = i * STEP - 350;
+        const z = j * STEP - 350;
+        const k = j * (SEG + 1) + i;
+        pos.setY(k, heightAt(x, z));
+        const nx = heightAt(x - 1, z) - heightAt(x + 1, z);
+        const nz = heightAt(x, z - 1) - heightAt(x, z + 1);
+        const l = Math.hypot(nx, 2, nz);
+        nrm.setXYZ(k, nx / l, 2 / l, nz / l);
+      }
+    pos.needsUpdate = true;
+    nrm.needsUpdate = true;
+    const t0 = Math.max(0, Math.floor(((torn.x0 + EXT) / (EXT * 2)) * HN) - 1);
+    const t1 = Math.min(HN - 1, Math.ceil(((torn.x1 + EXT) / (EXT * 2)) * HN) + 1);
+    const u0 = Math.max(0, Math.floor(((torn.z0 + EXT) / (EXT * 2)) * HN) - 1);
+    const u1 = Math.min(HN - 1, Math.ceil(((torn.z1 + EXT) / (EXT * 2)) * HN) + 1);
+    for (let j = u0; j <= u1; j++)
+      for (let i = t0; i <= t1; i++) hd[j * HN + i] = THREE.DataUtils.toHalfFloat(heightAt(-EXT + ((i + 0.5) / HN) * EXT * 2, -EXT + ((j + 0.5) / HN) * EXT * 2));
+    heightTex.needsUpdate = true;
+    torn.x0 = torn.z0 = Infinity;
+    torn.x1 = torn.z1 = -Infinity;
+  }
   return {
+    /** Every forest in the valley, for spells that fell, burn or blow trees away. */
+    forests: [forest, ...biomeForests],
+    /** The village farmhouses (filled in once their model has loaded). */
+    houses: hub.houses,
+    /** The ground changed inside this box (see world/deform): redraw it next frame. */
+    deformed(b: { x0: number; z0: number; x1: number; z1: number }) {
+      torn.x0 = Math.min(torn.x0, b.x0);
+      torn.z0 = Math.min(torn.z0, b.z0);
+      torn.x1 = Math.max(torn.x1, b.x1);
+      torn.z1 = Math.max(torn.z1, b.z1);
+    },
+    /** Fade the char and raw earth inside a box by share `k` (the ground there is mending). */
+    unscar(b: { x0: number; z0: number; x1: number; z1: number }, k: number) {
+      const cell = (SCAR_EXT * 2) / SCAR_N;
+      const i0 = Math.max(0, Math.floor((b.x0 + SCAR_EXT) / cell) - 2);
+      const i1 = Math.min(SCAR_N - 1, Math.ceil((b.x1 + SCAR_EXT) / cell) + 2);
+      const j0 = Math.max(0, Math.floor((b.z0 + SCAR_EXT) / cell) - 2);
+      const j1 = Math.min(SCAR_N - 1, Math.ceil((b.z1 + SCAR_EXT) / cell) + 2);
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const o = (j * SCAR_N + i) * 4;
+          scars[o] = Math.floor(scars[o] * (1 - k));
+          scars[o + 1] = Math.floor(scars[o + 1] * (1 - k));
+        }
+      scarred = true;
+    },
+    /** Mark the ground round x, z: 'char' blackens it, 'earth' turns up raw soil; `k` 0..1 strength. */
+    scar(x: number, z: number, r: number, kind: 'char' | 'earth', k = 1) {
+      const ch = kind === 'char' ? 0 : 1;
+      const cell = (SCAR_EXT * 2) / SCAR_N;
+      const ci = (x + SCAR_EXT) / cell;
+      const cj = (z + SCAR_EXT) / cell;
+      const rr = r / cell;
+      for (let j = Math.max(0, Math.floor(cj - rr)); j <= Math.min(SCAR_N - 1, Math.ceil(cj + rr)); j++)
+        for (let i = Math.max(0, Math.floor(ci - rr)); i <= Math.min(SCAR_N - 1, Math.ceil(ci + rr)); i++) {
+          const d = Math.hypot(i - ci, j - cj) / rr;
+          if (d >= 1) continue;
+          // ragged edge: strongest in the middle, broken up toward the rim
+          const v = k * (1 - d * d) * (0.75 + 0.25 * Math.sin(i * 12.9898 + j * 78.233));
+          const o = (j * SCAR_N + i) * 4 + ch;
+          scars[o] = Math.min(255, Math.max(scars[o], Math.round(v * 255)));
+        }
+      scarred = true;
+    },
     colliders,
     /** Resolves once the sky (and so the sun's direction) has loaded. */
     skyReady,
@@ -377,6 +468,11 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     },
     update(t: number, focus: THREE.Vector3, dt = 1 / 60, camera?: THREE.Camera) {
       lastDt = dt;
+      flushTorn();
+      if (scarred) {
+        scarred = false;
+        scarTex.needsUpdate = true;
+      }
       // parts load and grow in after they are added: keep them out of the mirror as they come
       if ((relayer -= dt) <= 0) {
         relayer = 1;
