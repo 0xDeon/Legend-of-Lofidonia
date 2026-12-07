@@ -23,9 +23,9 @@ const COURSE: [number, number, number][] = [
   [-160, 120, 11],
   [-215, 60, 12],
 ];
-const RIVER_DEPTH = 2.8;
+const RIVER_DEPTH = 4.5;
 /** The deep lake: a bowl with a flat floor, where the wreck lies. */
-export const LAKE = { x: 30, z: 70, r: 27, depth: 9 };
+export const LAKE = { x: 30, z: 70, r: 27, depth: 16 };
 
 const BANK_SLOPE = 0.45;
 const BANK_TOP = 0.4;

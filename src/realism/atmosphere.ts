@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   abs, attribute, cameraPosition, color, diffuseColor, dot, exp, normalView, positionViewDirection, float, fog, fract, length, max, mix, mx_noise_float, normalize, normalWorld, pmremTexture, positionWorld,
-  pow, select, sin, smoothstep, texture, time, uniform, uv, vec2, vec3,
+  pow, select, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { rng } from '../world/noise';
 
@@ -116,6 +116,7 @@ const num = (v: Num) => (typeof v === 'number' ? float(v) : v);
 
 /** 1 while the camera is under the river or lake: the haze turns to murky water. `light` dims it by night. */
 export const submerged = { on: uniform(0), light: uniform(1) };
+const WATER_Y_FOG = float(0);
 
 export function hazeFog(o: {
   sky: THREE.Texture;
@@ -164,9 +165,16 @@ export function hazeFog(o: {
   const lum = dot(raw, vec3(0.2126, 0.7152, 0.0722));
   const col = raw.div(lum.div(mix(0.35, 0.75, sunward)).max(1.0)).add(o.sunColor.mul(glow.mul(0.25)));
   // swap skies at runtime without a rebuild: hazeFog(...).sky.value = otherHdr
-  const murk = float(1).sub(exp(dist.mul(0.045).pow(2).negate()));
+  const murk = float(1).sub(exp(dist.mul(0.032).pow(2).negate()));
   const deep = vec3(0.043, 0.227, 0.235).mul(submerged.light.max(0.12));
-  return Object.assign(fog(mix(col, deep, submerged.on), mix(factor, murk, submerged.on)), { sky: skyNode });
+  // from above the surface, the water swallows what lies under it within a few metres: only the
+  // shallows show, so the wreck and the deep bed are found by diving
+  const below = WATER_Y_FOG.sub(positionWorld.y);
+  const wet = below.div(cameraPosition.y.sub(positionWorld.y).max(1e-3)).clamp(0, 1).mul(step(0.02, below)).mul(float(1).sub(submerged.on));
+  const swallow = float(1).sub(exp(dist.mul(wet).mul(0.55).negate())).mul(wet.greaterThan(0).toFloat());
+  const dark = vec3(0.012, 0.03, 0.03).mul(submerged.light.max(0.15));
+  const c = mix(mix(col, deep, submerged.on), dark, swallow);
+  return Object.assign(fog(c, max(mix(factor, murk, submerged.on), swallow)), { sky: skyNode });
 }
 
 /** Shared state of the sunlit patches: the canopy's height, how much shade it casts, and whether it is on. */

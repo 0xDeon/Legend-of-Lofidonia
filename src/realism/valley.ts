@@ -244,6 +244,9 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   river.mesh.name = 'river';
   // seen from below too, so the surface closes over a diver
   (river.mesh.material as THREE.Material).side = THREE.DoubleSide;
+  // and in the depth buffer, so the shading from depth (ambient occlusion) sees the flat surface,
+  // not the wreck and weed below it
+  (river.mesh.material as THREE.Material).depthWrite = true;
   scene.add(river.mesh);
   // fish, weed, moss and a wreck in the lake and the river's pools
   const underwater = createUnderwater({ heightAt, windDir, base: '/models/underwater' });

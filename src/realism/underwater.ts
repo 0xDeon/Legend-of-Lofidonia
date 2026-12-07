@@ -256,14 +256,14 @@ function createFish(g: Grid, counts: { lake: number[]; river: number[]; big: num
     }
     schools.push(s);
   };
-  counts.lake.forEach((n, i) => addSchool(LAKE.x, LAKE.z, LAKE.r * 0.8, n, i % 2 === 0 ? 1 : 0, 0.27, 0.7));
+  counts.lake.forEach((n, i) => addSchool(LAKE.x, LAKE.z, LAKE.r * 0.8, n, i % 2 === 0 ? 1 : 0, 0.5, 0.8));
   // river schools at pools spread along the course
   const POOLS: [number, number][] = [[86, -112], [66, -55], [50, -12], [44, 8], [36, 34], [10, 125], [-40, 158], [-100, 150], [-160, 120], [-205, 72]];
   counts.river.forEach((n, i) => {
     const [x, z] = POOLS[i % POOLS.length];
-    addSchool(x, z, 14, n, i % 3 === 1 ? 1 : 0, 0.2, 0.8);
+    addSchool(x, z, 14, n, i % 3 === 1 ? 1 : 0, 0.38, 0.9);
   });
-  for (let i = 0; i < counts.big; i++) addSchool(LAKE.x, LAKE.z, LAKE.r * 0.75, 1, 2, 0.75, 0.45);
+  for (let i = 0; i < counts.big; i++) addSchool(LAKE.x, LAKE.z, LAKE.r * 0.75, 1, 2, 1.2, 0.5);
 
   const N = fish.length;
   const geo = fishGeometry();
@@ -689,33 +689,6 @@ function layWreck(g: Grid, geos: Record<string, THREE.BufferGeometry>) {
 
 // ---------------------------------------------------------------- shafts and drifting motes
 
-function createShafts(n: number) {
-  const LEN = 11;
-  const geo = new THREE.CylinderGeometry(1, 1, LEN, 10, 1, true).translate(0, -LEN / 2, 0);
-  const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
-  const view = normalize(cameraPosition.sub(positionWorld));
-  const edge = pow(abs(view.dot(normalWorld)), 1.6);
-  const along = uv().y;
-  const ends = smoothstep(0.0, 0.7, along).mul(smoothstep(1.0, 0.92, along));
-  const shimmer = sin(time.mul(0.7).add(positionWorld.x.mul(0.5)).add(positionWorld.z.mul(0.3))).mul(0.3).add(0.7);
-  const far = smoothstep(40.0, 15.0, length(positionWorld.sub(cameraPosition)));
-  mat.colorNode = vec3(0.45, 0.85, 0.75).mul(edge.mul(ends).mul(shimmer).mul(far).mul(U.under).mul(U.light).mul(0.022));
-  const mesh = new THREE.InstancedMesh(geo, mat, n);
-  const r = rng(77);
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0.28, -1, 0.18).normalize());
-  const m4 = new THREE.Matrix4();
-  for (let i = 0; i < n; i++) {
-    const a = r() * Math.PI * 2;
-    const d = Math.sqrt(r()) * LAKE.r * 0.6;
-    const w = 0.35 + r() * 0.9;
-    m4.compose(new THREE.Vector3(LAKE.x + Math.cos(a) * d, WATER_Y, LAKE.z + Math.sin(a) * d), q, new THREE.Vector3(w, 1, w));
-    mesh.setMatrixAt(i, m4);
-  }
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 5;
-  return mesh;
-}
-
 function createMotes(count: number) {
   const pos = new Float32Array(count * 3);
   const r = rng(91);
@@ -778,9 +751,9 @@ export function createUnderwater(opts: { heightAt(x: number, z: number): number;
   add(bed, bed.geometry.index!.count / 3);
 
   const fish = createFish(g, {
-    lake: [28, 24, 20].map((n) => Math.max(6, Math.round(n * k))),
+    lake: [30, 26, 24, 22, 18].map((n) => Math.max(6, Math.round(n * k))),
     river: Array.from({ length: low ? 5 : 10 }, (_, i) => Math.max(5, Math.round((10 + (i % 3) * 4) * k))),
-    big: low ? 3 : 6,
+    big: low ? 5 : 10,
   });
   add(fish.mesh, fish.tris);
 
@@ -840,7 +813,7 @@ export function createUnderwater(opts: { heightAt(x: number, z: number): number;
   });
   // waterweed in the river and the lake's shelves, kelp-like ribbons standing tall in the deep lake
   const weedSpots = place(Math.round(1200 * k), -6, -0.45).filter((s) => Math.hypot(s.x - WRECK.x, s.z - WRECK.z) > 6);
-  const kelpSpots = place(Math.round(170 * k), -9.5, -3.5, { x: LAKE.x, z: LAKE.z, r: LAKE.r * 0.85 }).filter((s) => Math.hypot(s.x - WRECK.x, s.z - WRECK.z) > 9);
+  const kelpSpots = place(Math.round(260 * k), -16.5, -3.5, { x: LAKE.x, z: LAKE.z, r: LAKE.r * 0.85 }).filter((s) => Math.hypot(s.x - WRECK.x, s.z - WRECK.z) > 9);
   plantMesh(ribbonGeometry(), [...weedSpots, ...kelpSpots], (s, i) => {
     const kelp = i >= weedSpots.length;
     const room = -s.y - 0.4;
@@ -853,7 +826,7 @@ export function createUnderwater(opts: { heightAt(x: number, z: number): number;
   const lilies: { x: number; z: number; y: number }[] = [];
   for (const c of place(Math.round(30 * k), -1.8, -0.35)) lilies.push(...place(7, -2, -0.3, { x: c.x, z: c.z, r: 1.6 }));
   plantMesh(lilyGeometry(), lilies, () => {
-    const s = 0.12 + r() * 0.13;
+    const s = 0.3 + r() * 0.3;
     return { s: new THREE.Vector3(s, 1, s), y: WATER_Y + 0.012, c: col.setRGB(0.16 + r() * 0.06, 0.34 + r() * 0.1, 0.07).clone(), sway: 0, tilt: 0 };
   });
 
@@ -864,11 +837,11 @@ export function createUnderwater(opts: { heightAt(x: number, z: number): number;
     type Spot = { x: number; z: number; y: number; s: number; c: THREE.Color; flat: number };
     const pebbles: Spot[] = [];
     const stones: Spot[] = [];
-    for (const s of place(Math.round(2600 * k), -9.5, -0.1)) pebbles.push({ ...s, s: 0.04 + r() ** 2 * 0.14, c: col.setRGB(0.95 + r() * 0.5, 0.82 + r() * 0.4, 0.62 + r() * 0.3).clone(), flat: 0.9 });
-    for (const s of place(Math.round(280 * k), -9.5, -0.2)) stones.push({ ...s, s: 0.25 + r() ** 2 * 0.7, c: col.setRGB(1.0 + r() * 0.3, 0.88 + r() * 0.25, 0.72 + r() * 0.2).clone(), flat: 1 });
-    for (const s of place(14, -9.5, -4, { x: LAKE.x, z: LAKE.z, r: LAKE.r })) if (Math.hypot(s.x - WRECK.x, s.z - WRECK.z) > 11) stones.push({ ...s, s: 1 + r() * 1.1, c: col.setRGB(0.85, 0.82, 0.78).clone(), flat: 1.15 });
+    for (const s of place(Math.round(2600 * k), -16.5, -0.1)) pebbles.push({ ...s, s: 0.04 + r() ** 2 * 0.14, c: col.setRGB(0.95 + r() * 0.5, 0.82 + r() * 0.4, 0.62 + r() * 0.3).clone(), flat: 0.9 });
+    for (const s of place(Math.round(320 * k), -16.5, -0.2)) stones.push({ ...s, s: 0.25 + r() ** 2 * 0.7, c: col.setRGB(1.0 + r() * 0.3, 0.88 + r() * 0.25, 0.72 + r() * 0.2).clone(), flat: 1 });
+    for (const s of place(22, -16.5, -4, { x: LAKE.x, z: LAKE.z, r: LAKE.r })) if (Math.hypot(s.x - WRECK.x, s.z - WRECK.z) > 11) stones.push({ ...s, s: 1 + r() * 1.1, c: col.setRGB(0.85, 0.82, 0.78).clone(), flat: 1.15 });
     // moss cushions: low green mounds
-    for (const s of place(Math.round(360 * k), -9.5, -0.4)) stones.push({ ...s, s: 0.15 + r() * 0.3, c: col.setRGB(0.35, 0.75, 0.22).clone(), flat: 0.35 });
+    for (const s of place(Math.round(480 * k), -16.5, -0.4)) stones.push({ ...s, s: 0.15 + r() * 0.3, c: col.setRGB(0.35, 0.75, 0.22).clone(), flat: 0.35 });
     // pebbles are coarse, stones smoother: two meshes, one material
     for (const [list, detail] of [[pebbles, 0], [stones, 1]] as const) {
       const geo = stoneGeometry(detail);
@@ -891,7 +864,6 @@ export function createUnderwater(opts: { heightAt(x: number, z: number): number;
     add(wreck, wreckGeo.index!.count / 3);
 
     if (fx) {
-      add(createShafts(12), 12 * 20);
       add(createMotes(1400), 1400 * 2);
     }
   })();
