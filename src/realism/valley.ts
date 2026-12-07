@@ -6,7 +6,7 @@ import { fbm, rng } from '../world/noise';
 import { Colliders } from '../world/colliders';
 import { createWildlife } from '../world/wildlife';
 import type { Env } from '../world/env';
-import { quality } from '../engine/quality';
+import { alphaToCoverage, quality } from '../engine/quality';
 import { postMood } from '../engine/post';
 import { createMeadow } from './meadow';
 import { createForest } from './forest';
@@ -575,7 +575,7 @@ async function ferns(scene: THREE.Scene, heightAt: (x: number, z: number) => num
     const src = mesh.material as THREE.MeshStandardMaterial;
     const m = new THREE.MeshStandardNodeMaterial({ map: src.map, normalMap: src.normalMap, roughnessMap: src.roughnessMap, metalness: 0, roughness: 1, side: THREE.DoubleSide });
     m.alphaTest = 0.45;
-    m.alphaToCoverage = true;
+    m.alphaToCoverage = alphaToCoverage();
     const h = positionLocal.y.div(b.max.y - b.min.y).clamp(0, 1.5);
     const amt = sin(time.mul(1.3).add(positionWorld.x.mul(0.2))).mul(0.06).add(0.04).mul(h.mul(h)).mul(0.35);
     m.positionNode = positionLocal.add(vec3(windDir.x.mul(amt), 0, windDir.y.mul(amt)));

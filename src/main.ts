@@ -39,6 +39,8 @@ async function enter(heading: string, make: () => void | Promise<void>) {
   await nextPaint();
   await make();
   await loader.idle();
+  // a big sky photograph on a slow connection can outlast the idle wait; give it up to two minutes
+  await Promise.race([app.ready(), new Promise((r) => setTimeout(r, 120_000))]);
   await app.prepare();
   await loader.hide();
   busy = false;

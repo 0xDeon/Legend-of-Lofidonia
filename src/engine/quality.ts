@@ -83,6 +83,12 @@ export const RANGES: { key: keyof Quality; label: string; min: number; max: numb
   { key: 'shadowDistance', label: 'Shadow distance', min: 0.4, max: 1.6, step: 0.05 },
 ];
 
+/**
+ * Alpha to coverage cuts leaf and grass cards out with the multisample mask; with MSAA off there is no
+ * mask, the cut-out is lost and each card's (often white) transparent texels show. Off without MSAA.
+ */
+export const alphaToCoverage = () => current.msaa > 1;
+
 const KEY = 'lophidonia.quality';
 type Saved = { preset: PresetName | 'custom'; custom?: Partial<Quality> };
 

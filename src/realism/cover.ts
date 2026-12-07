@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { alphaToCoverage } from '../engine/quality';
 import { gltfLoader } from '../engine/gltf';
 import {
   attribute, cameraPosition, cos, float, fract, length, mix, mx_noise_float, normalGeometry, normalLocal, positionGeometry, positionLocal, sin, smoothstep, step, texture, time, uv, vec2, vec3, vec4,
@@ -120,7 +121,7 @@ function plantMaterial(src: THREE.MeshStandardMaterial, hRef: number, kind: Cove
 
   const m = new THREE.MeshStandardNodeMaterial({ map: src.map, normalMap: src.normalMap, roughnessMap: src.roughnessMap, metalness: 0, roughness: 1, side: THREE.DoubleSide });
   m.alphaTest = 0.45;
-  m.alphaToCoverage = true;
+  m.alphaToCoverage = alphaToCoverage();
   const setupPosition = m.setupPosition.bind(m);
   m.setupPosition = (builder) => {
     positionLocal.assign(rotated.mul(size).add(vec3(xz.x, y.sub(0.03), xz.y)));

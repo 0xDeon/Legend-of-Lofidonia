@@ -889,6 +889,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   return {
     scene,
     camera,
+    // the loading screen stays up until the sky (and so the light) is in
+    ready: valley.skyReady,
     update(dt, t) {
       now = t;
       if (remotes) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { alphaToCoverage } from '../engine/quality';
 import { gltfLoader } from '../engine/gltf';
 import {
   unpackRGBToNormal, packNormalToRGB, float, mix, mrt, mx_noise_float, normalView, output, pass, positionGeometry, positionLocal, positionWorld, renderOutput, sample, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, length, screenUV,
@@ -118,7 +119,7 @@ function plantMaterial(src: THREE.MeshStandardMaterial, heightRef: number, flex:
   m.side = THREE.DoubleSide;
   m.alphaTest = 0.45;
   m.transparent = false;
-  m.alphaToCoverage = true;
+  m.alphaToCoverage = alphaToCoverage();
   const h = positionGeometry.y.div(heightRef).clamp(0, 1.5);
   const flutter = sin(time.mul(4.7).add(wp2.x.mul(1.3)).add(wp2.y.mul(0.9))).mul(0.07);
   const amt = gust.mul(0.5).add(0.06).add(flutter).mul(h.mul(h)).mul(flex);

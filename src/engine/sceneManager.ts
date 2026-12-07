@@ -7,11 +7,13 @@ export interface GameView {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   update(dt: number, t: number): void;
+  /** Settles once the view has what it needs to be shown (the game: its sky). */
+  ready?: Promise<unknown>;
   resize?(width: number, height: number): void;
   dispose(): void;
 }
 
-export type App = { setView(v: GameView): void; prepare(): Promise<void> };
+export type App = { setView(v: GameView): void; prepare(): Promise<void>; ready(): Promise<unknown> };
 
 export function createApp(container: HTMLElement): App {
   // post-processing (occlusion, bloom, grading) unless turned off with ?post=0
@@ -178,6 +180,9 @@ export function createApp(container: HTMLElement): App {
       resize();
     },
     /** Compile every shader in the current view and draw a few frames, so nothing pops in later. */
+    ready() {
+      return view?.ready?.catch(() => {}) ?? Promise.resolve();
+    },
     async prepare() {
       await ready;
       if (!view) return;

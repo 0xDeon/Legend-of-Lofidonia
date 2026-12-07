@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { alphaToCoverage } from '../engine/quality';
 import { Tree } from '@dgreenheck/ez-tree';
 import {
   attribute, cos, cross, dot, float, fwidth, length, log2, max, mix, mx_noise_float, faceDirection, normalViewGeometry, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec3, vec4,
@@ -349,7 +350,7 @@ function leafMaterial(src: THREE.MeshPhongMaterial, modelH: number, o: LeafOpts)
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, metalness: 0, roughness: 0.75 });
   m.alphaTest = src.alphaTest || 0.5;
   const DBG = new URLSearchParams(location.search);
-  m.alphaToCoverage = DBG.get('a2c') !== '0';
+  m.alphaToCoverage = alphaToCoverage() && DBG.get('a2c') !== '0';
   const map = o.leaves?.map ?? src.map!;
   const tex = texture(map, uv());
   // mipmaps average sparse alpha below the cutoff, so far crowns go bare: scale alpha back up per mip level
@@ -476,7 +477,7 @@ function bakeImpostor(renderer: THREE.WebGPURenderer, parts: [THREE.BufferGeomet
   const mat = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, metalness: 0, roughness: 0.85 });
   mat.map = rt.texture;
   mat.alphaTest = 0.4;
-  mat.alphaToCoverage = true;
+  mat.alphaToCoverage = alphaToCoverage();
   translucent(mat, 0.35, 4, 0.2);
   return { geo, mat };
 }
