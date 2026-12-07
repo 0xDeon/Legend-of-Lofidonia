@@ -95,6 +95,8 @@ export type Drive = {
   airborne: boolean;
   /** How much of the pose is the looping gait (1) rather than an attack or emote played over it (0). */
   gait?: number;
+  /** Swimming: the stroke lies along the water, so the torso is left as the clip has it. */
+  swimming?: boolean;
 };
 
 /** Share of the gait clips' chest-against-hips twist that is kept: the library jog swings the shoulders ±38°. */
@@ -162,7 +164,7 @@ export function createSecondaryMotion(model: THREE.Object3D, seed: number) {
 
       // posture: library clips (mutant, great-weapon, sprint) bend far forward; pull the torso back toward a
       // natural lean for this speed, keeping a little of the clip's own character
-      if (pelvis && head && !d.airborne) {
+      if (pelvis && head && !d.airborne && !d.swimming) {
         const target = THREE.MathUtils.degToRad(4 + 12 * Math.min(1, d.speed / 9));
         for (let pass = 0; pass < 3; pass++) {
           model.updateMatrixWorld(true);

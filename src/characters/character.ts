@@ -480,7 +480,9 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   const climbUpAction = action('Climb_Up');
   const climbHangAction = action('Climb_Hang') ?? climbUpAction;
 
+  let swimming = false;
   function play(kind: ClipKind, rate = 1) {
+    swimming = kind === 'swim';
     if (lockAction || climbMove) return;
     if (emoteAction) {
       if (kind === 'idle') return;
@@ -891,6 +893,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
       for (const f of furs) f.update(furT);
       mixer.update(dt);
       drive.gait = 1 - overlayW;
+      drive.swimming = swimming;
       if (!death.active) secondary?.apply(dt, drive);
       if (climbFrame && climbRig) climbRig.apply(climbFrame, climbMove ? 0.6 : 1);
       else if (!death.active) aimRig?.apply(aimFrame, dt);

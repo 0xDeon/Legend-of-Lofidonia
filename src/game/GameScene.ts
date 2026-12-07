@@ -779,6 +779,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let region = '';
 
   const focus = new THREE.Vector3();
+  /** Swimming along the surface the body lies flat, so it rides higher than when treading water. */
+  let swimLift = 0;
   let prevYaw = 0;
   let prevSpeed = 0;
   let wasAir = false;
@@ -874,6 +876,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
 
       if (hero) {
         hero.root.position.copy(focus);
+        const liftTo = player.mode === 'swim' && player.speed > 0.5 ? 0.5 * Math.max(0, 1 - player.sink / 0.6) : 0;
+        swimLift += (liftTo - swimLift) * Math.min(1, dt * 4);
+        hero.root.position.y += swimLift;
         hero.root.rotation.order = 'YXZ';
         hero.root.rotation.y = player.yaw;
         if (player.mode === 'climb') {
