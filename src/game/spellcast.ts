@@ -24,6 +24,7 @@ import { softEdge, swingTex, type SpellFx } from './spellFx';
 import type { Destruction } from './destruction';
 import type { Sigils } from './sigils';
 import { spellAudio } from './spellAudio';
+import { gltfLoader } from '../engine/gltf';
 
 type Enemies = ReturnType<typeof createEnemies>;
 type XZ = { x: number; z: number };
@@ -559,27 +560,6 @@ export function createCaster(d: CasterDeps) {
   }
 
   // --- tornado: a whirlwind led about by the aim ---
-  const funnelTex = (() => {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 128;
-    const g = c.getContext('2d')!;
-    for (let i = 0; i < 520; i++) {
-      const x = Math.random() * 256;
-      const y = Math.random() * 128;
-      const l = rnd(30, 120);
-      g.strokeStyle = `rgba(255,255,255,${rnd(0.1, 0.6)})`;
-      g.lineWidth = rnd(1, 4);
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + l, y + rnd(-12, 4));
-      g.stroke();
-    }
-    const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  })();
   // the body of the funnel is solid cloud: streaked light and dark all over, nowhere see-through
   const cloudTex = (() => {
     const c = document.createElement('canvas');
@@ -610,63 +590,43 @@ export function createCaster(d: CasterDeps) {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   })();
-  // the funnel: a tube rebuilt every frame, bending and swaying, ragged in section, wide at the top
-  const RINGS = fx.low ? 14 : 26;
-  const SEG = fx.low ? 14 : 28;
-  const mkFunnel = (c: number, a: number, rep: number, solid: boolean) => {
-    const geo = new THREE.BufferGeometry();
-    const pos = new Float32Array((RINGS + 1) * (SEG + 1) * 3);
-    const uv = new Float32Array((RINGS + 1) * (SEG + 1) * 2);
-    const index: number[] = [];
-    for (let r = 0; r <= RINGS; r++)
-      for (let k = 0; k <= SEG; k++) {
-        uv.set([(k / SEG) * rep, r / RINGS], (r * (SEG + 1) + k) * 2);
-        if (r < RINGS && k < SEG) {
-          const i = r * (SEG + 1) + k;
-          index.push(i, i + SEG + 1, i + 1, i + 1, i + SEG + 1, i + SEG + 2);
-        }
-      }
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geo.setIndex(index);
-    const t = (solid ? cloudTex : funnelTex).clone();
-    t.repeat.set(1, 2);
-    t.needsUpdate = true;
-    const m = new THREE.Mesh(
-      geo,
-      solid
-        ? new THREE.MeshStandardMaterial({ map: t, color: c, roughness: 1, metalness: 0, side: THREE.DoubleSide })
-        : new THREE.MeshBasicMaterial({ map: t, alphaMap: t, color: c, opacity: a, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
-    );
-    m.castShadow = solid && !fx.low;
-    m.visible = false;
-    m.frustumCulled = false;
-    scene.add(m);
-    return m;
-  };
-  /** Lay layer `i` of the funnel out at height `H`, width share `s`, time `t`. */
-  function shapeFunnel(m: THREE.Mesh, i: number, H: number, s: number, t: number) {
-    const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const wide = 1 + i * 0.22;
-    for (let r = 0; r <= RINGS; r++) {
-      const f = r / RINGS;
-      // the column snakes: the higher, the further it swings
-      const sway = 2.6 * f ** 1.3;
-      const cx = Math.sin(f * 2.6 + t * 0.9 + i * 0.4) * sway + Math.sin(t * 0.45) * 1.8 * f;
-      const cz = Math.cos(f * 2.1 + t * 0.7 + i * 0.3) * sway + Math.cos(t * 0.38) * 1.4 * f;
-      const R = (0.5 + 7 * f ** 1.8) * wide * s;
-      for (let k = 0; k <= SEG; k++) {
-        const ang = (k / SEG) * Math.PI * 2;
-        // ragged, never round: lobes that crawl up and round as it turns
-        const rr = R * (1 + 0.22 * Math.sin(ang * 3 + f * 8 - t * 4 + i) + 0.12 * Math.sin(ang * 5 - f * 13 + t * 6));
-        pos.setXYZ(r * (SEG + 1) + k, cx + Math.cos(ang + t * 3) * rr, f * H, cz + Math.sin(ang + t * 3) * rr);
-      }
-    }
-    pos.needsUpdate = true;
-    if (i === 0) m.geometry.computeVertexNormals();
-  }
-  // a solid grey body, a ragged sheath of dust round it, and a thinner skirt of debris further out
-  const funnels = [mkFunnel(0xb0a898, 1, 3, true), mkFunnel(0x7a6c5a, 0.7, 2, false), mkFunnel(0x6a5c4a, 0.45, 4, false)];
+  // the funnel: a modelled tornado ("Tornado" by Ryan Eady Jr, CC BY 4.0, see docs/models.md), made a
+  // unit tall and stood on its foot, playing its own spin, recoloured as cloud and dust
+  const funnel = new THREE.Group();
+  funnel.visible = false;
+  scene.add(funnel);
+  let funnelMixer: THREE.AnimationMixer | null = null;
+  const funnelSpin: THREE.Mesh[] = [];
+  void gltfLoader()
+    .loadAsync('/models/fx/tornado/scene.gltf')
+    .then((gltf) => {
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      root.position.set(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
+      const unit = new THREE.Group();
+      unit.scale.setScalar(1 / size.y);
+      unit.add(root);
+      funnel.add(unit);
+      const tints = [0xf2ece2, 0xe2dacd, 0xfaf5ec];
+      let i = 0;
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        const map = cloudTex.clone();
+        map.repeat.set(2, 3);
+        map.needsUpdate = true;
+        // lit from inside a little too: a storm cloud is never black on its shadow side
+        m.material = new THREE.MeshStandardMaterial({ map, color: tints[i++ % tints.length], emissive: 0x4a443c, emissiveMap: map, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+        m.castShadow = !fx.low;
+        m.frustumCulled = false;
+        funnelSpin.push(m);
+      });
+      funnelMixer = new THREE.AnimationMixer(root);
+      for (const clip of gltf.animations) funnelMixer.clipAction(clip).play();
+    })
+    .catch(() => {});
   let twister: { p: THREE.Vector3; until: number; at: number; tick: number; wind: ReturnType<typeof spellAudio.storm> } | null = null;
   function tornado(p: THREE.Vector3) {
     play(['Spell_Simple_Shoot', 'Punch_Cross'], 1);
@@ -674,7 +634,7 @@ export function createCaster(d: CasterDeps) {
     handSigil(0x9fd0d4, 2.2, 1, 6);
     tower(p, 24, [[34, 0xdfeff2, -2], [20, 0x9fd0d4, 3], [0, 0x9fd0d4, 4]], 2.2, 0.12, 3);
     twister = { p, until: now + SPELLS.tornado.lasts!, at: now, tick: 0, wind: spellAudio.storm('wind') };
-    for (const f of funnels) f.visible = true;
+    funnel.visible = true;
     spellAudio.whoosh(0.5, 1);
     d.shake(0.8);
   }
@@ -696,11 +656,14 @@ export function createCaster(d: CasterDeps) {
     }
     T.p.y = d.ground(T.p.x, T.p.z);
     const H = 40 * s;
-    funnels.forEach((f, i) => {
-      f.position.set(T.p.x, T.p.y - 0.5, T.p.z);
-      shapeFunnel(f, i, H + 0.01, Math.max(0.05, s), now);
-      const m = f.material as THREE.MeshBasicMaterial;
-      m.map!.offset.set(now * (0.5 + i * 0.25) * (i % 2 ? -1 : 1), now * (0.4 + i * 0.2));
+    // it rises out of the ground, spins, and its top leans and swings about as it goes
+    funnel.position.set(T.p.x, T.p.y - 0.5, T.p.z);
+    funnel.scale.set(H * 0.9 * Math.max(0.15, s), H + 0.01, H * 0.9 * Math.max(0.15, s));
+    funnel.rotation.set(Math.sin(now * 0.9) * 0.12, now * 2.4, Math.cos(now * 0.7) * 0.12);
+    funnelMixer?.update(dt);
+    funnelSpin.forEach((m, i) => {
+      const map = (m.material as THREE.MeshStandardMaterial).map!;
+      map.offset.set(now * (0.6 + i * 0.2) * (i % 2 ? -1 : 1), now * 0.35);
     });
     const centre = v.set(T.p.x, T.p.y + 10, T.p.z);
     d.wreck.vortex(centre.clone(), T.p, 18, dt, { pull: 26 * s, swirl: 34 * s, lift: 30 * s, rip: 34 * s, dig: 0.45 });
@@ -727,7 +690,7 @@ export function createCaster(d: CasterDeps) {
     if (left <= 0) {
       T.wind.stop();
       twister = null;
-      for (const f of funnels) f.visible = false;
+      funnel.visible = false;
       fx.smoke(w.set(T.p.x, T.p.y + 4, T.p.z), 16, 6, 0x5a5048);
     }
   }
@@ -1573,7 +1536,7 @@ export function createCaster(d: CasterDeps) {
       for (const b of bolts) scene.remove(b.m, b.core);
       well?.drone.stop();
       twister?.wind.stop();
-      scene.remove(pillar, hole, halo, disc, ...funnels);
+      scene.remove(pillar, hole, halo, disc, funnel);
       for (const b of bolts2) scene.remove(b.m);
       gloom.remove();
       glare.remove();

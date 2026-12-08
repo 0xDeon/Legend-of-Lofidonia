@@ -74,3 +74,8 @@ boat-row-small, sharing `Textures/colormap.png`.
   Creative Commons Zero (CC0), https://creativecommons.org/publicdomain/zero/1.0/ (licence file kept beside the models).
 
 The fish, reeds, waterweed, kelp, lily pads, stones, anchor and amphorae are procedural.
+
+## Spell effects
+
+- Tornado: "Tornado" by Ryan Eady Jr — https://sketchfab.com/3d-models/tornado-16894ef3469c4cf6823ee06689134b67
+  Licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). public/models/fx/tornado; its glowing materials are replaced in game with grey cloud.
