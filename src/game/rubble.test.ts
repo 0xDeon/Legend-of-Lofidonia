@@ -1,4 +1,4 @@
-import { blockGeometry, plankGeometry, rubbleGeometry, rubbleSize, sodGeometry } from './rubble';
+import { blockGeometry, logGeometry, plankGeometry, rubbleGeometry, rubbleSize, shardGeometry, sodGeometry, splinterGeometry } from './rubble';
 
 const radii = (seed: number) => {
   const p = rubbleGeometry(seed).getAttribute('position');
@@ -65,4 +65,43 @@ test('a plank is long and thin', () => {
   geo.computeBoundingBox();
   const b = geo.boundingBox!;
   expect(b.max.z - b.min.z).toBeGreaterThan(4 * (b.max.y - b.min.y));
+});
+
+const extent = (geo: { computeBoundingBox(): void; boundingBox: { max: { x: number; y: number; z: number }; min: { x: number; y: number; z: number } } | null }) => {
+  geo.computeBoundingBox();
+  const b = geo.boundingBox!;
+  return [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].sort((a, c) => a - c);
+};
+
+test('a shard of stone is long and pointed, not a block', () => {
+  const [lo, , hi] = extent(shardGeometry(4));
+  expect(hi).toBeGreaterThan(2.2 * lo);
+  expect(shardGeometry(1).getAttribute('position').array).not.toEqual(shardGeometry(2).getAttribute('position').array);
+});
+
+test('a broken log is bark round its sides and bare wood at its torn ends', () => {
+  const geo = logGeometry(3);
+  const [lo, , hi] = extent(geo);
+  expect(hi).toBeGreaterThan(2 * lo);
+  const n = geo.getAttribute('normal');
+  const c = geo.getAttribute('color');
+  let ends = 0;
+  let sides = 0;
+  for (let i = 0; i < n.count; i++) {
+    const lum = c.getX(i) + c.getY(i) + c.getZ(i);
+    if (Math.abs(n.getZ(i)) > 0.8) {
+      ends++;
+      expect(lum).toBeGreaterThan(1.2);
+    } else if (Math.abs(n.getZ(i)) < 0.3) {
+      sides++;
+      expect(lum).toBeLessThan(1.2);
+    }
+  }
+  expect(ends).toBeGreaterThan(0);
+  expect(sides).toBeGreaterThan(0);
+});
+
+test('a splinter is a thin spike', () => {
+  const [lo, , hi] = extent(splinterGeometry(2));
+  expect(hi).toBeGreaterThan(8 * lo);
 });

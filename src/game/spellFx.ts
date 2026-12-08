@@ -101,33 +101,19 @@ const rendTex = () => {
   return t;
 };
 
-/** A sword's swing: a crescent fat in the middle and sharp at both tips, black through its heart, red at its edges. */
+/** A sword's cut: a straight blade of light, fattest just ahead of its middle and sharp at both tips, black through its heart, red at its edges. */
 export const swingTex = () => {
   const W = 512;
-  const H = 256;
+  const H = 128;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const g = c.getContext('2d')!;
-  // an arc of 140 degrees, thickest in the middle, coming to a point at both tips
-  const cx = W / 2;
-  const cy = 250;
-  const R = 228;
-  const band = (outer: (k: number) => number, inner: (k: number) => number, fill: string, blur = 0) => {
-    const n = 48;
+  const blade = (hh: number, fill: string, blur = 0) => {
     g.beginPath();
-    for (let i = 0; i <= n; i++) {
-      const t = (i / n) * 2 - 1;
-      const a = t * 1.22;
-      const r = R - outer(1 - t * t);
-      g[i ? 'lineTo' : 'moveTo'](cx + Math.sin(a) * r, cy - Math.cos(a) * r);
-    }
-    for (let i = n; i >= 0; i--) {
-      const t = (i / n) * 2 - 1;
-      const a = t * 1.22;
-      const r = R - inner(1 - t * t);
-      g.lineTo(cx + Math.sin(a) * r, cy - Math.cos(a) * r);
-    }
+    g.moveTo(6, H / 2);
+    g.quadraticCurveTo(W * 0.62, H / 2 - hh * 2, W - 6, H / 2);
+    g.quadraticCurveTo(W * 0.62, H / 2 + hh * 2, 6, H / 2);
     g.closePath();
     g.shadowColor = fill;
     g.shadowBlur = blur;
@@ -135,10 +121,10 @@ export const swingTex = () => {
     g.fill();
     g.shadowBlur = 0;
   };
-  const T = 46;
-  band(() => 0, (k) => T * k ** 0.7, 'rgba(255,24,40,0.75)', 16);
-  band((k) => T * 0.06 * k, (k) => T * 0.32 * k ** 0.7, 'rgba(255,196,200,1)');
-  band((k) => T * 0.2 * k, (k) => T * 0.78 * k ** 0.7, 'rgba(0,0,0,1)');
+  blade(24, 'rgba(255,24,40,0.7)', 18);
+  blade(19, 'rgba(255,36,50,1)');
+  blade(16, 'rgba(255,196,200,1)');
+  blade(13, 'rgba(0,0,0,1)');
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -194,13 +180,14 @@ const cutTex = () =>
   });
 
 export type DecalKind = 'scorch' | 'frost' | 'cut';
-export type DebrisKind = 'rock' | 'dirt' | 'ice' | 'gold';
+export type DebrisKind = 'rock' | 'dirt' | 'ice' | 'gold' | 'leaf';
 
 const DEBRIS_COLOURS: Record<DebrisKind, number[]> = {
   rock: [0x6b665e, 0x7a7266, 0x5a554d, 0x8a8174],
   dirt: [0x5b4330, 0x6e5238, 0x4a3626, 0x3f5a2a],
   ice: [0xcdeeff, 0xa8dcff, 0xe8f8ff, 0x8fcbf0],
   gold: [0xffd25a, 0xffe7a0, 0xffb42a, 0xfff2c8],
+  leaf: [0x3f6a2a, 0x557d33, 0x2f5220, 0x6e8f3a],
 };
 
 export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) {
@@ -652,7 +639,7 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
         s.m.position.addScaledVector(s.v, dt);
         // snaps open, then thins away along its length
         const sz = s.size * (1 + s.grow * k);
-        s.m.scale.set(sz * Math.min(1, k * 12), sz * 0.5 * (1 - k * k), 1);
+        s.m.scale.set(sz * Math.min(1, k * 12), sz * 0.25 * (1 - k * k), 1);
         s.m.material.color.setScalar(1.4 + 3 * (1 - k));
       }
 

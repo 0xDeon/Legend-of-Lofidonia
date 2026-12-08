@@ -438,7 +438,7 @@ export function createCaster(d: CasterDeps) {
     pillarAt = now;
     d.wreck.blast(at, R, power, { burn: true });
     d.wreck.blaze(at, R * 0.8, 14);
-    burst(at, R, power, 0xff5a1a, 0xffffff);
+    burst(at, R * 1.6, power, 0xff5a1a, 0xffffff);
     fx.flash(v.set(at.x, at.y + 20, at.z), 0xffffff, 400, 0.4);
     // a mushroom: smoke climbing and spreading at the top
     for (let i = 0; i < 6; i++)
@@ -450,12 +450,12 @@ export function createCaster(d: CasterDeps) {
     const n = fx.low ? 5 : 9;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + rnd(-0.25, 0.25);
-      const rr = R * rnd(0.8, 1.25);
+      const rr = R * rnd(1.1, 1.7);
       const p = new THREE.Vector3(at.x + Math.cos(a) * rr, 0, at.z + Math.sin(a) * rr);
       p.y = d.ground(p.x, p.z);
       after(0.15 + rnd(0, 0.35), () => {
         d.wreck.blast(p, 7, 1.4, { burn: true });
-        burst(p, 6, 1, 0xff6a1a);
+        burst(p, 9, 1.3, 0xff6a1a);
         strike((q) => Math.hypot(q.x - p.x, q.z - p.z) < 7, 60, 10, { x: at.x, z: at.z }, 8);
       });
     }
@@ -944,7 +944,7 @@ export function createCaster(d: CasterDeps) {
   }
 
   // --- sever: held, ten cuts gather round the hero one by one, then all fly at once ---
-  const bladeGeo = new THREE.PlaneGeometry(1.9, 0.95);
+  const bladeGeo = new THREE.PlaneGeometry(2.2, 0.55);
   const bladeMat = new THREE.MeshBasicMaterial({ map: swingTex(), color: new THREE.Color(2.4, 2.4, 2.4), transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
   const blades = Array.from({ length: SEVER_CUTS }, () => {
     const m = new THREE.Mesh(bladeGeo, bladeMat);

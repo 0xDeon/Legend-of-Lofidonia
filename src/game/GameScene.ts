@@ -35,6 +35,7 @@ import { createCaster } from './spellcast';
 import { createSigils } from './sigils';
 import { createDestruction } from './destruction';
 import { SPELLS, SPELL_ORDER, cooldownShare, type SpellId } from './spells';
+import { spellIcon } from './spellIcons';
 import { quality } from '../engine/quality';
 import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
@@ -812,7 +813,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const spellBar = document.createElement('div');
   spellBar.className = 'spell-bar';
   spellBar.innerHTML = SPELL_ORDER.map(
-    (id) => `<div class="spell-slot" data-spell="${id}" style="--c:${SPELLS[id].colour}" title="${SPELLS[id].name}: ${SPELLS[id].description}"><kbd>${SPELLS[id].label}</kbd><span>${SPELLS[id].name}</span><i></i></div>`,
+    (id) => `<div class="spell-slot" data-spell="${id}" style="--c:${SPELLS[id].colour}" title="${SPELLS[id].name}: ${SPELLS[id].description}"><kbd>${SPELLS[id].label}</kbd>${spellIcon(id)}<span>${SPELLS[id].name}</span><i></i></div>`,
   ).join('');
   hud.appendChild(spellBar);
   const spellSlots = SPELL_ORDER.map((id) => ({ id, el: spellBar.querySelector<HTMLElement>(`[data-spell="${id}"]`)!, key: spellBar.querySelector<HTMLElement>(`[data-spell="${id}"] kbd`)! }));

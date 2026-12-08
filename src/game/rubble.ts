@@ -102,3 +102,40 @@ export function rubbleSize(lo: number, hi: number, r = Math.random) {
   if (u < 0.16) return hi * (1 + r() * 1);
   return lo * 0.15 + (hi - lo * 0.15) * r() ** 2.4;
 }
+
+/** A splinter of stone: a long, sharp-ended wedge, the kind that breaks off a struck rock. */
+export function shardGeometry(seed: number) {
+  const r = seeded(seed + 70);
+  const geo = new THREE.OctahedronGeometry(1, 0);
+  jitter(geo, r, 0.3);
+  geo.scale(0.3 + r() * 0.15, 0.22 + r() * 0.12, 1 + r() * 0.45);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** A length of trunk snapped off at both ends: bark round it, bright torn wood where it broke. */
+export function logGeometry(seed: number) {
+  const r = seeded(seed + 90);
+  const geo = new THREE.CylinderGeometry(0.5, 0.55, 2.2 + r() * 0.8, 7, 1).rotateX(Math.PI / 2);
+  jitter(geo, r, 0.16);
+  geo.computeVertexNormals();
+  const n = geo.getAttribute('normal');
+  const c = new Float32Array(n.count * 3);
+  const bark = new THREE.Color(0x4a3322);
+  const fresh = new THREE.Color(0xd9b77a);
+  for (let i = 0; i < n.count; i++) (Math.abs(n.getZ(i)) > 0.6 ? fresh : bark).toArray(c, i * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** A splinter of wood: thin, tapering to a point, a little crooked. */
+export function splinterGeometry(seed: number) {
+  const r = seeded(seed + 110);
+  const geo = new THREE.CylinderGeometry(0.012, 0.07 + r() * 0.03, 2, 4, 1).rotateX(Math.PI / 2);
+  jitter(geo, r, 0.04);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}

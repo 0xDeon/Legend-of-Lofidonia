@@ -100,11 +100,14 @@ export function createDeform(base: (x: number, z: number) => number, riverDist: 
      */
     shatter(x: number, z: number, r: number, depth: number, rand: () => number = Math.random) {
       const R = r * 1.4 + CELL;
-      const n = Math.max(5, Math.min(40, Math.round((r * r) / 5)));
+      const n = Math.max(5, Math.min(90, Math.round((r * r) / 3)));
+      // a plate tips by no more than its own share of the depth across its width: broken, never spiked
+      const span = r * 1.25 * Math.sqrt(Math.PI / n);
+      const tip = Math.min(1.3, (depth * 2.4) / span);
       const plates = Array.from({ length: n }, () => {
         const a = rand() * Math.PI * 2;
         const d = Math.sqrt(rand()) * r * 1.25;
-        return { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, lift: (rand() - 0.5) * depth * 1.1, sx: (rand() - 0.5) * 1.7, sz: (rand() - 0.5) * 1.7 };
+        return { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, lift: (rand() - 0.5) * Math.min(depth * 1.1, 2.4), sx: (rand() - 0.5) * tip, sz: (rand() - 0.5) * tip };
       });
       apply(x - R, z - R, x + R, z + R, (px, pz) => {
         const d = Math.hypot(px - x, pz - z);

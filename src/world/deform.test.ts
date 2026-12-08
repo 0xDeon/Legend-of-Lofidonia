@@ -128,3 +128,13 @@ test('a shattered crater sinks the middle but breaks the floor into tilted plate
   expect(shat.height(20, 0)).toBe(5);
   expect(rough(shat)).toBeGreaterThan(rough(plain) * 2);
 });
+
+test('a huge shattered crater breaks into plates, not spikes', () => {
+  let k = 11;
+  const r = () => ((k = (k * 9301 + 49297) % 233280) / 233280);
+  const d = createDeform(flat, noRiver);
+  d.shatter(0, 0, 14, 6, r);
+  let top = -Infinity;
+  for (let z = -18; z <= 18; z++) for (let x = -18; x <= 18; x++) top = Math.max(top, d.height(x, z));
+  expect(top - 5).toBeLessThan(3);
+});
