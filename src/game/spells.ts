@@ -23,15 +23,15 @@ export type SpellDef = {
 };
 
 export const SPELLS: Record<SpellId, SpellDef> = {
-  fire: { name: 'Fire', key: 'KeyZ', label: 'Z', colour: '#ff6a1a', cooldown: 2.5, hold: 1.2, aim: 12, description: 'A bolt of fire that bursts into a firestorm where it lands. Hold to make it bigger. Everything that can burn, burns.' },
+  fire: { name: 'Fire', key: 'KeyZ', label: 'Z', colour: '#ff6a1a', cooldown: 2.5, hold: 1.2, aim: 8, description: 'A bolt of fire that bursts into a firestorm where it lands. Hold to make it bigger. Everything that can burn, burns.' },
   lance: { name: 'Frost Lance', key: 'KeyX', label: 'X', colour: '#9fe6ff', cooldown: 3.5, description: 'A spear of ice that freezes the first foe it hits. Strike a frozen foe to shatter it.' },
   sever: { name: 'Sever', key: 'KeyG', label: 'G', colour: '#ff3b4a', cooldown: 6, hold: 1.5, description: 'Hold: cuts gather round you one by one, ten of them. Let go and all ten fly at once, slicing through everything on their line.' },
   shear: { name: 'Crimson Domain', key: 'KeyY', label: 'Y', colour: '#ff1428', cooldown: 20, description: 'A ring of red runes opens at your feet and the world turns red and black. For five seconds everything inside is cut, hundreds of times, then torn apart by one last storm of great cuts.' },
   eclipse: { name: 'Eclipse', key: 'KeyU', label: 'U', colour: '#b46bff', cooldown: 16, hold: 1.6, description: 'Hold: a crimson star and a blue one are pulled together. Let go and the violet orb they make erases a line through the world.' },
-  explosion: { name: 'Explosion', key: 'KeyI', label: 'I', colour: '#ff4a1c', cooldown: 10, aim: 36, description: 'Circles gather in the sky over where you look, and then nothing there is left standing.' },
-  singularity: { name: 'Singularity', key: 'KeyO', label: 'O', colour: '#a06bff', cooldown: 16, lasts: 5, aim: 30, description: 'A black hole held open over a place. It tears up the ground, trees and houses and takes them in, then throws it all out.' },
-  tornado: { name: 'Tornado', key: 'KeyP', label: 'P', colour: '#9fd0d4', cooldown: 14, lasts: 8, aim: 16, description: 'A whirlwind called down where you look, led about by your aim. It rips up whatever it crosses.' },
-  thunder: { name: 'Thunder', key: 'KeyN', label: 'N', colour: '#9fc4ff', cooldown: 12, aim: 26, description: 'The sky over where you look goes dark, then lightning comes down on it again and again. Each strike blasts the ground and sets it alight.' },
+  explosion: { name: 'Explosion', key: 'KeyI', label: 'I', colour: '#ff4a1c', cooldown: 10, aim: 24, description: 'Circles gather in the sky over where you look, and then nothing there is left standing.' },
+  singularity: { name: 'Singularity', key: 'KeyO', label: 'O', colour: '#a06bff', cooldown: 16, lasts: 5, aim: 20, description: 'A black hole held open over a place. It tears up the ground, trees and houses and takes them in, then throws it all out.' },
+  tornado: { name: 'Tornado', key: 'KeyP', label: 'P', colour: '#9fd0d4', cooldown: 14, lasts: 8, aim: 12, description: 'A whirlwind called down where you look, led about by your aim. It rips up whatever it crosses.' },
+  thunder: { name: 'Thunder', key: 'KeyN', label: 'N', colour: '#9fc4ff', cooldown: 12, aim: 18, description: 'The sky over where you look goes dark, then lightning comes down on it again and again. Each strike blasts the ground and sets it alight.' },
   ascend: { name: 'Ascend', key: 'KeyK', label: 'K', colour: '#ffd25a', cooldown: 40, lasts: 15, description: 'Power up in a blaze of gold: hit harder and move faster for a while.' },
   stillmind: { name: 'Stillmind', key: 'KeyL', label: 'L', colour: '#dfe9ff', cooldown: 45, lasts: 12, description: 'A silver calm: the body slips every blow by itself, and answers each with a counter.' },
 };
@@ -59,7 +59,7 @@ export function dropPoint(me: { x: number; z: number }, at: { x: number; z: numb
 }
 
 /** Firestorm radius (m) for a charge 0..1. */
-export const fireRadius = (charge: number) => 6 + 10 * charge;
+export const fireRadius = (charge: number) => 4 + 7 * charge;
 
 /** Share of full blast damage at `dist` from the centre of a blast of `radius`. */
 export function blastFalloff(dist: number, radius: number) {

@@ -20,7 +20,7 @@ import {
   type Forms,
   type SpellId,
 } from './spells';
-import { softEdge, type SpellFx } from './spellFx';
+import { softEdge, swingTex, type SpellFx } from './spellFx';
 import type { Destruction } from './destruction';
 import type { Sigils } from './sigils';
 import { spellAudio } from './spellAudio';
@@ -196,15 +196,31 @@ export function createCaster(d: CasterDeps) {
     });
   };
   /** The spot under the crosshair a dropped spell lands on: never on your own feet, never past its reach. */
-  const aimAt = (out: THREE.Vector3, max: number) => {
-    const q = dropPoint(d.player(), d.aimPoint(out), 8, max);
+  const camFwd = new THREE.Vector3();
+  const aimAt = (out: THREE.Vector3, max: number, min = 8) => {
+    const p = d.player();
+    d.aimPoint(out);
+    // looking down at your own feet: the circle still starts in front of you, the way you face
+    if (Math.hypot(out.x - p.x, out.z - p.z) < min) {
+      d.camera.getWorldDirection(camFwd).setY(0);
+      if (camFwd.lengthSq() < 1e-4) camFwd.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+      camFwd.normalize();
+      out.set(p.x + camFwd.x * min, 0, p.z + camFwd.z * min);
+    }
+    const q = dropPoint(p, out, min, max);
     return out.set(q.x, d.ground(q.x, q.z), q.z);
   };
+  /** Nearest a circle of `size` may sit: its edge clear of the caster's feet. */
+  const keepOff = (size: number) => Math.max(6, size / 2 + 3);
   const REACH: Partial<Record<SpellId, number>> = { fire: 70, explosion: 90, singularity: 70, tornado: 60, thunder: 90 };
   /** Markers on the ground showing where each held, aimed spell will come down. */
   const marks = new Map<SpellId, { m: THREE.Object3D; at: THREE.Vector3 }>();
+  const markSize = (id: SpellId) => {
+    const held = holding.get(id);
+    return id === 'fire' && held !== undefined ? fireRadius(chargeOf(now - held, SPELLS.fire.hold!)) * 2 : SPELLS[id].aim!;
+  };
   function placeMark(id: SpellId) {
-    const at = aimAt(new THREE.Vector3(), REACH[id]!);
+    const at = aimAt(new THREE.Vector3(), REACH[id]!, keepOff(markSize(id)));
     const m = d.sigils.spawn(at, UP, SPELLS[id].aim!, SPELLS[id].colour, 600, { sides: 6, spin: 1.4, bright: 2.2, seed: 4 });
     marks.set(id, { m, at });
   }
@@ -226,11 +242,31 @@ export function createCaster(d: CasterDeps) {
     m.position.set(at.x, g + Math.min(lift, 3) + 0.15, at.z);
     d.sigils.lay(m, slopeN);
   }
+  /**
+   * A tower of circles over a spot: the top one biggest, each one below it smaller, every one pushed a
+   * little off true and tipped a little, so the stack reads as rising and opening out, never a stiff
+   * column. `layers` from the top down: [height above ground, colour, spin]. Built from the ground up.
+   */
+  function tower(at: THREE.Vector3, top: number, layers: [number, number, number][], life: number, gap = 0.14, seed = 1) {
+    const g = groundTop(at.x, at.z, top * 0.3);
+    const n = layers.length;
+    layers.forEach(([h, colour, spin], i) => {
+      const size = top * (1 - (0.6 * i) / Math.max(1, n - 1));
+      const a = seed * 2.3 + i * 2.1;
+      const off = top * 0.05 * i;
+      const x = at.x + Math.cos(a) * off;
+      const z = at.z + Math.sin(a) * off;
+      const tilt = new THREE.Vector3(Math.cos(a + 1) * 0.12, 1, Math.sin(a + 1) * 0.12).normalize();
+      after((n - 1 - i) * gap, () => {
+        const m = d.sigils.spawn(v.set(x, g + h + 0.1, z), UP, size, colour, life - (n - 1 - i) * gap, { sides: 5 + ((i + seed) % 4), spin, bright: 3, seed: seed + i });
+        if (h > 0) d.sigils.lay(m, tilt);
+      });
+    });
+  }
   function moveMarks() {
     for (const [id, mk] of marks) {
-      aimAt(mk.at, REACH[id]!);
-      const held = holding.get(id);
-      const size = id === 'fire' && held !== undefined ? fireRadius(chargeOf(now - held, SPELLS.fire.hold!)) * 2 : SPELLS[id].aim!;
+      const size = markSize(id);
+      aimAt(mk.at, REACH[id]!, keepOff(size));
       layOnGround(mk.m, mk.at, size);
       d.sigils.resize(mk.m, size);
       const me = d.player();
@@ -371,21 +407,12 @@ export function createCaster(d: CasterDeps) {
   scene.add(pillar);
   let pillarAt = -1;
   function explosion(at: THREE.Vector3) {
-    const R = 18;
+    const R = SPELLS.explosion.aim! / 2;
     play(['Spell_Simple_Shoot', 'Punch_Cross'], 0.8);
     faceDir(aimFlat(w));
-    const top = groundTop(at.x, at.z, R);
     const GATHER = 1.5;
     handSigil(0xff3a1a, 2.6, GATHER + 0.4, 6);
-    d.sigils.spawn(v.set(at.x, top, at.z), UP, R * 2.2, 0xff3a1a, GATHER + 1.2, { sides: 6, spin: 0.5, bright: 3.4, seed: 1 });
-    d.sigils.spawn(v.set(at.x, top + 0.05, at.z), UP, R * 1.4, 0xffffff, GATHER + 1, { sides: 8, spin: -0.8, bright: 2.4, seed: 2 });
-    const sky: [number, number, number, number][] = [
-      [14, R * 1.8, 0xffffff, 0.7],
-      [22, R * 1.5, 0xff3a1a, -0.9],
-      [29, R * 1.2, 0xffffff, 1.1],
-      [35, R * 0.85, 0xff3a1a, -1.4],
-    ];
-    sky.forEach(([h, size, col, spin], i) => after(i * 0.16, () => d.sigils.spawn(v.set(at.x, top + h, at.z), UP, size, col, GATHER + 0.9 - i * 0.16, { sides: 5 + i, spin, bright: 3.2, seed: 3 + i })));
+    tower(at, R * 2.1, [[34, 0xff3a1a, 0.6], [26, 0xffffff, -0.8], [18, 0xff3a1a, 1], [10, 0xffffff, -1.3], [0, 0xff3a1a, 0.5]], GATHER + 1.1, 0.14, 1);
     spellAudio.gather(GATHER, Math.max(0.5, near(at)));
     // light drawn up from the land into the circles while they gather
     const gatherEnd = now + GATHER;
@@ -472,8 +499,7 @@ export function createCaster(d: CasterDeps) {
     faceDir(aimFlat(w));
     handSigil(0xa06bff, 2.4, 1, 7);
     const life = SPELLS.singularity.lasts!;
-    d.sigils.spawn(v.set(foot.x, groundTop(foot.x, foot.z, 16), foot.z), UP, 34, 0x8a4bff, life + 0.6, { sides: 7, spin: 2.4, bright: 3.4, seed: 5 });
-    d.sigils.spawn(v.set(c.x, c.y + 4, c.z), UP, 18, 0xc89aff, life + 0.4, { sides: 9, spin: -3, bright: 2.6, seed: 6 });
+    tower(foot, SPELLS.singularity.aim! * 1.1, [[c.y - foot.y + 5, 0xc89aff, -2.4], [c.y - foot.y - 2, 0x8a4bff, 2], [0, 0x8a4bff, 2.4]], life + 0.5, 0.12, 5);
     well = { c, foot, until: now + life, tick: 0, drone: spellAudio.storm('void'), at: now };
     hole.visible = halo.visible = disc.visible = true;
     fx.flash(c, 0xa06bff, 90, 0.5);
@@ -559,13 +585,30 @@ export function createCaster(d: CasterDeps) {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   })();
-  const funnelGeo = new THREE.CylinderGeometry(1, 0.12, 1, 40, 12, true).translate(0, 0.5, 0);
+  // the funnel: a tube rebuilt every frame, bending and swaying, ragged in section, wide at the top
+  const RINGS = fx.low ? 14 : 26;
+  const SEG = fx.low ? 14 : 28;
   const mkFunnel = (c: number, a: number, rep: number, dust: boolean) => {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array((RINGS + 1) * (SEG + 1) * 3);
+    const uv = new Float32Array((RINGS + 1) * (SEG + 1) * 2);
+    const index: number[] = [];
+    for (let r = 0; r <= RINGS; r++)
+      for (let k = 0; k <= SEG; k++) {
+        uv.set([(k / SEG) * rep, r / RINGS], (r * (SEG + 1) + k) * 2);
+        if (r < RINGS && k < SEG) {
+          const i = r * (SEG + 1) + k;
+          index.push(i, i + SEG + 1, i + 1, i + 1, i + SEG + 1, i + SEG + 2);
+        }
+      }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(index);
     const t = funnelTex.clone();
-    t.repeat.set(rep, 1.5);
+    t.repeat.set(1, 2);
     t.needsUpdate = true;
     const m = new THREE.Mesh(
-      funnelGeo,
+      geo,
       dust
         ? new THREE.MeshBasicMaterial({ map: t, alphaMap: t, color: c, opacity: a, transparent: true, depthWrite: false, side: THREE.DoubleSide })
         : new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(c).multiplyScalar(a), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }),
@@ -575,14 +618,33 @@ export function createCaster(d: CasterDeps) {
     scene.add(m);
     return m;
   };
-  const funnels = [mkFunnel(0x4a4038, 0.9, 3, true), mkFunnel(0x6a5c4c, 0.8, 2, true), mkFunnel(0xc8d8e0, 0.22, 4, false)];
+  /** Lay layer `i` of the funnel out at height `H`, width share `s`, time `t`. */
+  function shapeFunnel(m: THREE.Mesh, i: number, H: number, s: number, t: number) {
+    const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const wide = 1 + i * 0.22;
+    for (let r = 0; r <= RINGS; r++) {
+      const f = r / RINGS;
+      // the column snakes: the higher, the further it swings
+      const sway = 2.6 * f ** 1.3;
+      const cx = Math.sin(f * 2.6 + t * 0.9 + i * 0.4) * sway + Math.sin(t * 0.45) * 1.8 * f;
+      const cz = Math.cos(f * 2.1 + t * 0.7 + i * 0.3) * sway + Math.cos(t * 0.38) * 1.4 * f;
+      const R = (0.5 + 7 * f ** 1.8) * wide * s;
+      for (let k = 0; k <= SEG; k++) {
+        const ang = (k / SEG) * Math.PI * 2;
+        // ragged, never round: lobes that crawl up and round as it turns
+        const rr = R * (1 + 0.22 * Math.sin(ang * 3 + f * 8 - t * 4 + i) + 0.12 * Math.sin(ang * 5 - f * 13 + t * 6));
+        pos.setXYZ(r * (SEG + 1) + k, cx + Math.cos(ang + t * 3) * rr, f * H, cz + Math.sin(ang + t * 3) * rr);
+      }
+    }
+    pos.needsUpdate = true;
+  }
+  const funnels = [mkFunnel(0x7a6c5a, 0.85, 3, true), mkFunnel(0xc4beb4, 0.6, 2, true), mkFunnel(0xe8f0f2, 0.38, 4, false)];
   let twister: { p: THREE.Vector3; until: number; at: number; tick: number; wind: ReturnType<typeof spellAudio.storm> } | null = null;
   function tornado(p: THREE.Vector3) {
     play(['Spell_Simple_Shoot', 'Punch_Cross'], 1);
     faceDir(aimFlat(w));
     handSigil(0x9fd0d4, 2.2, 1, 6);
-    d.sigils.spawn(v.set(p.x, groundTop(p.x, p.z, 10), p.z), UP, 22, 0x9fd0d4, 1.8, { sides: 6, spin: 4, bright: 3 });
-    d.sigils.spawn(v.set(p.x, p.y + 34, p.z), UP, 30, 0xdfeff2, 2.2, { sides: 8, spin: -2, bright: 2.2 });
+    tower(p, 24, [[34, 0xdfeff2, -2], [20, 0x9fd0d4, 3], [0, 0x9fd0d4, 4]], 2.2, 0.12, 3);
     twister = { p, until: now + SPELLS.tornado.lasts!, at: now, tick: 0, wind: spellAudio.storm('wind') };
     for (const f of funnels) f.visible = true;
     spellAudio.whoosh(0.5, 1);
@@ -607,11 +669,10 @@ export function createCaster(d: CasterDeps) {
     T.p.y = d.ground(T.p.x, T.p.z);
     const H = 40 * s;
     funnels.forEach((f, i) => {
-      f.position.set(T.p.x + Math.sin(now * 2 + i) * 0.6, T.p.y - 0.5, T.p.z + Math.cos(now * 2.3 + i) * 0.6);
-      f.scale.set((9 - i * 1.5) * Math.max(0.05, s), H + 0.01, (9 - i * 1.5) * Math.max(0.05, s));
-      f.rotation.y = now * (5 + i * 1.6) * (i % 2 ? -0.6 : 1);
+      f.position.set(T.p.x, T.p.y - 0.5, T.p.z);
+      shapeFunnel(f, i, H + 0.01, Math.max(0.05, s), now);
       const m = f.material as THREE.MeshBasicMaterial;
-      m.map!.offset.y = now * (0.4 + i * 0.2);
+      m.map!.offset.set(now * (0.5 + i * 0.25) * (i % 2 ? -1 : 1), now * (0.4 + i * 0.2));
     });
     const centre = v.set(T.p.x, T.p.y + 10, T.p.z);
     d.wreck.vortex(centre.clone(), T.p, 18, dt, { pull: 26 * s, swirl: 34 * s, lift: 30 * s, rip: 34 * s, dig: 0.45 });
@@ -625,7 +686,7 @@ export function createCaster(d: CasterDeps) {
       const wr = rr + y * 0.22;
       fx.mote(w.set(T.p.x + Math.cos(a) * wr, T.p.y + y, T.p.z + Math.sin(a) * wr), new THREE.Vector3(-Math.sin(a) * 16, rnd(4, 10), Math.cos(a) * 16), 0.7, rnd(0.4, 1.2), i % 3 ? 0x8a7a68 : 0xb8c8c8, 0, 0.2, 0.6);
     }
-    if (Math.random() < dt * 8) fx.smoke(w.set(T.p.x + rnd(-4, 4), T.p.y + 0.5, T.p.z + rnd(-4, 4)), 2, 4, 0x5a5048);
+    if (Math.random() < dt * 2.5) fx.smoke(w.set(T.p.x + rnd(-3, 3), T.p.y + 0.3, T.p.z + rnd(-3, 3)), 1, 3, 0x6a6052);
     if (Math.random() < dt * 6) fx.debris(w.set(T.p.x, T.p.y + 0.5, T.p.z), 4, 10, Math.random() < 0.5 ? 'dirt' : 'rock', { up: 2, size: 0.3 });
     const me = d.player();
     d.shake(Math.max(0, 0.35 * s * (1 - Math.hypot(me.x - T.p.x, me.z - T.p.z) / 40)));
@@ -827,7 +888,7 @@ export function createCaster(d: CasterDeps) {
     const R = SPELLS.thunder.aim! / 2;
     play(['Spell_Simple_Shoot', 'Punch_Cross'], 0.9);
     handSigil(0x9fc4ff, 2.4, 1.2, 6);
-    d.sigils.spawn(v.set(at.x, groundTop(at.x, at.z, R), at.z), UP, R * 2.4, 0x8fb4ff, 4.5, { sides: 6, spin: 0.8, bright: 2.2, seed: 9 });
+    d.sigils.spawn(v.set(at.x, groundTop(at.x, at.z, R), at.z), UP, R * 2, 0x8fb4ff, 4.5, { sides: 6, spin: 0.8, bright: 2.2, seed: 9 });
     const n = fx.low ? 6 : 11;
     const total = 1.2 + n * 0.2 + 0.6;
     gloomUntil = now + total;
@@ -883,8 +944,8 @@ export function createCaster(d: CasterDeps) {
   }
 
   // --- sever: held, ten cuts gather round the hero one by one, then all fly at once ---
-  const bladeGeo = new THREE.TorusGeometry(0.75, 0.035, 3, 18, Math.PI * 0.85);
-  const bladeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff3b4a).multiplyScalar(2.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const bladeGeo = new THREE.PlaneGeometry(1.9, 0.95);
+  const bladeMat = new THREE.MeshBasicMaterial({ map: swingTex(), color: new THREE.Color(2.4, 2.4, 2.4), transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
   const blades = Array.from({ length: SEVER_CUTS }, () => {
     const m = new THREE.Mesh(bladeGeo, bladeMat);
     m.visible = false;
@@ -968,7 +1029,11 @@ export function createCaster(d: CasterDeps) {
     sweep.set(Math.cos(yaw), rnd(-0.55, 0.55), Math.sin(yaw)).normalize();
     const len = big ? rnd(30, 52) : Math.random() < 0.08 ? rnd(18, 30) : rnd(4, 15);
     const from = v.set(x, y, z).addScaledVector(sweep, -len / 2);
-    fx.rend(from, sweep, len, big ? rnd(1, 1.6) : rnd(0.35, 0.85), big ? rnd(0.5, 0.7) : rnd(0.22, 0.4), big ? 0.08 : rnd(0.03, 0.06));
+    if (!big && Math.random() < 0.55) {
+      // a sword's swing, any way up
+      const edge = w.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1));
+      fx.cut(v.set(x, y, z), sweep, edge.cross(sweep).normalize(), Math.min(len, rnd(4, 11)), rnd(0.25, 0.4), 0, 0.5);
+    } else fx.rend(from, sweep, len, big ? rnd(1, 1.6) : rnd(0.35, 0.85), big ? rnd(0.5, 0.7) : rnd(0.22, 0.4), big ? 0.08 : rnd(0.03, 0.06));
     return { x, y, z, len };
   }
   function shear() {
@@ -1190,7 +1255,7 @@ export function createCaster(d: CasterDeps) {
       const mk = marks.get(id);
       marks.delete(id);
       if (mk) d.sigils.end(mk.m);
-      const at = mk?.at ?? aimAt(new THREE.Vector3(), REACH[id] ?? 60);
+      const at = mk?.at ?? aimAt(new THREE.Vector3(), REACH[id] ?? 60, keepOff(SPELLS[id].aim ?? 8));
       if (id === 'fire') castFire(k, at);
       else if (id === 'eclipse') fireEclipse(k);
       else if (id === 'sever') sever();
@@ -1383,8 +1448,7 @@ export function createCaster(d: CasterDeps) {
         if (!c.flown) {
           c.p.set(me.x, me.y + (c.h ?? rnd(0.6, 1.8)), me.z).addScaledVector(c.dir, 1);
           const tilt = rnd(-1.2, 1.2);
-          fx.slash(c.p.clone(), c.dir, new THREE.Vector3(c.dir.z, tilt, -c.dir.x), i % 2 ? 0xff3b4a : 0xffffff, rnd(3.6, 4.6), SEVER_RANGE / SEVER_SPEED, SEVER_SPEED, 0.8);
-          fx.rend(c.p.clone().addScaledVector(c.dir, -2), c.dir.clone().applyAxisAngle(c.dir.clone().cross(UP).normalize(), tilt * 0.25), rnd(14, 22), rnd(0.5, 0.8), 0.45, 0.06);
+          fx.cut(c.p.clone(), c.dir, new THREE.Vector3(c.dir.z, tilt, -c.dir.x), rnd(4.2, 5.4), SEVER_RANGE / SEVER_SPEED, SEVER_SPEED, 0.6);
           spellAudio.whoosh(rnd(1.1, 1.6), 0.7);
           c.flown = 0.001;
         }

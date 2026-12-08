@@ -101,6 +101,49 @@ const rendTex = () => {
   return t;
 };
 
+/** A sword's swing: a crescent fat in the middle and sharp at both tips, black through its heart, red at its edges. */
+export const swingTex = () => {
+  const W = 512;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  // an arc of 140 degrees, thickest in the middle, coming to a point at both tips
+  const cx = W / 2;
+  const cy = 250;
+  const R = 228;
+  const band = (outer: (k: number) => number, inner: (k: number) => number, fill: string, blur = 0) => {
+    const n = 48;
+    g.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const t = (i / n) * 2 - 1;
+      const a = t * 1.22;
+      const r = R - outer(1 - t * t);
+      g[i ? 'lineTo' : 'moveTo'](cx + Math.sin(a) * r, cy - Math.cos(a) * r);
+    }
+    for (let i = n; i >= 0; i--) {
+      const t = (i / n) * 2 - 1;
+      const a = t * 1.22;
+      const r = R - inner(1 - t * t);
+      g.lineTo(cx + Math.sin(a) * r, cy - Math.cos(a) * r);
+    }
+    g.closePath();
+    g.shadowColor = fill;
+    g.shadowBlur = blur;
+    g.fillStyle = fill;
+    g.fill();
+    g.shadowBlur = 0;
+  };
+  const T = 46;
+  band(() => 0, (k) => T * k ** 0.7, 'rgba(255,24,40,0.75)', 16);
+  band((k) => T * 0.06 * k, (k) => T * 0.32 * k ** 0.7, 'rgba(255,196,200,1)');
+  band((k) => T * 0.2 * k, (k) => T * 0.78 * k ** 0.7, 'rgba(0,0,0,1)');
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+
 const scorchTex = () =>
   canvasTex(128, (g, s) => {
     const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
@@ -302,6 +345,17 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
   });
   let nextSlash = 0;
 
+  // --- swings: red sword cuts with a black heart (normal blending, so the black shows) ---
+  const swing = swingTex();
+  const swings: S[] = Array.from({ length: low ? 24 : 64 }, () => {
+    const m = new THREE.Mesh(slashGeo, new THREE.MeshBasicMaterial({ map: swing, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    m.visible = false;
+    m.renderOrder = 12;
+    scene.add(m);
+    return { m, at: 0, secs: 0.3, on: false, v: new THREE.Vector3(), size: 1, grow: 0, c: new THREE.Color() };
+  });
+  let nextSwing = 0;
+
   // --- rends: straight red cuts with a black core, drawn across in a blink, then closing up ---
   const RENDS = low ? 70 : 240;
   const rendMesh = new THREE.InstancedMesh(
@@ -439,6 +493,24 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
       d.m.scale.set(size, 1, size * len);
       d.m.visible = true;
     },
+    /** A red-and-black sword cut: like `slash`, bulging along `dir` with its edge along `edge`. */
+    cut(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, size: number, secs: number, speed = 0, grow = 0.4) {
+      const s = swings[nextSwing++ % swings.length];
+      s.on = true;
+      s.at = now;
+      s.secs = secs;
+      s.size = size;
+      s.grow = grow;
+      s.v.copy(dir).multiplyScalar(speed);
+      bx.copy(edge).normalize();
+      by.copy(dir).normalize();
+      bz.crossVectors(bx, by).normalize();
+      bx.crossVectors(by, bz).normalize();
+      basis.makeBasis(bx, by, bz);
+      s.m.quaternion.setFromRotationMatrix(basis);
+      s.m.position.copy(at);
+      s.m.visible = true;
+    },
     /** A straight red cut with a black core from `from` along unit `dir`, `len` long, drawn in `drawn` secs, gone after `secs`. */
     rend(from: THREE.Vector3, dir: THREE.Vector3, len: number, w: number, secs: number, drawn = 0.05) {
       const r = rends[nextRend++ % RENDS];
@@ -569,6 +641,21 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
         } else if (age > d.lasts - 8) d.m.material.opacity = d.opacity * (d.lasts - age) / 8;
       }
 
+      for (const s of swings) {
+        if (!s.on) continue;
+        const k = (now - s.at) / s.secs;
+        if (k >= 1) {
+          s.on = false;
+          s.m.visible = false;
+          continue;
+        }
+        s.m.position.addScaledVector(s.v, dt);
+        // snaps open, then thins away along its length
+        const sz = s.size * (1 + s.grow * k);
+        s.m.scale.set(sz * Math.min(1, k * 12), sz * 0.5 * (1 - k * k), 1);
+        s.m.material.color.setScalar(1.4 + 3 * (1 - k));
+      }
+
       for (const s of slashes) {
         if (!s.on) continue;
         const k = (now - s.at) / s.secs;
@@ -584,7 +671,7 @@ export function createSpellFx(scene: THREE.Scene, ground: Ground, low: boolean) 
       }
     },
     dispose() {
-      scene.remove(glow.mesh, smoke.mesh, debrisMesh, ...rings.map((r) => r.m), ...lights.map((l) => l.l), ...decals.map((d) => d.m), ...slashes.map((s) => s.m), rendMesh);
+      scene.remove(glow.mesh, smoke.mesh, debrisMesh, ...rings.map((r) => r.m), ...lights.map((l) => l.l), ...decals.map((d) => d.m), ...slashes.map((s) => s.m), ...swings.map((s) => s.m), rendMesh);
     },
   };
   return api;

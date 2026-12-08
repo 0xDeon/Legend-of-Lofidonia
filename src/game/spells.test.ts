@@ -35,7 +35,7 @@ test('holding charges from 0 to 1 over the spell hold time, never past it', () =
 
 test('holding fire longer makes a bigger firestorm', () => {
   expect(fireRadius(1)).toBeGreaterThan(fireRadius(0) * 2);
-  expect(fireRadius(0)).toBeGreaterThan(5);
+  expect(fireRadius(0)).toBeGreaterThan(3);
 });
 
 test('every spell has its own key', () => {

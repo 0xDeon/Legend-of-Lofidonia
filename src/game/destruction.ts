@@ -430,7 +430,7 @@ export function createDestruction(d: DestructionDeps) {
       spray(o.ice ? 'ice' : 'dirt', mid, 26 * power, 15 * power, [0.18, 0.5]);
       spray('rock', mid, 12 * power, 13 * power, [0.2, 0.55]);
       // the top of the ground comes up in whole slabs of turf, heaved out and tipped over round the rim
-      spray('sod', mid, 10 * power, 8 * power, [0.35, 0.9]);
+      spray('sod', mid, 10 * power, 8 * power, [0.22, 0.5]);
       physics.blast(at, radius * 2, 16 * power);
       for (const { f, hit } of standing(at.x, at.z, radius * 2.2)) {
         const dist = Math.hypot(hit.x - at.x, hit.z - at.z);
