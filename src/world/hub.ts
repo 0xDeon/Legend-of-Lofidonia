@@ -5,6 +5,9 @@ import { createCampfire } from './campfire';
 import { loadPack } from './props';
 import { HUB_HEIGHT, heightAt } from './terrain';
 
+/** Something small standing in the world that a spell can smash, put back when the land mends. */
+export type Prop = { obj: THREE.Object3D; x: number; z: number; r: number; kind: 'campfire'; settle(y: number): void };
+
 /**
  * Frostfall Village: the crystal on its stone plinth, the campfire, and the farmhouses with turning
  * windmills round the plaza.
@@ -52,6 +55,7 @@ export function buildHub(colliders: Colliders) {
   fire.root.position.set(7, heightAt(7, 5), 5);
   g.add(fire.group);
   colliders.add(7, 5, 0.9);
+  const props: Prop[] = [{ obj: fire.group, x: 7, z: 5, r: 1.2, kind: 'campfire', settle: (y) => (fire.root.position.y = y) }];
 
   // Farmhouses with windmills around the plaza, doors facing the crystal.
   const windmills: { sails: THREE.Mesh; speed: number }[] = [];
@@ -98,6 +102,7 @@ export function buildHub(colliders: Colliders) {
   return {
     group: g,
     houses,
+    props,
     update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number) {
       crystal.rotation.y = t * 0.8;
       for (const w of windmills) w.sails.rotation.z = -t * w.speed;

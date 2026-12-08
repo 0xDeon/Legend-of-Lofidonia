@@ -207,6 +207,8 @@ export function createCherryGrove(opts: {
     group,
     update: trees.update,
     spots,
+    /** The trees themselves, for spells that fell, burn or blow them away. */
+    forest: trees,
     get verts() {
       return trees.verts;
     },

@@ -1,4 +1,4 @@
-import { blockGeometry, logGeometry, plankGeometry, rubbleGeometry, rubbleSize, shardGeometry, sodGeometry, splinterGeometry } from './rubble';
+import { logGeometry, plankGeometry, rubbleGeometry, rubbleSize, shardGeometry, sodGeometry, splinterGeometry } from './rubble';
 
 const radii = (seed: number) => {
   const p = rubbleGeometry(seed).getAttribute('position');
@@ -52,12 +52,18 @@ test('a sod block is grass on top and earth down its sides', () => {
   expect(sides).toBeGreaterThan(0);
 });
 
-test('a block is a slab: flat faces, wider than it is tall', () => {
-  const geo = blockGeometry(5);
-  geo.computeBoundingBox();
-  const b = geo.boundingBox!;
-  expect(b.max.y - b.min.y).toBeLessThan(Math.min(b.max.x - b.min.x, b.max.z - b.min.z));
-  expect(geo.getAttribute('uv')).toBeDefined();
+test('no piece is a box or regular solid: its faces look every which way', () => {
+  for (const geo of [rubbleGeometry(2), shardGeometry(3), sodGeometry(4), plankGeometry(5), logGeometry(6)]) {
+    const n = geo.getAttribute('normal');
+    const dirs = new Set<string>();
+    let square = 0;
+    for (let i = 0; i < n.count; i++) {
+      dirs.add(`${n.getX(i).toFixed(1)},${n.getY(i).toFixed(1)},${n.getZ(i).toFixed(1)}`);
+      if (Math.max(Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))) > 0.99) square++;
+    }
+    expect(dirs.size).toBeGreaterThan(8);
+    expect(square / n.count).toBeLessThan(0.5);
+  }
 });
 
 test('a plank is long and thin', () => {

@@ -212,7 +212,7 @@ export function createCaster(d: CasterDeps) {
   };
   /** Nearest a circle of `size` may sit: its edge clear of the caster's feet. */
   const keepOff = (size: number) => Math.max(6, size / 2 + 3);
-  const REACH: Partial<Record<SpellId, number>> = { fire: 70, explosion: 90, singularity: 70, tornado: 60, thunder: 90 };
+  const REACH: Partial<Record<SpellId, number>> = { fire: 190, explosion: 190, singularity: 190, tornado: 190, thunder: 190 };
   /** Markers on the ground showing where each held, aimed spell will come down. */
   const marks = new Map<SpellId, { m: THREE.Object3D; at: THREE.Vector3 }>();
   const markSize = (id: SpellId) => {
@@ -243,23 +243,18 @@ export function createCaster(d: CasterDeps) {
     d.sigils.lay(m, slopeN);
   }
   /**
-   * A tower of circles over a spot: the top one biggest, each one below it smaller, every one pushed a
-   * little off true and tipped a little, so the stack reads as rising and opening out, never a stiff
-   * column. `layers` from the top down: [height above ground, colour, spin]. Built from the ground up.
+   * A tower of circles over a spot: the top one biggest, each one below it smaller, every one centred
+   * right over the one on the ground. `layers` from the top down: [height above ground, colour, spin].
+   * Built from the ground up.
    */
   function tower(at: THREE.Vector3, top: number, layers: [number, number, number][], life: number, gap = 0.14, seed = 1) {
     const g = groundTop(at.x, at.z, top * 0.3);
     const n = layers.length;
     layers.forEach(([h, colour, spin], i) => {
       const size = top * (1 - (0.6 * i) / Math.max(1, n - 1));
-      const a = seed * 2.3 + i * 2.1;
-      const off = top * 0.05 * i;
-      const x = at.x + Math.cos(a) * off;
-      const z = at.z + Math.sin(a) * off;
-      const tilt = new THREE.Vector3(Math.cos(a + 1) * 0.12, 1, Math.sin(a + 1) * 0.12).normalize();
       after((n - 1 - i) * gap, () => {
-        const m = d.sigils.spawn(v.set(x, g + h + 0.1, z), UP, size, colour, life - (n - 1 - i) * gap, { sides: 5 + ((i + seed) % 4), spin, bright: 3, seed: seed + i });
-        if (h > 0) d.sigils.lay(m, tilt);
+        const m = d.sigils.spawn(v.set(at.x, g + h + 0.1, at.z), UP, size, colour, life - (n - 1 - i) * gap, { sides: 5 + ((i + seed) % 4), spin, bright: 3, seed: seed + i });
+        d.sigils.lay(m, UP);
       });
     });
   }
@@ -412,7 +407,7 @@ export function createCaster(d: CasterDeps) {
     faceDir(aimFlat(w));
     const GATHER = 1.5;
     handSigil(0xff3a1a, 2.6, GATHER + 0.4, 6);
-    tower(at, R * 2.1, [[34, 0xff3a1a, 0.6], [26, 0xffffff, -0.8], [18, 0xff3a1a, 1], [10, 0xffffff, -1.3], [0, 0xff3a1a, 0.5]], GATHER + 1.1, 0.14, 1);
+    tower(at, R * 1.3, [[34, 0xff3a1a, 0.6], [26, 0xffffff, -0.8], [18, 0xff3a1a, 1], [10, 0xffffff, -1.3], [0, 0xff3a1a, 0.5]], GATHER + 1.1, 0.14, 1);
     spellAudio.gather(GATHER, Math.max(0.5, near(at)));
     // light drawn up from the land into the circles while they gather
     const gatherEnd = now + GATHER;
@@ -585,10 +580,40 @@ export function createCaster(d: CasterDeps) {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   })();
+  // the body of the funnel is solid cloud: streaked light and dark all over, nowhere see-through
+  const cloudTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#8c857a';
+    g.fillRect(0, 0, 256, 128);
+    for (let i = 0; i < 700; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 128;
+      const l = rnd(30, 140);
+      const v = Math.round(rnd(70, 200));
+      g.strokeStyle = `rgba(${v},${v - 6},${v - 14},${rnd(0.15, 0.55)})`;
+      g.lineWidth = rnd(1, 6);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + l, y + rnd(-14, 4));
+      g.stroke();
+      // wrap the streak round so the seam does not show
+      g.beginPath();
+      g.moveTo(x - 256, y);
+      g.lineTo(x - 256 + l, y + rnd(-14, 4));
+      g.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
   // the funnel: a tube rebuilt every frame, bending and swaying, ragged in section, wide at the top
   const RINGS = fx.low ? 14 : 26;
   const SEG = fx.low ? 14 : 28;
-  const mkFunnel = (c: number, a: number, rep: number, dust: boolean) => {
+  const mkFunnel = (c: number, a: number, rep: number, solid: boolean) => {
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array((RINGS + 1) * (SEG + 1) * 3);
     const uv = new Float32Array((RINGS + 1) * (SEG + 1) * 2);
@@ -604,15 +629,16 @@ export function createCaster(d: CasterDeps) {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(index);
-    const t = funnelTex.clone();
+    const t = (solid ? cloudTex : funnelTex).clone();
     t.repeat.set(1, 2);
     t.needsUpdate = true;
     const m = new THREE.Mesh(
       geo,
-      dust
-        ? new THREE.MeshBasicMaterial({ map: t, alphaMap: t, color: c, opacity: a, transparent: true, depthWrite: false, side: THREE.DoubleSide })
-        : new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(c).multiplyScalar(a), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }),
+      solid
+        ? new THREE.MeshStandardMaterial({ map: t, color: c, roughness: 1, metalness: 0, side: THREE.DoubleSide })
+        : new THREE.MeshBasicMaterial({ map: t, alphaMap: t, color: c, opacity: a, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     );
+    m.castShadow = solid && !fx.low;
     m.visible = false;
     m.frustumCulled = false;
     scene.add(m);
@@ -637,8 +663,10 @@ export function createCaster(d: CasterDeps) {
       }
     }
     pos.needsUpdate = true;
+    if (i === 0) m.geometry.computeVertexNormals();
   }
-  const funnels = [mkFunnel(0x7a6c5a, 0.85, 3, true), mkFunnel(0xc4beb4, 0.6, 2, true), mkFunnel(0xe8f0f2, 0.38, 4, false)];
+  // a solid grey body, a ragged sheath of dust round it, and a thinner skirt of debris further out
+  const funnels = [mkFunnel(0xb0a898, 1, 3, true), mkFunnel(0x7a6c5a, 0.7, 2, false), mkFunnel(0x6a5c4a, 0.45, 4, false)];
   let twister: { p: THREE.Vector3; until: number; at: number; tick: number; wind: ReturnType<typeof spellAudio.storm> } | null = null;
   function tornado(p: THREE.Vector3) {
     play(['Spell_Simple_Shoot', 'Punch_Cross'], 1);
@@ -657,7 +685,7 @@ export function createCaster(d: CasterDeps) {
     const left = T.until - now;
     const s = Math.min(1, age / 1.2) * Math.min(1, left / 0.8);
     // it wanders after the aim
-    const to = aimAt(aim, 70);
+    const to = aimAt(aim, 190);
     const dx = to.x - T.p.x;
     const dz = to.z - T.p.z;
     const l = Math.hypot(dx, dz);
@@ -953,7 +981,6 @@ export function createCaster(d: CasterDeps) {
     return m;
   });
   let severShown = 0;
-  let severQueued = false;
   const hideBlades = () => {
     for (const b of blades) b.visible = false;
     severShown = 0;
@@ -982,7 +1009,7 @@ export function createCaster(d: CasterDeps) {
     severShown = n;
     hum?.set(k);
   }
-  function sever() {
+  function sever(count: number) {
     hideBlades();
     const p = d.player();
     const dir = aimFlat(w).clone();
@@ -992,7 +1019,7 @@ export function createCaster(d: CasterDeps) {
     if (lockOn) dir.set(lockOn.x - p.x, 0, lockOn.z - p.z).normalize();
     faceDir(dir);
     play(['Sword_Slash1', 'Great_Slash1', 'Punch_Cross'], 2.2);
-    for (let i = 0; i < SEVER_CUTS; i++)
+    for (let i = 0; i < count; i++)
       cuts.push({ at: now + i * 0.03, p: new THREE.Vector3(), dir: dir.clone().applyAxisAngle(UP, rnd(-0.05, 0.05)), flown: 0, hit: new Set(), launched: false, h: 0.5 + (i / (SEVER_CUTS - 1)) * 1.8 });
     fx.flash(chest(new THREE.Vector3()).addScaledVector(dir, 2), 0xff3b4a, 40, 0.3);
     spellAudio.slice(1);
@@ -1240,14 +1267,16 @@ export function createCaster(d: CasterDeps) {
     release(id: SpellId) {
       const from = holding.get(id);
       if (from === undefined) return;
-      // sever always flies with all ten cuts: let go early and it goes the moment the tenth is there
-      if (id === 'sever' && severCuts(chargeOf(now - from, SPELLS.sever.hold!)) < SEVER_CUTS) {
-        severQueued = true;
-        return;
-      }
-      severQueued = false;
       holding.delete(id);
       const k = SPELLS[id].hold ? chargeOf(now - from, SPELLS[id].hold!) : 1;
+      // sever throws as many cuts as had gathered when you let go; none gathered, nothing thrown
+      if (id === 'sever' && severCuts(k) === 0) {
+        hideBlades();
+        hum?.stop();
+        hum = null;
+        override = null;
+        return;
+      }
       cd = startCooldown(cd, id, now);
       hum?.stop();
       hum = null;
@@ -1258,7 +1287,7 @@ export function createCaster(d: CasterDeps) {
       const at = mk?.at ?? aimAt(new THREE.Vector3(), REACH[id] ?? 60, keepOff(SPELLS[id].aim ?? 8));
       if (id === 'fire') castFire(k, at);
       else if (id === 'eclipse') fireEclipse(k);
-      else if (id === 'sever') sever();
+      else if (id === 'sever') sever(severCuts(k));
       else if (id === 'explosion') explosion(at);
       else if (id === 'singularity') singularity(at);
       else if (id === 'tornado') tornado(at);
@@ -1279,7 +1308,6 @@ export function createCaster(d: CasterDeps) {
       hum = null;
       if (holding.has('eclipse')) red.visible = blue.visible = false;
       hideBlades();
-      severQueued = false;
       if (fireCircle) d.sigils.end(fireCircle);
       fireCircle = null;
       dropMarks();
@@ -1352,7 +1380,6 @@ export function createCaster(d: CasterDeps) {
       if (sev !== undefined) {
         const k = chargeOf(now - sev, SPELLS.sever.hold!);
         chargeSever(k);
-        if (severQueued && severCuts(k) === SEVER_CUTS) api.release('sever');
       }
 
       // fire bolts fly, trailing flame, and burst where they strike

@@ -12,6 +12,7 @@ import { createMeadow } from './meadow';
 import { createForest } from './forest';
 import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
+import type { Prop } from '../world/hub';
 import type { Mood } from './daycycle';
 import { createDayCycle, MOODS } from './skycycle';
 import { createRain } from './rain';
@@ -67,7 +68,7 @@ export function pickMood(): Mood {
   return all[Math.floor(Math.random() * all.length)];
 }
 
-type Hub = { group: THREE.Group; houses: THREE.Group[]; update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number): void };
+type Hub = { group: THREE.Group; houses: THREE.Group[]; props: Prop[]; update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number): void };
 
 export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: number) => number, buildHub: (c: Colliders) => Hub, mood: Mood = 'day') {
   /**
@@ -402,7 +403,9 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   }
   return {
     /** Every forest in the valley, for spells that fell, burn or blow trees away. */
-    forests: [forest, ...biomeForests],
+    forests: [forest, grove.forest, ...biomeForests],
+    /** Small things standing in the world that a spell can break (the campfire). */
+    props: hub.props,
     /** The village farmhouses (filled in once their model has loaded). */
     houses: hub.houses,
     /** The ground changed inside this box (see world/deform): redraw it next frame. */

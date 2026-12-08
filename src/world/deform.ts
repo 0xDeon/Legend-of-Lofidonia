@@ -1,5 +1,6 @@
 /**
- * Ground that can be torn up while you play: a grid of height changes (1 m cells) laid over the baked
+ * Ground that can be torn up while you play: a grid of height changes (2 m cells, on the same points
+ * as the terrain mesh, so what you walk on is what you see) laid over the baked
  * valley. Craters sink a bowl and throw up a rim; trenches cut a channel along a line. Dry land is
  * never dug below FLOOR (so no water shows in a dry hole), and ground near the river and lake is left
  * alone (their beds, water and fish are built once from the original heights).
@@ -11,7 +12,7 @@ export const MEND_AFTER = 300;
 /** How fast it mends once it starts: the time to close about two thirds of the way. */
 const MEND_RATE = 6;
 const EXTENT = 360;
-const CELL = 1;
+const CELL = 2;
 const N = (EXTENT * 2) / CELL + 1;
 
 export type Box = { x0: number; z0: number; x1: number; z1: number };
@@ -26,6 +27,8 @@ export function createDeform(base: (x: number, z: number) => number, riverDist: 
   const regions: { i0: number; i1: number; j0: number; j1: number }[] = [];
   let now = 0;
   let touched = false;
+  /** Ground nothing may tear up (under a fixed landmark that must not be left floating). */
+  const kept: { x: number; z: number; r: number }[] = [];
 
   const idx = (i: number, j: number) => j * N + i;
   const offsetAt = (x: number, z: number) => {
@@ -60,6 +63,7 @@ export function createDeform(base: (x: number, z: number) => number, riverDist: 
         if (!dh) continue;
         const b = base(x, z);
         if (b < FLOOR + 0.4 || riverDist(x, z) < 3) continue;
+        if (kept.some((c) => (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r)) continue;
         const k = idx(i, j);
         const next = !carve ? off[k] + dh : dh < 0 ? Math.min(off[k], dh) : off[k] >= 0 ? Math.max(off[k], dh) : off[k];
         off[k] = Math.max(FLOOR + 0.001 - b, next);
@@ -90,36 +94,33 @@ export function createDeform(base: (x: number, z: number) => number, riverDist: 
   return {
     height: (x: number, z: number) => base(x, z) + offsetAt(x, z),
     offsetAt,
+    /** Never tear up the ground within r of x, z. */
+    protect(x: number, z: number, r: number) {
+      kept.push({ x, z, r });
+    },
     crater(x: number, z: number, r: number, depth: number) {
       const R = r * 1.4 + CELL;
       apply(x - R, z - R, x + R, z + R, (px, pz) => bowl(Math.hypot(px - x, pz - z), r, depth));
     },
     /**
-     * A crater whose floor has cracked into plates: each plate a slab of earth tipped up at its own
-     * angle and lifted or sunk a little, so the floor is a field of broken, tilted pieces, not a bowl.
+     * A crater torn out unevenly: a bowl with its floor and walls heaved into random lumps and hollows
+     * of every size, so no two look alike and nothing in it is straight or pointed.
      */
     shatter(x: number, z: number, r: number, depth: number, rand: () => number = Math.random) {
       const R = r * 1.4 + CELL;
-      const n = Math.max(5, Math.min(90, Math.round((r * r) / 3)));
-      // a plate tips by no more than its own share of the depth across its width: broken, never spiked
-      const span = r * 1.25 * Math.sqrt(Math.PI / n);
-      const tip = Math.min(1.3, (depth * 2.4) / span);
-      const plates = Array.from({ length: n }, () => {
+      const n = Math.max(6, Math.min(60, Math.round((r * r) / 4)));
+      const lumps = Array.from({ length: n }, () => {
         const a = rand() * Math.PI * 2;
-        const d = Math.sqrt(rand()) * r * 1.25;
-        return { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, lift: (rand() - 0.5) * Math.min(depth * 1.1, 2.4), sx: (rand() - 0.5) * tip, sz: (rand() - 0.5) * tip };
+        const d = Math.sqrt(rand()) * r;
+        const s = Math.max(2.5, r * (0.15 + rand() * 0.3));
+        return { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, h: (rand() - 0.5) * Math.min(depth, 4) * 2, k: 1 / (s * s) };
       });
       apply(x - R, z - R, x + R, z + R, (px, pz) => {
         const d = Math.hypot(px - x, pz - z);
-        const fade = Math.max(0, 1 - d / (r * 1.3));
-        if (!fade) return bowl(d, r, depth);
-        let best = plates[0];
-        let bd = Infinity;
-        for (const p of plates) {
-          const e = (p.x - px) ** 2 + (p.z - pz) ** 2;
-          if (e < bd) (bd = e), (best = p);
-        }
-        return bowl(d, r, depth) + fade * (best.lift + best.sx * (px - best.x) + best.sz * (pz - best.z));
+        let h = bowl(d, r, depth);
+        const fade = Math.max(0, 1 - d / (r * 1.35));
+        if (fade) for (const l of lumps) h += fade * l.h * Math.exp(-((px - l.x) ** 2 + (pz - l.z) ** 2) * l.k);
+        return h;
       });
     },
     /**
@@ -132,7 +133,7 @@ export function createDeform(base: (x: number, z: number) => number, riverDist: 
       const dz = bz - az;
       const l2 = dx * dx + dz * dz || 1;
       apply(Math.min(ax, bx) - R, Math.min(az, bz) - R, Math.max(ax, bx) + R, Math.max(az, bz) + R, (px, pz) => {
-        if (start && (px - start.x) * dx + (pz - start.z) * dz < 0) return 0;
+        if (start && (px - start.x) * dx + (pz - start.z) * dz < CELL * Math.sqrt(l2)) return 0;
         const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
         return bowl(Math.hypot(ax + dx * t - px, az + dz * t - pz), w, depth);
       }, true);

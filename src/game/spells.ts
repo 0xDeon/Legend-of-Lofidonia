@@ -36,7 +36,8 @@ export const SPELLS: Record<SpellId, SpellDef> = {
   stillmind: { name: 'Stillmind', key: 'KeyL', label: 'L', colour: '#dfe9ff', cooldown: 45, lasts: 12, description: 'A silver calm: the body slips every blow by itself, and answers each with a counter.' },
 };
 
-export const SPELL_ORDER: SpellId[] = ['fire', 'lance', 'sever', 'shear', 'eclipse', 'explosion', 'singularity', 'tornado', 'thunder', 'ascend', 'stillmind'];
+/** The spells on the bar (Frost Lance and Stillmind are set aside for now). */
+export const SPELL_ORDER: SpellId[] = ['fire', 'sever', 'shear', 'eclipse', 'explosion', 'singularity', 'tornado', 'thunder', 'ascend'];
 
 /** When each spell is next ready (game time). */
 export type Cooldowns = Partial<Record<SpellId, number>>;

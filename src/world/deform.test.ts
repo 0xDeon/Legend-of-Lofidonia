@@ -110,12 +110,7 @@ test('mending ground tells whoever draws it, and says which box mended', () => {
   expect(mended.length).toBeGreaterThan(0);
 });
 
-test('a shattered crater sinks the middle but breaks the floor into tilted plates', () => {
-  const rough = (d: ReturnType<typeof createDeform>) => {
-    let s = 0;
-    for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) s += Math.abs(d.height(x + 1, z) - 2 * d.height(x, z) + d.height(x - 1, z));
-    return s;
-  };
+test('a shattered crater sinks the middle but heaves its floor unevenly, unlike a plain bowl', () => {
   let k = 7;
   const r = () => ((k = (k * 9301 + 49297) % 233280) / 233280);
   const plain = createDeform(flat, noRiver);
@@ -123,10 +118,12 @@ test('a shattered crater sinks the middle but breaks the floor into tilted plate
   const shat = createDeform(flat, noRiver);
   shat.shatter(0, 0, 6, 2, r);
   let mid = 0;
+  let apart = 0;
   for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) mid += shat.height(x, z) / 25;
+  for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) apart += Math.abs(shat.height(x, z) - plain.height(x, z)) / 169;
   expect(mid).toBeLessThan(4.2);
   expect(shat.height(20, 0)).toBe(5);
-  expect(rough(shat)).toBeGreaterThan(rough(plain) * 2);
+  expect(apart).toBeGreaterThan(0.1);
 });
 
 test('a huge shattered crater breaks into plates, not spikes', () => {
@@ -137,4 +134,12 @@ test('a huge shattered crater breaks into plates, not spikes', () => {
   let top = -Infinity;
   for (let z = -18; z <= 18; z++) for (let x = -18; x <= 18; x++) top = Math.max(top, d.height(x, z));
   expect(top - 5).toBeLessThan(3);
+});
+
+test('protected ground is never torn up, even by a crater right on it', () => {
+  const d = createDeform(flat, noRiver);
+  d.protect(0, 0, 4);
+  d.shatter(0, 0, 10, 4);
+  expect(d.height(0, 0)).toBe(5);
+  expect(d.height(8, 0)).toBeLessThan(5);
 });
