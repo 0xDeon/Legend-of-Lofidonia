@@ -301,6 +301,57 @@ function createAudio() {
         },
       };
     },
+    /**
+     * A long looping track (music) played as it downloads, a few seconds held at a time, instead of
+     * being decoded whole into memory first. Starts silent; drive it with setVolume.
+     */
+    stream(name: string): LoopHandle {
+      const def = defs.get(name) ?? {};
+      let el: HTMLAudioElement | null = null;
+      let nodes: ReturnType<typeof chain> | null = null;
+      let target = 0;
+      let stopped = false;
+      const start = () => {
+        const c = ctx;
+        if (!c || c.state !== 'running') {
+          pending.add(start);
+          return;
+        }
+        if (el || stopped) return;
+        el = new Audio(url(name, 0));
+        el.loop = true;
+        el.preload = 'auto';
+        nodes = chain(c, def, null);
+        nodes.gain.gain.value = 0;
+        nodes.gain.gain.setTargetAtTime(target * (def.volume ?? 1), c.currentTime, 0.3);
+        c.createMediaElementSource(el).connect(nodes.gain);
+        void el.play().catch(() => {});
+      };
+      return {
+        setVolume(v, seconds = 0.5) {
+          target = v;
+          if (v > 0.001) start();
+          if (nodes && ctx) nodes.gain.gain.setTargetAtTime(v * (def.volume ?? 1), ctx.currentTime, seconds / 3);
+        },
+        setRate(r) {
+          if (el) el.playbackRate = r;
+        },
+        setPosition() {},
+        stop(seconds = 0.4) {
+          stopped = true;
+          if (el && nodes && ctx) {
+            nodes.gain.gain.setTargetAtTime(0, ctx.currentTime, seconds / 3);
+            const e = el;
+            setTimeout(() => {
+              e.pause();
+              e.removeAttribute('src');
+              e.load();
+            }, seconds * 1000 + 50);
+          }
+          el = null;
+        },
+      };
+    },
     /** Update the ears: camera view for panning, gameplay focus for distance. Moves positional loops. */
     listen(camera: THREE.Camera, focus: THREE.Vector3) {
       ears.view.copy(camera.matrixWorldInverse);
@@ -343,7 +394,7 @@ function createMusic() {
   let timer = 0;
   function startTrack(name: string) {
     current?.stop(2.5);
-    current = audio.loop(name);
+    current = audio.stream(name);
     current.setVolume(1, 3);
   }
   return {
