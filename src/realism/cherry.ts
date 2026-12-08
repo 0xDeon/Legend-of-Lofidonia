@@ -202,13 +202,28 @@ export function createCherryGrove(opts: {
   });
   const group = new THREE.Group();
   const crowns = spots.map((s) => ({ x: s.x, z: s.z, r: s.model === HERO ? 7.5 : 4.2 }));
-  group.add(trees.group, petalCarpet(crowns, opts), fallingPetals({ ...opts, hero: opts.hero, at: G }));
+  const carpet = petalCarpet(crowns, opts);
+  group.add(trees.group, carpet, fallingPetals({ ...opts, hero: opts.hero, at: G }));
   return {
     group,
     update: trees.update,
     spots,
     /** The trees themselves, for spells that fell, burn or blow them away. */
     forest: trees,
+    /** The ground inside `b` changed: the fallen petals there lie on it as it is now. */
+    settle(b: { x0: number; z0: number; x1: number; z1: number }) {
+      const attr = carpet.geometry.getAttribute('petal') as THREE.InstancedBufferAttribute;
+      const a = attr.array as Float32Array;
+      let moved = false;
+      for (let i = 0; i < a.length; i += 4) {
+        const x = a[i];
+        const z = a[i + 2];
+        if (x < b.x0 - 1 || x > b.x1 + 1 || z < b.z0 - 1 || z > b.z1 + 1) continue;
+        a[i + 1] = opts.heightAt(x, z) + 0.004;
+        moved = true;
+      }
+      if (moved) attr.needsUpdate = true;
+    },
     get verts() {
       return trees.verts;
     },

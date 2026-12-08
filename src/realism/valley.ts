@@ -301,12 +301,15 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   }
   for (let i = rockSpots.length - 1; i >= 0; i--) if (heightAt(rockSpots[i].x, rockSpots[i].z) < WATER_Y + 0.3) rockSpots.splice(i, 1);
   for (const s of [...rockSpots, ...snowRocks]) if ((s.s ?? 1) > 1) colliders.add(s.x, s.z, (s.s ?? 1) * 0.45);
+  const rockSets: { settle(b: { x0: number; z0: number; x1: number; z1: number }): void }[] = [];
   void createRocks({ spots: snowRocks, heightAt, base: ASSETS, snow: float(1) }).then((rocks) => {
+    rockSets.push(rocks);
     rocks.group.name = 'rocks-snow';
     scene.add(unmirrored(rocks.group));
     updaters.push(rocks);
   });
   void createRocks({ spots: rockSpots, heightAt, base: ASSETS }).then((rocks) => {
+    rockSets.push(rocks);
     rocks.group.name = 'rocks';
     scene.add(unmirrored(rocks.group));
     updaters.push(rocks);
@@ -398,6 +401,9 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     for (let j = u0; j <= u1; j++)
       for (let i = t0; i <= t1; i++) hd[j * HN + i] = THREE.DataUtils.toHalfFloat(heightAt(-EXT + ((i + 0.5) / HN) * EXT * 2, -EXT + ((j + 0.5) / HN) * EXT * 2));
     heightTex.needsUpdate = true;
+    // what lies on the ground goes with it: fallen petals and rocks
+    grove.settle(torn);
+    for (const r of rockSets) r.settle(torn);
     torn.x0 = torn.z0 = Infinity;
     torn.x1 = torn.z1 = -Infinity;
   }

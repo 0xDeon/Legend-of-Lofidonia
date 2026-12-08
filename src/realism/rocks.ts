@@ -113,5 +113,20 @@ export async function createRocks(o: {
       });
     }
   }
-  return { group, update };
+  type Box = { x0: number; z0: number; x1: number; z1: number };
+  /** The ground inside `b` changed: rocks there drop (or rise) onto it as it is now. */
+  function settle(b: Box) {
+    let moved = false;
+    const p = new THREE.Vector3();
+    for (const m of models)
+      m.spots.forEach((s, i) => {
+        if (s.x < b.x0 - 2 || s.x > b.x1 + 2 || s.z < b.z0 - 2 || s.z > b.z1 + 2) return;
+        p.setFromMatrixPosition(m.mats[i]);
+        p.y = o.heightAt(s.x, s.z) - (s.s ?? 1) * 0.12;
+        m.mats[i].setPosition(p);
+        moved = true;
+      });
+    if (moved) last.set(1e9, 0, 0);
+  }
+  return { group, update, settle };
 }

@@ -112,8 +112,8 @@ export function createDeform(base: (x: number, z: number) => number, riverDist: 
       const lumps = Array.from({ length: n }, () => {
         const a = rand() * Math.PI * 2;
         const d = Math.sqrt(rand()) * r;
-        const s = Math.max(2.5, r * (0.15 + rand() * 0.3));
-        return { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, h: (rand() - 0.5) * Math.min(depth, 4) * 2, k: 1 / (s * s) };
+        const s = Math.max(3.5, r * (0.2 + rand() * 0.3));
+        return { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, h: (rand() - 0.5) * Math.min(depth, 3) * 1.2, k: 1 / (s * s) };
       });
       apply(x - R, z - R, x + R, z + R, (px, pz) => {
         const d = Math.hypot(px - x, pz - z);

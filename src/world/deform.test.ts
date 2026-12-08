@@ -123,7 +123,7 @@ test('a shattered crater sinks the middle but heaves its floor unevenly, unlike 
   for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) apart += Math.abs(shat.height(x, z) - plain.height(x, z)) / 169;
   expect(mid).toBeLessThan(4.2);
   expect(shat.height(20, 0)).toBe(5);
-  expect(apart).toBeGreaterThan(0.1);
+  expect(apart).toBeGreaterThan(0.05);
 });
 
 test('a huge shattered crater breaks into plates, not spikes', () => {
@@ -134,6 +134,10 @@ test('a huge shattered crater breaks into plates, not spikes', () => {
   let top = -Infinity;
   for (let z = -18; z <= 18; z++) for (let x = -18; x <= 18; x++) top = Math.max(top, d.height(x, z));
   expect(top - 5).toBeLessThan(3);
+  // no wall in it steeper than about 50 degrees
+  let steep = 0;
+  for (let z = -18; z <= 18; z += 2) for (let x = -18; x <= 18; x += 2) steep = Math.max(steep, Math.abs(d.height(x + 2, z) - d.height(x, z)) / 2, Math.abs(d.height(x, z + 2) - d.height(x, z)) / 2);
+  expect(steep).toBeLessThan(1.2);
 });
 
 test('protected ground is never torn up, even by a crater right on it', () => {
