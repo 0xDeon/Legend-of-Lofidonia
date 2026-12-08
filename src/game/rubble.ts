@@ -36,6 +36,61 @@ export function rubbleGeometry(seed: number) {
   return geo;
 }
 
+const seeded = (seed: number) => {
+  let k = (seed * 7919 + 104729) % 233280;
+  return () => (k = (k * 9301 + 49297) % 233280) / 233280;
+};
+
+/** Move each box corner by the same amount on every face that shares it, so the block stays closed. */
+function jitter(geo: THREE.BufferGeometry, r: () => number, amount: number) {
+  const p = geo.getAttribute('position');
+  const moved = new Map<string, THREE.Vector3>();
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;
+    let m = moved.get(key);
+    if (!m) moved.set(key, (m = new THREE.Vector3((r() - 0.5) * amount, (r() - 0.5) * amount, (r() - 0.5) * amount)));
+    p.setXYZ(i, v.x + m.x, v.y + m.y, v.z + m.z);
+  }
+}
+
+/**
+ * A broken slab: a box knocked out of true, wider and longer than it is tall, so it lands and lies
+ * on a flat face. Its faces keep their own UVs, for a brick or stone texture.
+ */
+export function blockGeometry(seed: number) {
+  const r = seeded(seed);
+  const geo = new THREE.BoxGeometry(2, 2, 2);
+  jitter(geo, r, 0.45);
+  geo.scale(0.8 + r() * 0.45, 0.35 + r() * 0.3, 0.7 + r() * 0.45);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** A block of ground torn up whole: grass on its top face, bare earth down its sides and under it. */
+export function sodGeometry(seed: number) {
+  const geo = blockGeometry(seed);
+  const n = geo.getAttribute('normal');
+  const c = new Float32Array(n.count * 3);
+  const grass = new THREE.Color(0x4c7a2e);
+  const earth = new THREE.Color(0x5c4430);
+  for (let i = 0; i < n.count; i++) (n.getY(i) > 0.5 ? grass : earth).toArray(c, i * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return geo;
+}
+
+/** A broken plank or beam: long, thin, its ends knocked crooked. */
+export function plankGeometry(seed: number) {
+  const r = seeded(seed + 50);
+  const geo = new THREE.BoxGeometry(0.5 + r() * 0.3, 0.22, 2.4 + r() * 0.8);
+  jitter(geo, r, 0.12);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 /**
  * How big one piece of rubble is, for a blast that throws pieces of about `lo`..`hi` metres: most
  * are grit and stones smaller than that, some are fist to head sized, and now and then a slab or

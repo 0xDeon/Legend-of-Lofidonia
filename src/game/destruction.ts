@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { rubbleGeometry, rubbleSize } from './rubble';
+import { blockGeometry, plankGeometry, rubbleGeometry, rubbleSize, sodGeometry } from './rubble';
 import { MEND_AFTER } from '../world/deform';
 import type { Colliders } from '../world/colliders';
 import type { Deform } from '../world/deform';
@@ -38,9 +38,12 @@ export type DestructionDeps = {
   thud: (amount: number, at: THREE.Vector3) => void;
 };
 
-type Kind = 'dirt' | 'rock' | 'wood' | 'ice';
+type Kind = 'dirt' | 'sod' | 'rock' | 'brick' | 'wood' | 'ice';
 const KIND_COLOURS: Record<Kind, number[]> = {
   dirt: [0x4e3a28, 0x5f4630, 0x3d2d1f, 0x46603a],
+  // sod and brick carry their own colours (grass and earth, a brick face): these only vary them
+  sod: [0xffffff, 0xe2e2e2, 0xf2f2f2, 0xd0d0d0],
+  brick: [0xc06a44, 0xa85a38, 0xb8aa94, 0x988c7a],
   rock: [0x6b665e, 0x7d766a, 0x58534b, 0x8a8174],
   wood: [0x6a4a2c, 0x7d5934, 0x5a3c22, 0x8c6a44],
   ice: [0xd6f1ff, 0xb2e0ff, 0xeef9ff, 0x9fd2f2],
@@ -66,6 +69,25 @@ type Tree = {
   bornAt: number;
 };
 
+/** Bricks or dressed stone in courses, light, so each block's own colour shows through. */
+function brickTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#7a7470';
+  g.fillRect(0, 0, 128, 128);
+  for (let row = 0; row < 4; row++)
+    for (let col = -1; col < 3; col++) {
+      const x = col * 64 + (row % 2) * 32 + 3;
+      const l = 205 + Math.floor(Math.random() * 50);
+      g.fillStyle = `rgb(${l},${l - 6},${l - 12})`;
+      g.fillRect(x, row * 32 + 3, 58, 26);
+    }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -78,27 +100,36 @@ export function createDestruction(d: DestructionDeps) {
   const CHUNKS = low ? 90 : 360;
   // a few lumpy shapes per kind, so a pile of rubble is never the same stone stamped out
   const SHAPES = low ? 2 : 4;
-  const rubble = Array.from({ length: SHAPES }, (_, i) => rubbleGeometry(i + 1));
-  const splinters = Array.from({ length: SHAPES }, (_, i) => rubbleGeometry(i + 11).scale(0.35, 0.3, 1.2));
+  // lumps of earth and stone; slabs of turf, brick and stone; planks: each piece looks like what it broke off
+  const shapes: Record<Kind, THREE.BufferGeometry[]> = {
+    dirt: Array.from({ length: SHAPES }, (_, i) => rubbleGeometry(i + 1)),
+    rock: Array.from({ length: SHAPES }, (_, i) => rubbleGeometry(i + 21)),
+    ice: Array.from({ length: SHAPES }, (_, i) => rubbleGeometry(i + 31)),
+    sod: Array.from({ length: SHAPES }, (_, i) => sodGeometry(i + 1)),
+    brick: Array.from({ length: SHAPES }, (_, i) => blockGeometry(i + 41)),
+    wood: Array.from({ length: SHAPES }, (_, i) => plankGeometry(i + 1)),
+  };
+  const bricks = brickTexture();
   const pools = new Map<Kind, { meshes: THREE.InstancedMesh[]; free: number[] }>();
   for (const kind of Object.keys(KIND_COLOURS) as Kind[]) {
-    const mat = new THREE.MeshStandardMaterial({ roughness: kind === 'ice' ? 0.15 : 0.95, metalness: 0, flatShading: true, transparent: kind === 'ice', opacity: kind === 'ice' ? 0.85 : 1 });
-    const meshes = (kind === 'wood' ? splinters : rubble).map((geo) => {
-      const mesh = new THREE.InstancedMesh(geo, mat, CHUNKS);
+    const mat = new THREE.MeshStandardMaterial({ roughness: kind === 'ice' ? 0.15 : 0.95, metalness: 0, flatShading: true, transparent: kind === 'ice', opacity: kind === 'ice' ? 0.85 : 1, vertexColors: kind === 'sod', map: kind === 'brick' ? bricks : null });
+    const meshes = shapes[kind].map((geo) => {
+      const mesh = new THREE.InstancedMesh(geo, mat, kind === 'dirt' || kind === 'rock' ? CHUNKS : Math.round(CHUNKS * 0.5));
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.castShadow = !low;
       mesh.receiveShadow = true;
       const zero = new THREE.Matrix4().makeScale(0, 0, 0);
       const c = new THREE.Color();
-      for (let i = 0; i < CHUNKS; i++) {
+      for (let i = 0; i < mesh.count; i++) {
         mesh.setMatrixAt(i, zero);
         mesh.setColorAt(i, c.set(KIND_COLOURS[kind][i % 4]).multiplyScalar(0.8 + Math.random() * 0.4));
       }
       scene.add(mesh);
       return mesh;
     });
-    pools.set(kind, { meshes, free: Array.from({ length: CHUNKS }, (_, i) => CHUNKS - 1 - i) });
+    const n = meshes[0].count;
+    pools.set(kind, { meshes, free: Array.from({ length: n }, (_, i) => n - 1 - i) });
   }
   const meshOf = (kind: Kind, slot: number) => {
     const m = pools.get(kind)!.meshes;
@@ -144,10 +175,17 @@ export function createDestruction(d: DestructionDeps) {
       if (slot === undefined) return;
     }
     // a lump flatter than it is wide: several balls across it, so it lies on its flat side
-    const shape = new THREE.Vector3(rnd(0.7, 1.4), rnd(0.45, 1), rnd(0.7, 1.3)).multiplyScalar(size);
+    const slab = kind === 'sod' || kind === 'brick';
+    const shape = (slab ? new THREE.Vector3(rnd(0.85, 1.2), rnd(0.85, 1.1), rnd(0.85, 1.2)) : new THREE.Vector3(rnd(0.7, 1.4), rnd(0.45, 1), rnd(0.7, 1.3))).multiplyScalar(size);
     let spheres: Sphere[];
-    if (kind === 'wood') spheres = [[0, 0, -0.8 * size, 0.3 * size], [0, 0, 0.8 * size, 0.3 * size]];
-    else {
+    if (kind === 'wood') spheres = [[0, 0, -1.1 * shape.z, 0.12 * shape.x + 0.04], [0, 0, 0, 0.12 * shape.x + 0.04], [0, 0, 1.1 * shape.z, 0.12 * shape.x + 0.04]];
+    else if (slab) {
+      // a ball at each corner of the slab's footprint and one in the middle: it lies flat, never rolls
+      const rr = Math.max(0.05, shape.y * 0.42);
+      const dx = Math.max(0.02, shape.x * 0.95 - rr);
+      const dz = Math.max(0.02, shape.z * 0.85 - rr);
+      spheres = [[0, 0, 0, rr], [dx, 0, dz, rr], [-dx, 0, dz, rr], [dx, 0, -dz, rr], [-dx, 0, -dz, rr]];
+    } else {
       const rr = Math.max(0.05, shape.y * 0.65);
       const dx = Math.max(0, shape.x * 0.95 - rr);
       const dz = Math.max(0, shape.z * 0.8 - rr);
@@ -159,7 +197,7 @@ export function createDestruction(d: DestructionDeps) {
       at,
       spheres,
       rough: true,
-      mass: shape.x * shape.y * shape.z * (kind === 'rock' ? 2600 : 1600),
+      mass: shape.x * shape.y * shape.z * (kind === 'rock' || kind === 'brick' ? 2600 : kind === 'wood' ? 300 : 1600),
       q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(0, 6), rnd(0, 6), rnd(0, 6))),
       v,
       w: new THREE.Vector3(rnd(-14, 14), rnd(-14, 14), rnd(-14, 14)).multiplyScalar(Math.min(1, 0.6 / size)),
@@ -178,7 +216,7 @@ export function createDestruction(d: DestructionDeps) {
       // the big pieces are heavy: they heave up and drop close, the grit flies far
       chunk(kind, at.clone().add(new THREE.Vector3(rnd(-1, 1), rnd(0, 0.6), rnd(-1, 1)).multiplyScalar(1 + s)), v.multiplyScalar(Math.min(1, 0.45 / s + 0.35)), s);
     }
-    if (kind === 'wood') return;
+    if (kind === 'wood' || kind === 'sod' || kind === 'brick') return;
     // grit and gravel too fine to be worth a body, and a cloud of dust
     fx.debris(at, Math.round(n * 1.5), speed * 0.9, kind === 'ice' ? 'ice' : 'dirt', { up: 1, size: 0.09 });
     fx.smoke(at, Math.max(1, Math.round(n / 5)), 1.5 + speed * 0.12, kind === 'rock' ? 0x8a8278 : 0x7d6c58);
@@ -358,7 +396,7 @@ export function createDestruction(d: DestructionDeps) {
     house.visible = false;
     fx.smoke(pos.clone().setY(pos.y + 3), 18, 4.5, 0x6b6258);
     spray('wood', pos.clone().setY(pos.y + 3), 16, 12 * power, [0.25, 0.5]);
-    spray('rock', pos.clone().setY(pos.y + 1), 10, 9 * power, [0.25, 0.5]);
+    spray('brick', pos.clone().setY(pos.y + 1), 14, 9 * power, [0.25, 0.5]);
     d.thud(1.6, pos);
   }
   const housesNear = (x: number, z: number, r: number) =>
@@ -375,12 +413,24 @@ export function createDestruction(d: DestructionDeps) {
     blast(at: THREE.Vector3, radius: number, power: number, o: { burn?: boolean; ice?: boolean } = {}) {
       stir(at.x, at.z, radius * 2);
       const g = d.heightAt(at.x, at.z);
-      d.ground.crater(at.x, at.z, radius * 0.62, Math.min(4.5, 0.55 * radius * power * 0.5));
+      d.ground.shatter(at.x, at.z, radius * 0.62, Math.min(4.5, 0.55 * radius * power * 0.5));
       d.world.scar(at.x, at.z, radius * 0.95, 'earth', 1);
       if (o.burn !== false) d.world.scar(at.x, at.z, radius * 1.25, 'char', o.ice ? 0 : 0.95);
+      if (o.burn !== false && !o.ice) {
+        // embers left glowing on the floor, cooling and going out one by one
+        for (let i = 0, n = low ? 12 : 40; i < n; i++) {
+          const a = rnd(0, Math.PI * 2);
+          const r = Math.sqrt(Math.random()) * radius * 0.9;
+          const x = at.x + Math.cos(a) * r;
+          const z = at.z + Math.sin(a) * r;
+          fx.mote(new THREE.Vector3(x, d.heightAt(x, z) + 0.08, z), new THREE.Vector3(0, 0.05, 0), rnd(3, 9), rnd(0.08, 0.2), i % 3 ? 0xff5a14 : 0xffa040, 0, 0, -0.1);
+        }
+      }
       const mid = new THREE.Vector3(at.x, g + 0.6, at.z);
       spray(o.ice ? 'ice' : 'dirt', mid, 26 * power, 15 * power, [0.18, 0.5]);
       spray('rock', mid, 12 * power, 13 * power, [0.2, 0.55]);
+      // the top of the ground comes up in whole slabs of turf, heaved out and tipped over round the rim
+      spray('sod', mid, 10 * power, 8 * power, [0.35, 0.9]);
       physics.blast(at, radius * 2, 16 * power);
       for (const { f, hit } of standing(at.x, at.z, radius * 2.2)) {
         const dist = Math.hypot(hit.x - at.x, hit.z - at.z);

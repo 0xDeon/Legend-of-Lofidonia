@@ -95,6 +95,31 @@ export function createDeform(base: (x: number, z: number) => number, riverDist: 
       apply(x - R, z - R, x + R, z + R, (px, pz) => bowl(Math.hypot(px - x, pz - z), r, depth));
     },
     /**
+     * A crater whose floor has cracked into plates: each plate a slab of earth tipped up at its own
+     * angle and lifted or sunk a little, so the floor is a field of broken, tilted pieces, not a bowl.
+     */
+    shatter(x: number, z: number, r: number, depth: number, rand: () => number = Math.random) {
+      const R = r * 1.4 + CELL;
+      const n = Math.max(5, Math.min(40, Math.round((r * r) / 5)));
+      const plates = Array.from({ length: n }, () => {
+        const a = rand() * Math.PI * 2;
+        const d = Math.sqrt(rand()) * r * 1.25;
+        return { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, lift: (rand() - 0.5) * depth * 1.1, sx: (rand() - 0.5) * 1.7, sz: (rand() - 0.5) * 1.7 };
+      });
+      apply(x - R, z - R, x + R, z + R, (px, pz) => {
+        const d = Math.hypot(px - x, pz - z);
+        const fade = Math.max(0, 1 - d / (r * 1.3));
+        if (!fade) return bowl(d, r, depth);
+        let best = plates[0];
+        let bd = Infinity;
+        for (const p of plates) {
+          const e = (p.x - px) ** 2 + (p.z - pz) ** 2;
+          if (e < bd) (bd = e), (best = p);
+        }
+        return bowl(d, r, depth) + fade * (best.lift + best.sx * (px - best.x) + best.sz * (pz - best.z));
+      });
+    },
+    /**
      * A channel `w` either side of the line from a to b, `depth` deep, rounded at the ends. `start`:
      * nothing behind this point (along the line) is dug, so whoever made it keeps their footing.
      */

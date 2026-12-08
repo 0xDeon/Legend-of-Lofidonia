@@ -1259,6 +1259,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           sl.key.textContent = padKindShown && b ? `${padLabel(padKindShown, 'rb')}+${padLabel(padKindShown, b)}` : SPELLS[sl.id].label;
         }
       }
+      const spellAim = caster.aimInfo();
+      document.body.classList.toggle('is-spell-aim', !!spellAim);
+      document.body.classList.toggle('is-spell-far', !!spellAim?.far);
+      if (spellAim) document.body.style.setProperty('--spell-aim', spellAim.colour);
+      // aiming a spell: over the shoulder, like the bow, so the hero is not in front of the target
+      if (spellAim) cam.setAim(true);
       cam.update(focus, dt, player.speed / RUN_SPEED);
       audio.listen(camera, focus);
       sounds.update(player, world.env, dt, t, !!riding);

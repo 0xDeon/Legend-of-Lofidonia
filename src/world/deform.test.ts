@@ -109,3 +109,22 @@ test('mending ground tells whoever draws it, and says which box mended', () => {
   healFor(d, 0, 340);
   expect(mended.length).toBeGreaterThan(0);
 });
+
+test('a shattered crater sinks the middle but breaks the floor into tilted plates', () => {
+  const rough = (d: ReturnType<typeof createDeform>) => {
+    let s = 0;
+    for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) s += Math.abs(d.height(x + 1, z) - 2 * d.height(x, z) + d.height(x - 1, z));
+    return s;
+  };
+  let k = 7;
+  const r = () => ((k = (k * 9301 + 49297) % 233280) / 233280);
+  const plain = createDeform(flat, noRiver);
+  plain.crater(0, 0, 6, 2);
+  const shat = createDeform(flat, noRiver);
+  shat.shatter(0, 0, 6, 2, r);
+  let mid = 0;
+  for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) mid += shat.height(x, z) / 25;
+  expect(mid).toBeLessThan(4.2);
+  expect(shat.height(20, 0)).toBe(5);
+  expect(rough(shat)).toBeGreaterThan(rough(plain) * 2);
+});

@@ -173,6 +173,10 @@ export function createSigils(scene: THREE.Scene, low: boolean) {
       s.m.visible = true;
       return s.m;
     },
+    /** Turn a circle to face along `normal` (laid on a slope). */
+    lay(m: THREE.Object3D, normal: THREE.Vector3) {
+      m.quaternion.setFromUnitVectors(up, tmp.copy(normal).normalize());
+    },
     /** Change a circle's size while it lives (a target marker that grows with the charge). */
     resize(m: THREE.Object3D, size: number) {
       const s = pool.find((x) => x.m === m && x.on);

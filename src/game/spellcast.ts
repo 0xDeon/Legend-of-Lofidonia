@@ -208,12 +208,30 @@ export function createCaster(d: CasterDeps) {
     const m = d.sigils.spawn(at, UP, SPELLS[id].aim!, SPELLS[id].colour, 600, { sides: 6, spin: 1.4, bright: 2.2, seed: 4 });
     marks.set(id, { m, at });
   }
+  /** Lay a circle on the slope under it: tilted to the ground, lifted just clear of the highest bump. */
+  const slopeN = new THREE.Vector3();
+  function layOnGround(m: THREE.Object3D, at: THREE.Vector3, size: number) {
+    const s = Math.max(1, size * 0.35);
+    const hx = (d.ground(at.x + s, at.z) - d.ground(at.x - s, at.z)) / (2 * s);
+    const hz = (d.ground(at.x, at.z + s) - d.ground(at.x, at.z - s)) / (2 * s);
+    slopeN.set(-hx, 1, -hz).normalize();
+    const g = d.ground(at.x, at.z);
+    let lift = 0;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const dx = Math.cos(a) * size * 0.45;
+      const dz = Math.sin(a) * size * 0.45;
+      lift = Math.max(lift, d.ground(at.x + dx, at.z + dz) - (g + hx * dx + hz * dz));
+    }
+    m.position.set(at.x, g + Math.min(lift, 3) + 0.15, at.z);
+    d.sigils.lay(m, slopeN);
+  }
   function moveMarks() {
     for (const [id, mk] of marks) {
       aimAt(mk.at, REACH[id]!);
       const held = holding.get(id);
       const size = id === 'fire' && held !== undefined ? fireRadius(chargeOf(now - held, SPELLS.fire.hold!)) * 2 : SPELLS[id].aim!;
-      mk.m.position.set(mk.at.x, groundTop(mk.at.x, mk.at.z, size * 0.5), mk.at.z);
+      layOnGround(mk.m, mk.at, size);
       d.sigils.resize(mk.m, size);
       const me = d.player();
       faceDir(w.set(mk.at.x - me.x, 0, mk.at.z - me.z).normalize());
@@ -293,6 +311,8 @@ export function createCaster(d: CasterDeps) {
     scene.add(m, core);
     bolts.push({ m, core, v: vel, k, age: 0 });
     d.sigils.spawn(from.clone().addScaledVector(w, 1.2), w, 2.4 + k * 2, 0xff6a1a, 0.6, { sides: 5, spin: 5, bright: 4 });
+    // where it will land, marked until it does
+    layOnGround(d.sigils.spawn(target, UP, fireRadius(k) * 2, 0xff6a1a, secs + 0.35, { sides: 6, spin: -4, bright: 3, seed: 2 }), target, fireRadius(k) * 2);
     fx.flash(from, 0xff7a1c, 40, 0.3);
     spellAudio.roar(0.4, 1);
     spellAudio.whoosh(0.8, 1);
@@ -1178,6 +1198,15 @@ export function createCaster(d: CasterDeps) {
       else if (id === 'singularity') singularity(at);
       else if (id === 'tornado') tornado(at);
       else if (id === 'thunder') thunder(at);
+    },
+    /** The aimed spell being held, if any: its colour, and whether the crosshair is past its reach. */
+    aimInfo() {
+      const first = marks.keys().next();
+      if (first.done) return null;
+      const id = first.value;
+      const p = d.player();
+      d.aimPoint(aim);
+      return { colour: SPELLS[id].colour, far: Math.hypot(aim.x - p.x, aim.z - p.z) > REACH[id]! + 1 };
     },
     /** Drop anything being held (hurt, rolled, died). */
     cancel() {
