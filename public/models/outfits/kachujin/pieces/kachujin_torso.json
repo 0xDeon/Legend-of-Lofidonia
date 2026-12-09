@@ -1,0 +1,8 @@
+{
+  "id": "kachujin_torso",
+  "slot": "torso",
+  "glb": "kachujin_torso.glb",
+  "skeleton": "mixamo",
+  "hides": [],
+  "tris": 1203
+}

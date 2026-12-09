@@ -1,6 +1,8 @@
 """Preview renders of an outfit kit: the base body bare, then with each set of pieces, front and back.
 
-blender -b -P tools/blender/preview_kit.py -- KIT_DIR OUT_PREFIX [piece ids ...|all|none] [--x-ray]
+blender -b -P tools/blender/preview_kit.py -- KIT_DIR[,KIT_DIR...] OUT_PREFIX [piece ids ...|all|none] [--x-ray]
+
+The base body is the first kit's outfit.json "base" (a /models/... URL is read from public/); pieces come from every kit.
 
 Renders with EEVEE on the GPU, T-pose (rest). One PNG per view: OUT_PREFIX_<front|back|side>.png
 """
@@ -13,12 +15,15 @@ import sys
 import bpy
 
 a = sys.argv[sys.argv.index("--") + 1:]
-kit, out = a[0], a[1]
+kits, out = a[0].split(","), a[1]
 want = [x for x in a[2:] if not x.startswith("--")] or ["all"]
 xray = "--x-ray" in a
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=os.path.join(kit, "eve_base.glb"))
+with open(os.path.join(kits[0], "outfit.json")) as f:
+    base = json.load(f)["base"]
+public = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "public")
+bpy.ops.import_scene.gltf(filepath=os.path.join(public, base.lstrip("/")) if base.startswith("/") else os.path.join(kits[0], base))
 for o in bpy.context.scene.objects:
     if o.animation_data:
         o.animation_data.action = None
@@ -26,7 +31,7 @@ for o in bpy.context.scene.objects:
             t.mute = True
 body = next(o for o in bpy.context.scene.objects if o.type == "MESH")
 hidden = set()
-pieces = sorted(glob.glob(os.path.join(kit, "pieces", "*.glb")))
+pieces = sorted(p for k in kits for p in glob.glob(os.path.join(k, "pieces", "*.glb")))
 for p in pieces:
     pid = os.path.basename(p)[:-4]
     if "all" in want or pid in want:

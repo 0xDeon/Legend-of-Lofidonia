@@ -1,0 +1,8 @@
+{
+  "id": "kachujin_hair",
+  "slot": "hair",
+  "glb": "kachujin_hair.glb",
+  "skeleton": "mixamo",
+  "hides": [],
+  "tris": 527
+}

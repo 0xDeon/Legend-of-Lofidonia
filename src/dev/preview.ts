@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { boneOf, createCharacter, type ClipKind } from '../characters/character';
 import { createOutfitPanel } from './outfitPanel';
+import { loadCatalog } from '../characters/outfits/kit';
 import type { Species } from '../data/types';
 
 // Dev-only: /preview.html?m=chars/frosty_yeti&clip=walk&h=1.9&yaw=0
@@ -45,9 +46,12 @@ const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, 
 const c = await createCharacter(species, species.skins[0]);
 c.root.rotation.y = Number(q.get('yaw') ?? 0);
 scene.add(c.root);
-// ?kit=eve&m=chars/eve_base: a hero built from an outfit kit, with the dev panel to swap pieces per slot
+// ?kit=eve&m=chars/eve_base: a hero built from an outfit kit, with the dev panel to swap pieces per slot;
+// &kits=a,b adds the pieces of other kits made for the same base body
 if (c.outfit) {
   (window as unknown as { __outfit: unknown }).__outfit = c.outfit;
+  const more = q.get('kits')?.split(',').map((k) => `/models/outfits/${k}/outfit.json`) ?? [];
+  if (more.length) c.outfit.addPieces((await loadCatalog(more)).values());
   if (q.get('panel') !== '0') createOutfitPanel(c.outfit);
 }
 if (q.get('bones')) {

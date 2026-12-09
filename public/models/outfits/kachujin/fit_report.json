@@ -1,0 +1,164 @@
+{
+ "source": "kachujin.fbx",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 2028,
+ "cloth_faces": 4591,
+ "materials": {
+  "kachujin_MAT": {
+   "skin": 1968,
+   "cloth": 4429
+  },
+  "kachujin_MAT_": {
+   "skin": 60,
+   "cloth": 162
+  }
+ },
+ "pieces": {
+  "kachujin_feet": {
+   "id": "kachujin_feet",
+   "slot": "feet",
+   "glb": "kachujin_feet.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 2476,
+   "source_tris": 2476,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.478,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.888,
+    "legs_upper": 0.039,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "kachujin_hair": {
+   "id": "kachujin_hair",
+   "slot": "hair",
+   "glb": "kachujin_hair.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 527,
+   "source_tris": 527,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.146,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.012,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "kachujin_hands": {
+   "id": "kachujin_hands",
+   "slot": "hands",
+   "glb": "kachujin_hands.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "arms_lower"
+   ],
+   "tris": 2571,
+   "source_tris": 2571,
+   "coverage": {
+    "arms_lower": 0.975,
+    "arms_upper": 0.771,
+    "feet": 0.0,
+    "hands": 0.355,
+    "head": 0.0,
+    "hips": 0.162,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.061,
+    "torso": 0.661
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg",
+    "textures/Kachujin_diffuse.png"
+   ],
+   "texture_bytes": 27962025
+  },
+  "kachujin_legs": {
+   "id": "kachujin_legs",
+   "slot": "legs",
+   "glb": "kachujin_legs.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 1874,
+   "source_tris": 1874,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.828,
+    "legs_lower": 0.109,
+    "legs_upper": 0.508,
+    "neck": 0.0,
+    "torso": 0.035
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg",
+    "textures/Kachujin_diffuse.png"
+   ],
+   "texture_bytes": 27962025
+  },
+  "kachujin_torso": {
+   "id": "kachujin_torso",
+   "slot": "torso",
+   "glb": "kachujin_torso.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 1203,
+   "source_tris": 1203,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.021,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.016,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.659,
+    "torso": 0.127
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg",
+    "textures/Kachujin_diffuse.png"
+   ],
+   "texture_bytes": 27962025
+  }
+ },
+ "warnings": [
+  "10 source bone(s) not on the base skeleton, left at rest: ['mixamorig:Bow1', 'mixamorig:Bow2', 'mixamorig:Bow3', 'mixamorig:Bow4', 'mixamorig:Bow5', 'mixamorig:Bow6', 'mixamorig:Bow7', 'mixamorig:Bow8']",
+  "5 loose part(s) both on and off the body: split face by face (jagged edges)",
+  "kachujin_hair: covers little of the body; bare skin taken for clothing? (try --tol or --skin)"
+ ]
+}

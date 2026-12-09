@@ -1,0 +1,8 @@
+{
+  "id": "kachujin_feet",
+  "slot": "feet",
+  "glb": "kachujin_feet.glb",
+  "skeleton": "mixamo",
+  "hides": [],
+  "tris": 2476
+}

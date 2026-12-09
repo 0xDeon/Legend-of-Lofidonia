@@ -1,0 +1,18 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "pieces": [
+    "pieces/kachujin_feet.json",
+    "pieces/kachujin_hair.json",
+    "pieces/kachujin_hands.json",
+    "pieces/kachujin_legs.json",
+    "pieces/kachujin_torso.json"
+  ],
+  "default": [
+    "kachujin_feet",
+    "kachujin_hair",
+    "kachujin_hands",
+    "kachujin_legs",
+    "kachujin_torso"
+  ]
+}

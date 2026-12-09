@@ -1,0 +1,561 @@
+"""Fit another character's clothing to a base body: one outfit piece per slot, on the base body's skeleton.
+
+blender -b -P tools/fit_outfit.py -- SOURCE BASE.glb OUT_DIR NAME [options]
+
+  SOURCE        a skinned character in T-pose (.fbx or .glb): a Mixamo character, or a Tripo model rigged by Mixamo
+  BASE.glb      the base body: skeleton + body cut into region_* materials (eve_kit.py writes one)
+  OUT_DIR       kit folder written: outfit.json, fit_report.json, pieces/<NAME>_<slot>.glb|json, pieces/textures/
+  NAME          piece id prefix
+
+  --src-skeleton S   SOURCE's skeleton in src/data/outfits/skeletons.json (default mixamo)
+  --skeleton S       BASE's skeleton (default mixamo)
+  --base-url URL     outfit.json "base" (default /models/chars/<BASE file name>)
+  --slots a,b        only these slots (default every slot found)
+  --tol M            a source face within M of the base body's surface with the skin tone of the source's face is
+                     skin (default 0.03)
+  --clearance M      garment kept this far outside the base body (default 0.004)
+  --max-tris N       pieces decimated to at most N triangles (default 15000)
+  --max-px N         textures scaled down to N px (default 1024)
+  --skin m1,m2       source materials that are always skin
+  --cloth m1,m2      source materials that are always clothing
+
+Steps: (1) align: every source bone posed onto the same bone of the base skeleton (swing + stretch), mesh baked, so the
+source takes the base body's proportions; (2) separate: a face is skin when it lies near the base body and has the skin
+tone of the source's own face, or lies inside the body / on or behind the source's own face skin (eyes, lips, mouth);
+labels are smoothed over neighbours, loose parts mostly one kind go whole, small clothing islands on skin become skin;
+clothing goes to slots by the body region under it; (3) per slot: decimate, shrinkwrap out of the base body (only what
+is inside it moves), skin weights from the base body (Data Transfer, nearest face interpolated, 4 per vertex), regions
+it covers >= 90% listed in "hides"; (4) export bound to the base skeleton, textures by URI.
+
+Where it fails (detectable cases are written to fit_report.json as warnings):
+  - Skin-coloured clothing (beige, tan) close to the body is taken for skin; skin painted with tattoos, make-up or
+    heavy baked shadow may be taken for clothing. Name the material with --cloth / --skin, or change --tol.
+  - Untextured sources: skin by distance only, so tight clothing is lost.
+  - Fused meshes (Tripo, many Mixamo game characters): the cut follows faces, so hems and skin borders are jagged.
+  - Anything that pierces the head (hair pins, horns through the scalp) is dropped with the inside of the head.
+  - A garment spanning slots (a dress, a jumpsuit, a sash joined to a skirt) goes whole to the slot most of it covers.
+  - Shrinkwrap only clears the base body at rest; pieces from different sources can cross each other when mixed.
+  - Weights come from the body under the garment: long skirts, coats and ribbons bend with the legs, not like cloth.
+  - Unmatched source bones (extra twist, ribbon or prop bones) are left at rest: their vertices may shear.
+  - The base body keeps its shape under these pieces (no fit morph): a body much bulkier than the base pokes through
+    only where the source's clothing was tighter than the base body.
+"""
+import json
+import os
+import sys
+from collections import Counter, defaultdict
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils.bvhtree import BVHTree
+from mathutils import Matrix, Vector
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "blender"))
+import body_regions  # noqa: E402
+import eve_kit  # noqa: E402
+import fitlib  # noqa: E402
+
+HIDE_AT = 0.9
+SLOT_OF_REGION = {"head": "hair", "neck": "accessory", "torso": "torso", "arms_upper": "torso", "arms_lower": "hands",
+                  "hands": "hands", "hips": "legs", "legs_upper": "legs", "legs_lower": "legs", "feet": "feet"}
+MIN_FACES = 8
+ISLAND = 60
+SKIN_SHARE, CLOTH_SHARE = 0.85, 0.15
+# skin: chroma (r, g over r+g+b) this close to the source's face; anything this far inside the body, and loose parts
+# with this share of their faces that far inside
+SKIN_CHROMA = 0.07
+SMOOTH = 3
+DEEP = 0.01
+DEEP_SHARE = 0.5
+ON_SKIN = 0.003
+
+
+def opts(argv):
+    pos, kw = [], {}
+    it = iter(argv)
+    for a in it:
+        if a.startswith("--"):
+            kw[a[2:].replace("-", "_")] = next(it)
+        else:
+            pos.append(a)
+    return pos, kw
+
+
+def import_any(path):
+    before = set(bpy.context.scene.objects)
+    if path.lower().endswith(".fbx"):
+        bpy.ops.import_scene.fbx(filepath=path)
+    else:
+        bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.context.scene.objects if o not in before]
+    arm = next(o for o in new if o.type == "ARMATURE")
+    meshes = [o for o in new if o.type == "MESH"]
+    for o in new:
+        if o is not arm and o not in meshes:
+            bpy.data.objects.remove(o, do_unlink=True)
+    return arm, meshes
+
+
+def at_rest(arm):
+    if arm.animation_data:
+        arm.animation_data.action = None
+        for t in arm.animation_data.nla_tracks:
+            t.mute = True
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    bpy.context.view_layer.update()
+
+
+def select(objs, active=None):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = active or objs[0]
+
+
+# ---------------------------------------------------------------- (1) align
+
+def align(src, dst, src_skel, dst_skel):
+    """Pose `src` so each bone starts where the same bone of `dst` starts and reaches toward the same child:
+    a swing from its rest direction to its child's plus a stretch along its own axis, parent before child.
+    Uses joint positions only, so the target's bone tails (a guess after a glTF import) don't matter."""
+    tw = dst.matrix_world
+    rw_inv = src.matrix_world.inverted()
+    dmap = {body_regions.canonical(b.name, dst_skel): b for b in dst.data.bones}
+    canon = {b.name: body_regions.canonical(b.name, src_skel) for b in src.data.bones}
+    where = {c: rw_inv @ tw @ b.head_local for c, b in dmap.items()}
+    order = []
+
+    def walk(b):
+        order.append(b)
+        for c in b.children:
+            walk(c)
+
+    for pb in src.pose.bones:
+        pb.bone.inherit_scale = "NONE"
+        if pb.parent is None:
+            walk(pb)
+    matched = 0
+    for pb in order:
+        c = canon[pb.name]
+        if c not in where:
+            continue
+        rest = pb.bone.matrix_local
+        y = (rest.to_3x3() @ Vector((0, 1, 0))).normalized()
+        kids = [k for k in pb.bone.children if canon[k.name] in where and (k.head_local - pb.bone.head_local).length > 1e-4]
+        m3 = rest.to_3x3()
+        if kids:
+            k = max(kids, key=lambda k: (k.head_local - pb.bone.head_local).normalized().dot(y))
+            d_rest = k.head_local - pb.bone.head_local
+            d_new = where[canon[k.name]] - where[c]
+            swing = d_rest.normalized().rotation_difference(d_new.normalized()).to_matrix()
+            m = (swing @ m3).to_4x4() @ Matrix.Diagonal((1, d_new.length / d_rest.length, 1, 1))
+        else:
+            parent = pb.parent
+            swing = (parent.matrix.to_3x3().normalized() @ parent.bone.matrix_local.to_3x3().inverted()) if parent else Matrix()
+            m = (swing @ m3).to_4x4()
+        m.translation = where[c]
+        pb.matrix = m
+        bpy.context.view_layer.update()
+        matched += 1
+    return matched, sorted(n for n, c in canon.items() if c not in where)
+
+
+# ---------------------------------------------------------------- (2) separate
+
+def loose_parts(me):
+    nb = defaultdict(list)
+    for e in me.edges:
+        a, b = e.vertices
+        nb[a].append(b)
+        nb[b].append(a)
+    part = [-1] * len(me.vertices)
+    n = 0
+    for s in range(len(me.vertices)):
+        if part[s] >= 0:
+            continue
+        stack = [s]
+        part[s] = n
+        while stack:
+            x = stack.pop()
+            for y in nb[x]:
+                if part[y] < 0:
+                    part[y] = n
+                    stack.append(y)
+        n += 1
+    return part
+
+
+def face_components(me, faces):
+    """Connected groups of the given faces (sharing a vertex)."""
+    faces = set(faces)
+    by_vert = defaultdict(list)
+    for f in faces:
+        for v in me.polygons[f].vertices:
+            by_vert[v].append(f)
+    seen, out = set(), []
+    for f in faces:
+        if f in seen:
+            continue
+        stack, comp = [f], []
+        seen.add(f)
+        while stack:
+            x = stack.pop()
+            comp.append(x)
+            for v in me.polygons[x].vertices:
+                for y in by_vert[v]:
+                    if y not in seen:
+                        seen.add(y)
+                        stack.append(y)
+        out.append(comp)
+    return out
+
+
+def base_color_image(mat):
+    if not (mat and mat.node_tree):
+        return None
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    node = bsdf.inputs["Base Color"].links[0].from_node if bsdf and bsdf.inputs["Base Color"].links else None
+    while node and node.type != "TEX_IMAGE":
+        node = node.inputs[0].links[0].from_node if node.inputs and node.inputs[0].links else None
+    return node.image if node else None
+
+
+def face_colors(me):
+    """Per face: its base colour texture at the face's UV centre (sRGB, 0-1), or None."""
+    pix = {}
+    for mat in me.materials:
+        img = base_color_image(mat)
+        if img and img not in pix and img.size[0]:
+            a = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+            img.pixels.foreach_get(a)
+            pix[img] = a.reshape(img.size[1], img.size[0], 4)
+    imgs = [base_color_image(m) for m in me.materials]
+    uv = me.uv_layers.active.data if me.uv_layers.active else None
+    out = []
+    for p in me.polygons:
+        img = imgs[p.material_index] if imgs else None
+        if uv is None or img not in pix:
+            out.append(None)
+            continue
+        a = pix[img]
+        h, w = a.shape[0] - 1, a.shape[1] - 1
+        pts = [uv[i].uv for i in p.loop_indices]
+        mid = sum(pts, Vector((0, 0))) / len(pts)
+        # the centre and halfway to each corner: one texel can be a seam, a freckle or an eyelash
+        samples = [a[int(q.y % 1 * h), int(q.x % 1 * w), :3] for q in [mid] + [(mid + q) / 2 for q in pts]]
+        out.append(np.median(samples, axis=0))
+    return out
+
+
+def chroma(c):
+    t = float(c.sum()) + 1e-4
+    return np.array((c[0] / t, c[1] / t)), t / 3
+
+
+def separate(src, body, tol, skin_mats, cloth_mats, warn):
+    """Per source face: (is clothing, region of the base body under it).
+
+    A face is skin when it lies within `tol` of the base body's surface (or inside it) and its texture has the
+    source's skin tone: the median colour of the faces on the base body's face. Faces inside the body that face in, or
+    lie deep in it, are always skin (mouth, eye sockets). Whole loose parts that are mostly one kind go that way."""
+    tree = fitlib.tree_of(body)
+    region = [body.data.materials[p.material_index].name.removeprefix("region_") for p in body.data.polygons]
+    me = src.data
+    mw = src.matrix_world
+    dist, reg = [], []
+    for v in me.vertices:
+        p = mw @ v.co
+        co, n, i, _ = tree.find_nearest(p)
+        dist.append((p - co).dot(n))
+        reg.append(region[i])
+    fd = [sum(dist[v] for v in p.vertices) / len(p.vertices) for p in me.polygons]
+    col = face_colors(me)
+    face = [c for c, d, p in zip(col, fd, me.polygons) if c is not None and abs(d) < 0.012
+            and all(reg[v] == "head" for v in p.vertices)]
+    if face:
+        ref = np.median(np.array([chroma(c)[0] for c in face]), axis=0)
+        lum = float(np.median([chroma(c)[1] for c in face]))
+    else:
+        warn.append("no textured faces on the head: skin by distance only")
+
+    def skin_tone(c):
+        if not face:
+            return True
+        ch, l = chroma(c)
+        return np.linalg.norm(ch - ref) < SKIN_CHROMA and 0.4 * lum < l < 2.2 * lum
+
+    face_reg = [Counter(reg[v] for v in p.vertices).most_common(1)[0][0] for p in me.polygons]
+    # heads, necks and hands differ most between bodies: skin there may stand further off the base body
+    reach = [tol * (2 if r in ("head", "neck", "hands") else 1) for r in face_reg]
+    # inner faces: inside the base body and turned in (mouth, eye sockets, the inside of a hair cap), or deep inside
+    # it. Never clothing, whatever their neighbours: shrinkwrap would turn them inside out onto the body
+    inner = []
+    rot = mw.to_3x3()
+    for p, d in zip(me.polygons, fd):
+        c = mw @ p.center
+        co, n, _, _ = tree.find_nearest(c)
+        inside = (c - co).dot(n) < 0
+        # inside the base head is under the base head: mouth, sockets, lashes the head would cover anyway
+        inner.append(d < -DEEP or (inside and (rot @ p.normal).normalized().dot(n) < -0.2) or (inside and face_reg[p.index] == "head"))
+    skin = [k or (d < r and (skin_tone(c) if c is not None else not face)) for k, d, c, r in zip(inner, fd, col, reach)]
+    # each face takes the kind most of its edge neighbours and itself have, a few times over: smooths the noise of
+    # texture samples (shadowed skin, skin-brown hair) along the real boundaries
+    by_edge = defaultdict(list)
+    for p in me.polygons:
+        for k in p.edge_keys:
+            by_edge[k].append(p.index)
+    adj = [[q for k in p.edge_keys for q in by_edge[k] if q != p.index] for p in me.polygons]
+    for _ in range(SMOOTH):
+        skin = [2 * (skin[i] + sum(skin[j] for j in adj[i])) > 1 + len(adj[i]) if adj[i] else skin[i] for i in range(len(skin))]
+    skin = [k or i for k, i in zip(skin, inner)]
+    part = loose_parts(me)
+    share = defaultdict(lambda: [0, 0])
+    for p, k in zip(me.polygons, skin):
+        share[part[p.vertices[0]]][0] += k
+        share[part[p.vertices[0]]][1] += 1
+    # parts mostly inside the base body, or inside or on the source's own skin, are eyes, lashes, teeth: skin, whatever
+    # their colour
+    b = bmesh.new()
+    b.from_mesh(me)
+    b.transform(mw)
+    b.faces.ensure_lookup_table()
+    own = BVHTree.FromPolygons([v.co.copy() for v in b.verts], [[v.index for v in f.verts] for f, k in zip(b.faces, skin) if k])
+    b.free()
+    # signed distance of each clothing face to the source's own skin
+    own_d = []
+    for p, k in zip(me.polygons, skin):
+        hit = (None,) if k else own.find_nearest(mw @ p.center, 0.05)
+        own_d.append(None if hit[0] is None else (mw @ p.center - hit[0]).dot(hit[1]))
+    # on the head, what lies on or behind the source's own face is its lips, brows, mouth and eye sockets. Only
+    # there: elsewhere open meshes give the test false signs
+    inner = [i or (r == "head" and o is not None and o < ON_SKIN) for i, r, o in zip(inner, face_reg, own_d)]
+    deep = defaultdict(int)
+    for p, d, k, o in zip(me.polygons, fd, skin, own_d):
+        deep[part[p.vertices[0]]] += d < -DEEP or (not k and o is not None and o < ON_SKIN)
+    for k, n in deep.items():
+        if n >= DEEP_SHARE * share[k][1]:
+            share[k][0] = share[k][1]
+    mats = [m.name if m else "" for m in me.materials]
+    cloth, mixed = [], set()
+    for p, k in zip(me.polygons, skin):
+        m = mats[p.material_index] if mats else ""
+        s = share[part[p.vertices[0]]]
+        s = s[0] / s[1]
+        if m in skin_mats:
+            c = False
+        elif m in cloth_mats:
+            c = True
+        elif s >= SKIN_SHARE:
+            c = False
+        elif s <= CLOTH_SHARE:
+            c = True
+        else:
+            mixed.add(part[p.vertices[0]])
+            c = not k
+        cloth.append(c and not inner[p.index])
+    if mixed:
+        warn.append(f"{len(mixed)} loose part(s) both on and off the body: split face by face (jagged edges)")
+    # specks: tiny islands of either kind take the kind around them; small clothing islands joined to skin
+    # (eyelids, lip lines, ear tips the texture test missed) are skin too
+    for keep in (True, False):
+        other = {v for p, c in zip(me.polygons, cloth) if c != keep for v in p.vertices}
+        for comp in face_components(me, [i for i, c in enumerate(cloth) if c == keep]):
+            attached = keep and any(v in other for f in comp for v in me.polygons[f].vertices)
+            if len(comp) < MIN_FACES or (attached and len(comp) < ISLAND):
+                for f in comp:
+                    cloth[f] = not keep
+    face_region = []
+    for p in me.polygons:
+        face_region.append(Counter(reg[v] for v in p.vertices).most_common(1)[0][0])
+    by_mat = defaultdict(lambda: [0, 0])
+    for p, c in zip(me.polygons, cloth):
+        by_mat[mats[p.material_index] if mats else ""][c] += 1
+    return cloth, face_region, {m: {"skin": s, "cloth": c} for m, (s, c) in by_mat.items()}
+
+
+def slots_of(me, cloth, face_region):
+    """Clothing faces by slot: each connected garment goes whole to the slot most of it lies over."""
+    out = defaultdict(list)
+    for comp in face_components(me, [i for i, c in enumerate(cloth) if c]):
+        regs = Counter(face_region[f] for f in comp)
+        r = regs.most_common(1)[0][0]
+        slot = SLOT_OF_REGION.get(r, "torso")
+        if slot == "legs" and regs["feet"] >= 0.25 * len(comp):
+            slot = "feet"
+        out[slot].extend(comp)
+    return out
+
+
+def cut(src, faces, name):
+    o = src.copy()
+    o.data = src.data.copy()
+    o.name = o.data.name = name
+    bpy.context.scene.collection.objects.link(o)
+    keep = set(faces)
+    b = bmesh.new()
+    b.from_mesh(o.data)
+    b.faces.ensure_lookup_table()
+    bmesh.ops.delete(b, geom=[f for f in b.faces if f.index not in keep], context="FACES")
+    bmesh.ops.delete(b, geom=[v for v in b.verts if not v.link_faces], context="VERTS")
+    b.to_mesh(o.data)
+    b.free()
+    used = {p.material_index for p in o.data.polygons}
+    for i in reversed(range(len(o.data.materials))):
+        if i not in used:
+            o.data.materials.pop(index=i)
+    return o
+
+
+# ---------------------------------------------------------------- (3) fit
+
+def apply_mod(o, m):
+    select([o])
+    bpy.ops.object.modifier_apply(modifier=m.name)
+
+
+def fit(piece, body, arm, max_tris, clearance):
+    for m in list(piece.modifiers):
+        piece.modifiers.remove(m)
+    piece.parent = None
+    piece.vertex_groups.clear()
+    before = eve_kit.tris(piece)
+    if before > max_tris:
+        m = piece.modifiers.new("Decimate", "DECIMATE")
+        m.ratio = max_tris / before
+        apply_mod(piece, m)
+    m = piece.modifiers.new("Shrinkwrap", "SHRINKWRAP")
+    m.target = body
+    m.wrap_method = "NEAREST_SURFACEPOINT"
+    m.wrap_mode = "OUTSIDE"
+    m.offset = clearance
+    apply_mod(piece, m)
+    m = piece.modifiers.new("Weights", "DATA_TRANSFER")
+    m.object = body
+    m.use_vert_data = True
+    m.data_types_verts = {"VGROUP_WEIGHTS"}
+    m.vert_mapping = "POLYINTERP_NEAREST"
+    m.layers_vgroup_select_src = "ALL"
+    m.layers_vgroup_select_dst = "NAME"
+    select([piece])
+    bpy.ops.object.datalayout_transfer(modifier=m.name)
+    apply_mod(piece, m)
+    for g in [g for g in piece.vertex_groups if g.name.startswith("region_")]:
+        piece.vertex_groups.remove(g)
+    select([piece])
+    bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=4)
+    bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
+    bpy.ops.object.vertex_group_clean(group_select_mode="ALL", limit=0.001)
+    piece.parent = arm
+    piece.matrix_parent_inverse = arm.matrix_world.inverted()
+    piece.modifiers.new("Armature", "ARMATURE").object = arm
+    return before
+
+
+def images_of(o):
+    out = set()
+    for mat in o.data.materials:
+        if mat and mat.node_tree:
+            out |= {n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.image}
+    return out
+
+
+def main():
+    (src_path, base_path, out_dir, name), kw = opts(sys.argv[sys.argv.index("--") + 1:])
+    src_skel = kw.get("src_skeleton", "mixamo")
+    skel = kw.get("skeleton", "mixamo")
+    base_url = kw.get("base_url", "/models/chars/" + os.path.basename(base_path))
+    only = set(kw["slots"].split(",")) if "slots" in kw else None
+    tol = float(kw.get("tol", 0.03))
+    clearance = float(kw.get("clearance", 0.004))
+    max_tris = int(kw.get("max_tris", 15000))
+    max_px = int(kw.get("max_px", 1024))
+    skin_mats = set(kw["skin"].split(",")) if "skin" in kw else set()
+    cloth_mats = set(kw["cloth"].split(",")) if "cloth" in kw else set()
+    warn = []
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    arm, bodies = import_any(base_path)
+    at_rest(arm)
+    body = next(o for o in bodies if any(m and m.name.startswith("region_") for m in o.data.materials))
+    for o in bodies:
+        if o is not body:
+            bpy.data.objects.remove(o, do_unlink=True)
+    # glTF keeps no vertex groups but skin joints: the region_* groups fitlib.coverage reads come back from the materials
+    for i, m in enumerate(body.data.materials):
+        g = body.vertex_groups.new(name=m.name)
+        g.add(sorted({v for p in body.data.polygons if p.material_index == i for v in p.vertices}), 1.0, "REPLACE")
+
+    src, meshes = import_any(src_path)
+    src.animation_data_clear()
+    select([src, *meshes], src)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    if len(meshes) > 1:
+        select(meshes)
+        bpy.ops.object.join()
+    mesh = meshes[0]
+    for m in mesh.modifiers:
+        if m.type == "ARMATURE":
+            m.use_deform_preserve_volume = False
+    matched, unmatched = align(src, arm, src_skel, skel)
+    if unmatched:
+        warn.append(f"{len(unmatched)} source bone(s) not on the base skeleton, left at rest: {unmatched[:8]}")
+    print("ALIGN bones", matched, "unmatched", len(unmatched))
+    fitted = eve_kit.baked_copy(mesh, name + "_src")
+    for o in (mesh, src):
+        bpy.data.objects.remove(o, do_unlink=True)
+
+    cloth, face_region, by_mat = separate(fitted, body, tol, skin_mats, cloth_mats, warn)
+    print("SEPARATE skin", cloth.count(False), "cloth", cloth.count(True), "by material", by_mat)
+    slots = slots_of(fitted.data, cloth, face_region)
+    if only:
+        slots = {s: f for s, f in slots.items() if s in only}
+    if not slots:
+        warn.append("no clothing found")
+
+    os.makedirs(os.path.join(out_dir, "pieces"), exist_ok=True)
+    pieces = {}
+    for slot, faces in sorted(slots.items()):
+        o = cut(fitted, faces, f"{name}_{slot}")
+        pieces[slot] = (o, fit(o, body, arm, max_tris, clearance))
+    bpy.data.objects.remove(fitted, do_unlink=True)
+
+    for img in bpy.data.images:
+        w, h = img.size
+        if max(w, h) > max_px:
+            s = max_px / max(w, h)
+            img.scale(int(w * s), int(h * s))
+
+    report = {"source": os.path.basename(src_path), "base": base_url, "tol": tol, "skin_faces": cloth.count(False),
+              "cloth_faces": cloth.count(True), "materials": by_mat, "pieces": {}, "warnings": warn}
+    for slot, (o, before) in pieces.items():
+        cover = fitlib.coverage(body, arm, o)
+        hides = sorted(r for r, c in cover.items() if c >= HIDE_AT)
+        if slot not in ("hair", "accessory") and not hides and max(cover.values(), default=0) < 0.3:
+            warn.append(f"{o.name}: covers little of the body; bare skin taken for clothing? (try --tol or --skin)")
+        gl = os.path.join(out_dir, "pieces", o.name + ".gltf")
+        eve_kit.export([arm, o], gl, "GLTF_SEPARATE", False, export_texture_dir="textures")
+        j = eve_kit.pack_glb(gl, os.path.join(out_dir, "pieces", o.name + ".glb"))
+        data = {"id": o.name, "slot": slot, "glb": o.name + ".glb", "skeleton": skel, "hides": hides, "tris": eve_kit.tris(o)}
+        with open(os.path.join(out_dir, "pieces", o.name + ".json"), "w") as f:
+            json.dump(data, f, indent=2)
+        imgs = images_of(o)
+        report["pieces"][o.name] = {**data, "source_tris": before, "coverage": {r: round(c, 3) for r, c in sorted(cover.items())},
+                                    "images": [i.get("uri") for i in j.get("images", [])],
+                                    "texture_bytes": sum(int(i.size[0] * i.size[1] * 4 * 4 / 3) for i in imgs)}
+        print("PIECE", o.name, slot, "tris", before, "->", eve_kit.tris(o), "hides", hides)
+    manifest = {"skeleton": skel, "base": base_url, "pieces": [f"pieces/{o.name}.json" for o, _ in pieces.values()],
+                "default": [o.name for o, _ in pieces.values()]}
+    with open(os.path.join(out_dir, "outfit.json"), "w") as f:
+        json.dump(manifest, f, indent=2)
+    with open(os.path.join(out_dir, "fit_report.json"), "w") as f:
+        json.dump(report, f, indent=1)
+    for w in warn:
+        print("WARN", w)
+    print("FINISHED", out_dir)
+
+
+if __name__ == "__main__":
+    main()
