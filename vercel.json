@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "node tools/fetch_realism.mjs && npm run build",
+  "outputDirectory": "dist"
+}

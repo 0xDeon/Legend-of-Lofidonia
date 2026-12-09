@@ -1,9 +1,10 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { createWildlife } from '../world/wildlife';
 
 // Dev-only: /wildlife.html?cam=x,y,z,lx,ly,lz&night=0..1 — the wildlife on flat meadow around a few bushes and a tree.
 const q = new URLSearchParams(location.search);
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGPURenderer({ antialias: true });
+await renderer.init();
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;

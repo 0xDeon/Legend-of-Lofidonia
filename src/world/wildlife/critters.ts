@@ -1,15 +1,20 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rand, ringPoint, wrapAngle, type Spot, type SpotIndex, type WildFrame, type WildWorld } from './common';
+import { animalSounds } from '../../game/animalAudio';
+import { enterBody, type Body } from './hitbox';
 import { makeAnimal, type AnimalName, type AnimalRig } from './models';
 
 export type Kind = 'rabbit' | 'squirrel' | 'rat' | 'deer';
-/** Body height (m) and radius per kind, for arrows. */
-export const ANIMAL_SIZE: Record<Kind, { h: number; r: number }> = {
-  rabbit: { h: 0.5, r: 0.3 },
-  squirrel: { h: 0.35, r: 0.25 },
-  rat: { h: 0.25, r: 0.22 },
-  deer: { h: 1.9, r: 0.65 },
+/**
+ * Body width, height and length (m) per kind at model scale 1, for arrows and the aiming ray: the
+ * models' measured size, with a few centimetres more round the small ones so a fair shot counts.
+ */
+export const BODY: Record<Kind, { w: number; h: number; l: number }> = {
+  rabbit: { w: 0.3, h: 0.6, l: 0.56 },
+  squirrel: { w: 0.24, h: 0.34, l: 0.44 },
+  rat: { w: 0.28, h: 0.24, l: 0.4 },
+  deer: { w: 0.75, h: 2.0, l: 2.05 },
 };
 
 // ------------------------------------------------------------------ models (forward +z, feet on y=0)
@@ -163,7 +168,11 @@ function rat(fur: string): Model {
 
 // ------------------------------------------------------------------ behaviour
 
-type Mode = 'hidden' | 'idle' | 'move' | 'flee' | 'watch' | 'climb' | 'perch' | 'descend' | 'dead';
+const MODES = ['hidden', 'idle', 'move', 'flee', 'watch', 'climb', 'perch', 'descend', 'dead', 'hurt'] as const;
+type Mode = (typeof MODES)[number];
+const ACTS = ['graze', 'sniff', 'groom', 'eat', 'look'] as const;
+/** One animal as the session host sends it: pool index, x, z, yaw, mode, act, speed, hp. */
+export type CritterSnap = [number, number, number, number, number, number, number, number];
 /** What an animal does while standing still: the pauses are what make them readable. */
 type Act = 'graze' | 'sniff' | 'groom' | 'eat' | 'look';
 
@@ -197,9 +206,18 @@ type Critter = {
   hp: number;
   /** Seconds left of being spooked: keeps moving away from the player, won't settle near them. */
   wary: number;
+  /** Seconds left frozen and staring at the player before it bolts (0 = not alarmed). */
+  alarm: number;
   /** Time of death (carcass lies until gathered), and earliest time a new one may take its place. */
   diedAt: number;
   respawnAt: number;
+  /** When it was last struck, and from where (it flinches, then runs from there). */
+  hurtAt: number;
+  hurtX: number;
+  hurtZ: number;
+  /** Which side it falls to when killed (+1 its right, -1 its left), and how fast it was going. */
+  fallSide: number;
+  fallSpeed: number;
 };
 
 const SPEC: Record<Kind, { walk: number; run: number; scare: number; hz: number; hop: number; scale: [number, number]; acts: Act[] }> = {
@@ -261,7 +279,7 @@ export function createCritters(
     root.visible = false;
     root.scale.setScalar(rand(...SPEC[kind].scale));
     group.add(root);
-    const c: Critter = { kind, root, body, head, tail, x: 0, z: 0, yaw: 0, mode: 'hidden', act: 'graze', timer: 0, tx: 0, tz: 0, speed: 0, gait: 0, phase: rand(0, 10), look: 0, spot: null, climb: 0, climbTo: 0, active: false, snowy: false, hops: 0, rig: null, hp: HP[kind], wary: 0, diedAt: 0, respawnAt: 0 };
+    const c: Critter = { kind, root, body, head, tail, x: 0, z: 0, yaw: 0, mode: 'hidden', act: 'graze', timer: 0, tx: 0, tz: 0, speed: 0, gait: 0, phase: rand(0, 10), look: 0, spot: null, climb: 0, climbTo: 0, active: false, snowy: false, hops: 0, rig: null, hp: HP[kind], wary: 0, alarm: 0, diedAt: 0, respawnAt: 0, hurtAt: -10, hurtX: 0, hurtZ: 0, fallSide: 1, fallSpeed: 0 };
     // swap the stand-in for the real animated model as soon as it has streamed in
     void makeAnimal(RIG[kind].model)
       .then((rig) => {
@@ -388,6 +406,7 @@ export function createCritters(
 
   /** Startled: dash a few metres away, then stop and watch. */
   function startle(c: Critter, focus: THREE.Vector3) {
+    c.alarm = 0;
     const away = Math.atan2(c.x - focus.x, c.z - focus.z) + rand(-0.5, 0.5);
     const r = c.kind === 'deer' ? rand(18, 30) : rand(5, 9);
     // it won't wander back to the bush it came from, toward the player
@@ -425,8 +444,20 @@ export function createCritters(
     if (c.mode === 'dead') return poseDead(c, f);
     c.wary = Math.max(0, c.wary - dt);
     const scare = f.sneaking ? spec.scare * 0.4 : spec.scare * (c.wary > 0 ? 1.6 : 1) + (f.threat > 4.5 ? 3 : 0);
-    if ((c.mode === 'idle' || c.mode === 'move') && d < scare) startle(c, f.focus);
-    else if (c.mode === 'watch' && d < scare * 0.8) bolt(c, f.focus);
+    // a calm animal that notices you freezes and stares for a moment before it bolts: the hunter's window
+    if ((c.mode === 'idle' || c.mode === 'move') && d < scare) {
+      c.alarm = c.kind === 'deer' ? rand(0.55, 0.85) : rand(0.45, 0.75);
+      c.mode = 'watch';
+      c.timer = 99;
+    }
+    if (c.alarm > 0) {
+      c.alarm -= dt;
+      c.yaw += wrapAngle(Math.atan2(f.focus.x - c.x, f.focus.z - c.z) - c.yaw) * Math.min(1, dt * 8);
+      if (c.alarm <= 0) {
+        c.alarm = 0;
+        startle(c, f.focus);
+      }
+    } else if (c.mode === 'watch' && d < scare * 0.8) bolt(c, f.focus);
     c.timer -= dt;
     c.phase += dt;
 
@@ -455,6 +486,10 @@ export function createCritters(
         break;
       case 'watch':
         if (c.timer <= 0) pause(c);
+        break;
+      case 'hurt':
+        // the flinch is over: run from where the blow came
+        if (c.timer <= 0) bolt(c, new THREE.Vector3(c.hurtX, 0, c.hurtZ));
         break;
       case 'move':
       case 'flee': {
@@ -530,13 +565,24 @@ export function createCritters(
         break;
     }
 
-    // ---- pose
+    pose(c, f, moving);
+  }
+
+  /** Place and animate an animal for what it is doing (also used for animals another player's game runs). */
+  function pose(c: Critter, f: WildFrame, moving: boolean) {
+    const { dt } = f;
+    const spec = SPEC[c.kind];
     const g = groundAt(c.x, c.z);
     if (c.rig) {
       // the model's own animation does the moving: pick the clip for what the animal is doing
-      if (moving) c.rig.play(c.mode === 'flee' ? 'run' : 'walk', c.mode === 'climb' || c.mode === 'descend' ? 1.6 : 1);
-      else c.rig.play(c.mode === 'idle' && (c.act === 'graze' || c.act === 'eat') ? 'eat' : 'idle');
-      c.rig.update(dt);
+      if (moving) {
+        // played at the pace the animal really covers ground, so its feet do not skate
+        const gait = c.mode === 'flee' ? 'run' : 'walk';
+        const natural = c.rig.speedOf(gait);
+        c.rig.play(gait, natural ? Math.min(2, Math.max(0.5, c.speed / natural)) : c.mode === 'climb' || c.mode === 'descend' ? 1.6 : 1);
+      }
+      else if (c.mode !== 'hurt') c.rig.play(c.mode === 'idle' && (c.act === 'graze' || c.act === 'eat') ? 'eat' : 'idle');
+      c.rig.update(dt, Math.hypot(c.x - f.focus.x, c.z - f.focus.z));
     }
     c.gait = moving ? c.gait + dt * spec.hz * (c.mode === 'flee' ? 1.4 : 1) : 0;
     const cycle = Math.sin(c.gait * Math.PI * 2);
@@ -559,6 +605,7 @@ export function createCritters(
     }
     c.root.position.set(c.x, g, c.z);
     c.root.rotation.set(0, c.yaw, 0);
+    flinch(c, f.t);
     if (c.rig) {
       c.body.position.set(0, 0, 0);
       c.body.rotation.set(0, 0, 0);
@@ -619,32 +666,215 @@ export function createCritters(
   }
 
   const lastFocus = new THREE.Vector3();
+  // online: the host also runs animals around the other players; a follower mirrors the host's animals
+  let others: { x: number; z: number }[] = [];
+  let follower: { hit(i: number, dmg: number, from: { x: number; z: number }): void; gather(i: number): void } | null = null;
+  const targets = critters.map(() => ({ x: 0, z: 0, yaw: 0 }));
+  const otherFocus = new THREE.Vector3();
+  /** The frame as seen from the player nearest this animal (the host or one of `others`). */
+  function frameFor(c: Critter, f: WildFrame): WildFrame {
+    let best = Math.hypot(c.x - f.focus.x, c.z - f.focus.z);
+    let o: { x: number; z: number } | null = null;
+    for (const p of others) {
+      const d = Math.hypot(c.x - p.x, c.z - p.z);
+      if (d < best) {
+        best = d;
+        o = p;
+      }
+    }
+    return o ? { ...f, focus: otherFocus.set(o.x, 0, o.z), sneaking: false, threat: 2 } : f;
+  }
 
-  /** Fall over and lie still: the elk plays its death, the small animals topple onto their side. */
+  /** Struck but alive: jerk away from the blow with a little hop, shaken off within half a second. */
+  function flinch(c: Critter, t: number) {
+    const s = t - c.hurtAt;
+    if (s < 0 || s > 0.6) return;
+    const dx = c.x - c.hurtX;
+    const dz = c.z - c.hurtZ;
+    const away = Math.sign(dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw)) || 1;
+    const k = Math.exp(-s * 7) * Math.sin(Math.min(Math.PI / 2, s * 30) + s * 14);
+    const big = c.kind === 'deer' ? 0.25 : 1;
+    c.root.rotation.z = -away * 0.4 * big * k;
+    c.root.rotation.x = -0.25 * big * k;
+    c.root.position.y += Math.max(0, k) * (c.kind === 'deer' ? 0.05 : 0.07);
+  }
+
+  /**
+   * Fall and lie still. The elk plays its own death; the small animals' legs give, then they keel over
+   * onto their side away from the shot (rolling about the edge they land on, so they settle on the
+   * ground rather than sink into it), bounce once and lie there. Running, they skid on a little.
+   */
   function poseDead(c: Critter, f: WildFrame) {
-    const k = Math.min(1, (f.t - c.diedAt) / 0.45);
-    if (c.rig) c.rig.update(k < 1 ? f.dt : 0);
-    if (c.kind !== 'deer' || !c.rig) c.root.rotation.set(0, c.yaw, (Math.PI / 2) * k * k);
-    c.root.position.set(c.x, world.heightAt(c.x, c.z) + (c.kind === 'deer' ? 0 : 0.04 * k), c.z);
+    const s = f.t - c.diedAt;
+    if (c.rig) c.rig.update(s < 3 ? f.dt : 0, Math.hypot(c.x - f.focus.x, c.z - f.focus.z));
+    if (c.fallSpeed > 0.05 && s < 1) {
+      const v = c.fallSpeed * Math.exp(-s * 5);
+      const nx = c.x + Math.sin(c.yaw) * v * f.dt;
+      const nz = c.z + Math.cos(c.yaw) * v * f.dt;
+      if (dry(nx, nz)) {
+        c.x = nx;
+        c.z = nz;
+      }
+    }
+    const g = world.heightAt(c.x, c.z);
+    c.root.visible = true;
+    if (c.kind === 'deer' && c.rig) {
+      c.root.position.set(c.x, g, c.z);
+      c.root.rotation.set(0, c.yaw, 0);
+      return;
+    }
+    const scale = c.rig ? c.root.scale.x : 1;
+    const w = BODY[c.kind].w * scale * 0.3;
+    const h = BODY[c.kind].h * scale;
+    // legs buckle (0-0.1 s), then it topples under gravity, lands, bounces once and settles
+    const k = Math.min(1, Math.max(0, (s - 0.08) / 0.38));
+    let tip = (Math.PI / 2) * k * k;
+    if (s > 0.46) tip -= 0.22 * Math.exp(-(s - 0.46) * 6) * Math.abs(Math.sin((s - 0.46) * 11));
+    const sink = 0.14 * h * Math.min(1, s / 0.1) * (1 - k);
+    const side = c.fallSide;
+    // roll about the edge it falls onto: that edge stays on the ground
+    const px = side * w * (1 - Math.cos(tip));
+    const py = w * Math.sin(tip);
+    c.root.position.set(c.x + Math.cos(c.yaw) * px, g + py - sink, c.z - Math.sin(c.yaw) * px);
+    c.root.rotation.set(0.12 * k, c.yaw, -side * tip);
+  }
+
+  /** The wildlife's own clock (the world's time of day, not the game's): every time stamp on an animal is on it. */
+  let clock = 0;
+  const hittable = (c: Critter) => c.active && c.root.visible && c.mode !== 'dead' && c.mode !== 'hidden' && c.mode !== 'climb' && c.mode !== 'perch' && c.mode !== 'descend';
+  /** The box an arrow has to enter to strike `c`, as it stands now. */
+  function bodyOf(c: Critter): Body {
+    const k = c.rig ? c.root.scale.x : 1;
+    const d = BODY[c.kind];
+    return { x: c.x, z: c.z, ground: groundAt(c.x, c.z), yaw: c.yaw, w: d.w * k, h: d.h * k, l: d.l * k };
+  }
+  /** Index of the first animal the line a→b enters, or -1. */
+  function firstAlong(a: THREE.Vector3, b: THREE.Vector3) {
+    let best = -1;
+    let bu = Infinity;
+    critters.forEach((c, i) => {
+      if (!hittable(c)) return;
+      const u = enterBody(a, b, bodyOf(c));
+      if (u >= 0 && u < bu) {
+        bu = u;
+        best = i;
+      }
+    });
+    return best;
   }
 
   return {
     group,
-    /** Strike every animal `test` accepts. Returns how many were struck and which kinds died. */
-    hit(test: (a: { x: number; z: number; kind: Kind }) => boolean, damage: number, t: number, from: { x: number; z: number }) {
-      const killed: Kind[] = [];
-      let struck = 0;
-      for (const c of critters) {
-        if (!c.active || c.mode === 'dead' || c.mode === 'hidden' || !c.root.visible) continue;
-        if (c.mode === 'climb' || c.mode === 'perch' || c.mode === 'descend') continue;
-        if (!test(c)) continue;
-        struck++;
-        c.hp -= damage;
-        onRustle(c.x, world.heightAt(c.x, c.z), c.z, 0.3);
-        if (c.hp > 0) {
-          startle(c, new THREE.Vector3(from.x, 0, from.z));
+    /** Host: the other players, so animals live around them too. */
+    setPlayers(list: { x: number; z: number }[]) {
+      others = list;
+    },
+    /** Follower: mirror the host's animals and send this player's blows and catches to it. */
+    setFollower(f: { hit(i: number, dmg: number, from: { x: number; z: number }): void; gather(i: number): void } | null) {
+      follower = f;
+    },
+    /** Host: every animal, for the other players. */
+    snapshot(): CritterSnap[] {
+      const r = (v: number) => Math.round(v * 100) / 100;
+      return critters.map((c, i) => [i, r(c.x), r(c.z), r(c.yaw), c.active ? MODES.indexOf(c.mode) : 0, ACTS.indexOf(c.act), r(c.speed), Math.max(0, Math.round(c.hp))]);
+    },
+    /** Follower: take the host's animals. (`_t` is the caller's clock; the animals keep their own.) */
+    apply(list: CritterSnap[], _t?: number) {
+      const t = clock;
+      for (const [i, x, z, yaw, mode, act, speed, hp] of list) {
+        const c = critters[i];
+        if (!c) continue;
+        const m = MODES[mode] ?? 'hidden';
+        const wasDead = c.mode === 'dead';
+        if (m === 'hidden') {
+          c.active = false;
+          c.mode = 'hidden';
           continue;
         }
+        if (!c.active) {
+          // appears where it is rather than sliding in
+          c.x = x;
+          c.z = z;
+          c.yaw = yaw;
+        }
+        c.active = true;
+        c.mode = m;
+        c.act = ACTS[act] ?? 'graze';
+        c.speed = speed;
+        c.hp = hp;
+        if (m === 'dead' && !wasDead) {
+          c.diedAt = t;
+          c.fallSpeed = 0;
+          if (c.rig) c.rig.play('die');
+        }
+        if (m === 'hurt' && c.hurtAt < t - 0.6) {
+          c.hurtAt = t;
+          c.rig?.play('hit');
+        }
+        targets[i].x = x;
+        targets[i].z = z;
+        targets[i].yaw = yaw;
+      }
+    },
+    /** Host: another player's blow on animal `i`. Returns what died. */
+    hitAt(i: number, damage: number, _t: number, from: { x: number; z: number }) {
+      const c = critters[i];
+      return c ? this.hit((a) => a === c, damage, clock, from) : { struck: 0, killed: [] as Kind[] };
+    },
+    /** Host: another player took the carcass of animal `i`. */
+    gatheredAt(i: number, _t?: number) {
+      const c = critters[i];
+      if (!c || c.mode !== 'dead') return;
+      animalSounds.forget(c);
+      c.active = false;
+      c.root.visible = false;
+      c.mode = 'hidden';
+      c.respawnAt = clock + rand(60, 120);
+    },
+    /** An arrow's flight from a to b this step: strike the first animal it enters, if any. */
+    shoot(a: THREE.Vector3, b: THREE.Vector3, damage: number, _t?: number) {
+      const i = firstAlong(a, b);
+      return i < 0 ? { struck: 0, killed: [] as Kind[] } : this.hit((x) => x === critters[i], damage, clock, a);
+    },
+    /** How far along the ray from `o` (unit `dir`) the first animal is, up to `max`; Infinity if none. */
+    ray(o: THREE.Vector3, dir: THREE.Vector3, max: number) {
+      const end = o.clone().addScaledVector(dir, max);
+      const i = firstAlong(o, end);
+      return i < 0 ? Infinity : enterBody(o, end, bodyOf(critters[i])) * max;
+    },
+    /**
+     * Strike every animal `test` accepts. Returns how many were struck and which kinds died.
+     * `_t` (the game's clock) is not used: the animals run on the world's time of day, minutes off the
+     * game's, and a death stamped on the game's clock read as long over, so nothing fell.
+     */
+    hit(test: (a: { x: number; z: number; kind: Kind }) => boolean, damage: number, _t: number, from: { x: number; z: number }) {
+      const t = clock;
+      const killed: Kind[] = [];
+      let struck = 0;
+      for (const [i, c] of critters.entries()) {
+        if (!hittable(c) || !test(c)) continue;
+        struck++;
+        if (follower) {
+          // the host's game decides; it sends the result back with its next update
+          follower.hit(i, damage, from);
+          continue;
+        }
+        c.hp -= damage;
+        onRustle(c.x, world.heightAt(c.x, c.z), c.z, 0.3);
+        c.hurtAt = t;
+        c.hurtX = from.x;
+        c.hurtZ = from.z;
+        if (c.hp > 0) {
+          // wounded: a flinch on the spot, then it bolts
+          c.mode = 'hurt';
+          c.alarm = 0;
+          c.timer = c.kind === 'deer' ? 0.45 : 0.22;
+          c.rig?.play('hit');
+          continue;
+        }
+        const away = (c.x - from.x) * Math.cos(c.yaw) - (c.z - from.z) * Math.sin(c.yaw);
+        c.fallSide = away < 0 ? -1 : 1;
+        c.fallSpeed = c.mode === 'move' || c.mode === 'flee' ? c.speed : 0;
         c.mode = 'dead';
         c.diedAt = t;
         if (c.rig) c.rig.play('die');
@@ -666,12 +896,34 @@ export function createCritters(
       }
       return best;
     },
+    /** Dev: every animal's state, and put one of `kind` standing at x, z (returns its index). */
+    debugList() {
+      return critters.map((c, i) => ({ i, kind: c.kind, x: c.x, z: c.z, yaw: c.yaw, mode: c.mode, hp: c.hp, active: c.active, visible: c.root.visible, rig: !!c.rig, scale: c.root.scale.x, diedAt: c.diedAt, hurtAt: c.hurtAt, clock }));
+    },
+    debugBox(i: number) {
+      const c = critters[i];
+      c.root.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(c.root, true);
+      return { x: c.x, z: c.z, g: groundAt(c.x, c.z), min: b.min.toArray(), max: b.max.toArray() };
+    },
+    debugPlace(kind: Kind, x: number, z: number, yaw = 0, hp = HP[kind]) {
+      const i = critters.findIndex((c) => c.kind === kind && !!c.rig && (!c.active || c.mode !== 'dead'));
+      const c = critters[i];
+      if (!c) return -1;
+      Object.assign(c, { x, z, yaw, active: true, spot: null, hp, wary: 0, alarm: 0, respawnAt: 0 });
+      pause(c, 30, 40);
+      c.act = 'look';
+      return i;
+    },
     /** Gather any carcass within reach of the player. Returns what was gathered. */
-    gather(x: number, z: number, t: number) {
+    gather(x: number, z: number, _t?: number) {
+      const t = clock;
       const got: string[] = [];
-      for (const c of critters) {
-        if (c.mode !== 'dead' || t - c.diedAt < 0.6 || Math.hypot(c.x - x, c.z - z) > 1.8) continue;
+      for (const [i, c] of critters.entries()) {
+        if (c.mode !== 'dead' || t - c.diedAt < 0.9 || Math.hypot(c.x - x, c.z - z) > 1.8) continue;
         got.push(GAME_NAMES[c.kind]);
+        follower?.gather(i);
+        animalSounds.forget(c);
         c.active = false;
         c.root.visible = false;
         c.mode = 'hidden';
@@ -680,19 +932,38 @@ export function createCritters(
       return got;
     },
     update(f: WildFrame) {
+      clock = f.t;
       const ready = bushes.count > 0 || trees.count > 0;
       lastFocus.copy(f.focus);
-      for (const c of critters) {
-        const far = Math.hypot(c.x - f.focus.x, c.z - f.focus.z) > 90;
-        if (!c.active || far) {
-          c.active = false;
-          c.root.visible = false;
-          // new animals arrive slowly, out of sight, and never straight after one was taken
-          if (ready && f.t > c.respawnAt && Math.random() < f.dt * 0.25) spawn(c, f);
-          if (!c.active) continue;
+      if (follower) {
+        const k = Math.min(1, f.dt * 10);
+        critters.forEach((c, i) => {
+          if (!c.active) return void (c.root.visible = false);
+          const tg = targets[i];
+          c.x += (tg.x - c.x) * k;
+          c.z += (tg.z - c.z) * k;
+          c.yaw += Math.atan2(Math.sin(tg.yaw - c.yaw), Math.cos(tg.yaw - c.yaw)) * k;
+          c.phase += f.dt;
+          if (c.mode === 'dead') poseDead(c, f);
+          else pose(c, f, c.speed > 0.05 && (c.mode === 'move' || c.mode === 'flee' || c.mode === 'climb' || c.mode === 'descend'));
+        });
+      } else
+        for (const c of critters) {
+          const fc = others.length ? frameFor(c, f) : f;
+          const far = Math.hypot(c.x - fc.focus.x, c.z - fc.focus.z) > 90;
+          if (!c.active || far) {
+            c.active = false;
+            c.root.visible = false;
+            // new animals arrive slowly, out of sight, and never straight after one was taken
+            if (ready && f.t > c.respawnAt && Math.random() < f.dt * 0.25) {
+              // online: around any of the players
+              const pick = others.length ? Math.floor(Math.random() * (others.length + 1)) : 0;
+              spawn(c, pick === 0 ? f : { ...f, focus: otherFocus.set(others[pick - 1].x, 0, others[pick - 1].z) });
+            }
+            if (!c.active) continue;
+          }
+          step(c, fc);
         }
-        step(c, f);
-      }
       // each animal on the ground flattens a little patch of grass so it stays in view
       critters.forEach((c, i) => {
         const slot = clearings[i];
@@ -700,6 +971,8 @@ export function createCritters(
         const onGround = c.active && c.root.visible && c.mode !== 'climb' && c.mode !== 'perch' && c.mode !== 'descend';
         slot.set(c.root.position.x, c.root.position.z, onGround ? (c.kind === 'deer' ? 1.6 : c.rig ? 0.8 : 1.2 * c.root.scale.x) : -1);
       });
+      // voices: the carcass reports from the ground it lies on, not the height its fall lifts it to
+      animalSounds.track(critters.filter((c) => c.active).map((c) => ({ id: c, kind: c.kind, x: c.x, y: (c.mode === 'dead' ? groundAt(c.x, c.z) : c.root.position.y) + 0.3, z: c.z, mode: c.mode, hp: c.hp })), f.t);
     },
   };
 }

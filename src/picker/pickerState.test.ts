@@ -39,3 +39,11 @@ test('toSelection returns ids', () => {
   expect(toSelection({ speciesIndex: 4, skinIndex: 0 }, ROSTER, ['cogling'])).toEqual({ speciesId: 'paladin', skinId: 'original', companions: ['cogling'] });
   expect(current({ speciesIndex: 2, skinIndex: 0 }, ROSTER).species.id).toBe('frosty');
 });
+
+test('an unowned Store skin sets out as the first skin', () => {
+  const i = ROSTER.findIndex((s) => s.skins.some((k) => k.item));
+  const k = ROSTER[i].skins.findIndex((s) => s.item);
+  const s = { speciesIndex: i, skinIndex: k };
+  expect(toSelection(s, ROSTER).skinId).toBe(ROSTER[i].skins[0].id);
+  expect(toSelection(s, ROSTER, [], new Set([ROSTER[i].skins[k].item!])).skinId).toBe(ROSTER[i].skins[k].id);
+});

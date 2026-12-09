@@ -1,4 +1,4 @@
-import { CLIMB_SPEED, CROUCH_SPEED, SWIM_SPEED, initActor, startRoll, stepActor, type ActorInput } from './actor';
+import { CLIMB_SPEED, CROUCH_SPEED, HANG_DRAIN, HORSE_GAIT, SWIM_SPEED, initActor, startRoll, stepActor, type ActorInput } from './actor';
 
 const none: ActorInput = { forward: false, back: false, left: false, right: false, sprint: false, jump: false, crouch: false, dive: false };
 const flat = (h: number) => () => h;
@@ -88,4 +88,74 @@ test('jump kicks off the rock and C lets go', () => {
   expect(leap.vx).toBeLessThan(0);
   const drop = stepActor(s, { ...none, crouch: true }, 0, 1 / 60, cliff, 100, 0);
   expect(drop.mode).toBe('ground');
+});
+
+test('climbing spends stamina, a spent climber drops off the face, and the ground refills it', () => {
+  let s = run(initActor(0, 2, 0), { ...none, right: true }, 90, cliff);
+  expect(s.mode).toBe('climb');
+  const before = s.stamina;
+  s = run(s, none, 60 * 2, cliff);
+  expect(s.mode).toBe('climb');
+  expect(s.stamina).toBeCloseTo(before - 2 * HANG_DRAIN, 2);
+  s = run({ ...s, stamina: 0.0001 }, none, 2, cliff);
+  expect(s.mode).toBe('ground');
+  expect(s.grounded).toBe(false);
+  s = run(s, none, 60 * 2, cliff);
+  expect(s.grounded).toBe(true);
+  expect(s.stamina).toBeGreaterThan(0.4);
+});
+
+test('a climber with no stamina left cannot grab the rock', () => {
+  const s = run({ ...initActor(0, 2, 0), stamina: 0.1 }, { ...none, right: true }, 20, cliff);
+  expect(s.mode).toBe('ground');
+});
+
+test('a tired climber moves slower than a fresh one', () => {
+  const s = run(initActor(0, 2, 0), { ...none, right: true }, 90, cliff);
+  const fresh = run(s, { ...none, right: true }, 10, cliff);
+  const tired = run({ ...s, stamina: 0.05 }, { ...none, right: true }, 10, cliff);
+  expect(tired.speed).toBeLessThan(fresh.speed * 0.8);
+});
+
+test('jump at the surface leaps clear of the water, then falls back into a swim', () => {
+  let s = run(initActor(0, -5, 0), { ...none, forward: true }, 60, flat(-5), 0);
+  expect(s.mode).toBe('swim');
+  s = run(s, { ...none, forward: true, jump: true }, 1, flat(-5), 0);
+  expect(s.mode).not.toBe('swim');
+  expect(s.vy).toBeGreaterThan(3);
+  let peak = s.y;
+  let back = 0;
+  for (let i = 0; i < 120 && !back; i++) {
+    s = run(s, { ...none, forward: true, jump: true }, 1, flat(-5), 0);
+    peak = Math.max(peak, s.y);
+    if (s.mode === 'swim') back = i;
+  }
+  // the head and shoulders come right out of the water
+  expect(peak).toBeGreaterThan(-0.2);
+  expect(back).toBeGreaterThan(20);
+  expect(s.y).toBeCloseTo(-1.25, 1);
+});
+
+test('holding jump in the water does not leap again and again', () => {
+  let s = run(initActor(0, -5, 0), none, 60, flat(-5), 0);
+  s = run(s, { ...none, jump: true }, 240, flat(-5), 0);
+  expect(s.mode).toBe('swim');
+});
+
+test('drag slows walkers and riders to its share of full speed', () => {
+  const go = { ...none, forward: true, sprint: true };
+  const step = (drag: number, ride?: typeof HORSE_GAIT) => {
+    let s = initActor(0, 2, 0);
+    for (let i = 0; i < 120; i++) s = stepActor(s, go, 0, 1 / 60, flat(2), 100, 0, ride, () => drag);
+    return s.speed;
+  };
+  expect(step(0.5)).toBeLessThanOrEqual(step(1) * 0.5 + 0.01);
+  expect(step(0.5, HORSE_GAIT)).toBeLessThanOrEqual(step(1, HORSE_GAIT) * 0.5 + 0.01);
+});
+
+test('riding through deep water slows the horse but never swims', () => {
+  let s = initActor(0, -3, 0);
+  for (let i = 0; i < 120; i++) s = stepActor(s, { ...none, forward: true }, 0, 1 / 60, flat(-3), 100, 0, HORSE_GAIT, () => 0.4);
+  expect(s.mode).not.toBe('swim');
+  expect(s.speed).toBeGreaterThan(0);
 });

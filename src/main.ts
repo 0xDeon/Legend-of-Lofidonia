@@ -1,14 +1,15 @@
 import './style.css';
 import { audio, music } from './engine/audio';
-import { createApp } from './engine/sceneManager';
+import { createApp, type App } from './engine/sceneManager';
+import { initQuality } from './engine/quality';
 import { loader, nextPaint } from './engine/loader';
 import { createGameView } from './game/GameScene';
-import { loadWorld } from './world/terrain';
 import { saveSelection } from './game/selection';
 import { createMenuView } from './menu/MenuScene';
 import type { Selection } from './data/types';
+import type { SessionStart } from './net/client';
 
-const app = createApp(document.getElementById('app')!);
+let app: App;
 
 // Interface sounds for every button, menu and HUD alike.
 const ui = document.getElementById('ui')!;
@@ -41,6 +42,7 @@ async function enter(heading: string, make: () => void | Promise<void>) {
   await app.prepare();
   await loader.hide();
   busy = false;
+  Object.assign(window, { __ready: true });
 }
 
 function showMenu() {
@@ -51,16 +53,21 @@ function showMenu() {
   });
 }
 
-function startGame(sel: Selection) {
+function startGame(sel: Selection, session?: SessionStart) {
   saveSelection(sel);
-  void enter('Entering Frostfall Village', async () => {
-    await loadWorld();
+  void enter(session ? `Entering Frostfall Village with ${session.members.length > 1 ? 'your party' : 'the online world'}` : 'Entering Frostfall Village', async () => {
     document.body.dataset.view = 'game';
     music.playlist(['music_sudo', 'music_boy'], 3.2);
-    app.setView(createGameView(sel, showMenu));
+    app.setView(createGameView(sel, showMenu, session));
   });
 }
 
-const devPlay = import.meta.env.DEV ? new URLSearchParams(location.search).get('play') : null;
-if (devPlay !== null) startGame({ speciesId: devPlay || 'lofi', skinId: 'original', companions: [] });
-else showMenu();
+const devQuery = new URLSearchParams(location.search);
+const devPlay = import.meta.env.DEV ? devQuery.get('play') : null;
+// the graphics settings (or, on a first visit, a guess from the GPU) decide how the renderer is made
+void initQuality().then(() => {
+  app = createApp(document.getElementById('app')!);
+  // ?companions=rhea,odo brings companions along on a dev start
+  if (devPlay !== null) startGame({ speciesId: devPlay || 'lofi', skinId: 'original', companions: devQuery.get('companions')?.split(',').filter(Boolean) ?? [] });
+  else showMenu();
+});

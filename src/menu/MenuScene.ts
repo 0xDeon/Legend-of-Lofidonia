@@ -1,7 +1,11 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { createCharacter, type Character } from '../characters/character';
 import { COMPANIONS, HEROES as ROSTER, MAX_COMPANIONS } from '../data/roster';
 import type { Selection } from '../data/types';
+import type { SessionStart } from '../net/client';
+import { net } from '../net/client';
+import { mountOnline } from './onlinePanel';
+import { mountStore } from './storePanel';
 import type { GameView } from '../engine/sceneManager';
 import { loadSelection, toggleCompanion } from '../game/selection';
 import { WEAPON_INFO, type Weapon } from '../game/weapons';
@@ -10,7 +14,7 @@ import { current, initialState, nextSkin, nextSpecies, toSelection, type PickerS
 import { createMenuUI, type Tab } from './menuUI';
 import { buildStage } from './stage';
 
-export function createMenuView(onStart: (sel: Selection) => void): GameView {
+export function createMenuView(onStart: (sel: Selection, session?: SessionStart) => void): GameView {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
 
@@ -58,6 +62,7 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
   let size = { w: 1, h: 1 };
 
   let weapon: Weapon = saved?.weapon ?? 'fists';
+  let owned: ReadonlySet<string> = new Set();
   async function mountBack(c: Character) {
     c.unmountAll();
     for (const part of WEAPON_INFO[weapon].parts) {
@@ -75,7 +80,7 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     pickSpecies: (i) => set({ speciesIndex: i, skinIndex: 0 }),
     skin: (d) => set(nextSkin(state, ROSTER, d)),
     pickSkin: (i) => set({ speciesIndex: state.speciesIndex, skinIndex: i }),
-    begin: () => start({ ...toSelection(state, ROSTER, party), weapon }),
+    begin: () => start({ ...toSelection(state, ROSTER, party, owned), weapon }),
     weapon: (w) => {
       weapon = w as Weapon;
       ui.renderWeapon(weapon);
@@ -91,7 +96,22 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
       ui.renderParty(party);
       syncParty();
     },
-    continueGame: () => start({ ...toSelection(state, ROSTER, party), weapon }),
+    continueGame: () => start({ ...toSelection(state, ROSTER, party, owned), weapon }),
+  });
+
+  const online = mountOnline(ui.online, () => current(state, ROSTER).species.id, (n) => ui.setBadge(n));
+  const store = mountStore(
+    ui.store,
+    (items) => {
+      owned = items;
+      const { species, skin } = current(state, ROSTER);
+      ui.render(species, skin, state.speciesIndex, state.skinIndex, owned);
+    },
+    (n) => ui.setShards(n),
+  );
+  // the party leader started: everyone in the party goes in with the hero they picked
+  const offNet = net.on((m) => {
+    if (m.t === 'session.start') start({ ...toSelection(state, ROSTER, party, owned), weapon }, net.state.session ?? undefined);
   });
 
   function setTab(t: Tab) {
@@ -99,18 +119,19 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     panelTarget = t === 'home' || t === 'character' ? 0 : 1;
   }
 
-  function start(sel: Selection) {
+  function start(sel: Selection, session?: SessionStart) {
     if (leaving) return;
     leaving = true;
     character?.play('attack');
-    setTimeout(() => onStart(sel), character ? 650 : 0);
+    setTimeout(() => onStart(sel, session), character ? 650 : 0);
   }
 
   async function set(next: PickerState, force = false) {
     if (!force && next.speciesIndex === state.speciesIndex && next.skinIndex === state.skinIndex) return;
     state = next;
     const { species, skin } = current(state, ROSTER);
-    ui.render(species, skin, state.speciesIndex, state.skinIndex);
+    ui.render(species, skin, state.speciesIndex, state.skinIndex, owned);
+    online?.heroChanged();
     const my = ++token;
     const c = await createCharacter(species, skin).catch(() => null);
     if (my !== token) {
@@ -207,6 +228,9 @@ export function createMenuView(onStart: (sel: Selection) => void): GameView {
     },
     dispose() {
       token++;
+      offNet();
+      online.dispose();
+      store.dispose();
       ui.dispose();
       character?.dispose();
       partyToken++;

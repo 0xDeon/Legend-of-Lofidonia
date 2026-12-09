@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 export type Bus = 'music' | 'sfx' | 'ambient' | 'ui';
 
@@ -155,6 +155,10 @@ function createAudio() {
   }
 
   const api = {
+    /** The running context and the effects bus, for sounds built in code; null until audio has started. */
+    synth() {
+      return ctx && ctx.state === 'running' ? { ctx, out: buses.get('sfx')! } : null;
+    },
     register(name: string, def: SoundDef) {
       defs.set(name, def);
     },
@@ -297,6 +301,57 @@ function createAudio() {
         },
       };
     },
+    /**
+     * A long looping track (music) played as it downloads, a few seconds held at a time, instead of
+     * being decoded whole into memory first. Starts silent; drive it with setVolume.
+     */
+    stream(name: string): LoopHandle {
+      const def = defs.get(name) ?? {};
+      let el: HTMLAudioElement | null = null;
+      let nodes: ReturnType<typeof chain> | null = null;
+      let target = 0;
+      let stopped = false;
+      const start = () => {
+        const c = ctx;
+        if (!c || c.state !== 'running') {
+          pending.add(start);
+          return;
+        }
+        if (el || stopped) return;
+        el = new Audio(url(name, 0));
+        el.loop = true;
+        el.preload = 'auto';
+        nodes = chain(c, def, null);
+        nodes.gain.gain.value = 0;
+        nodes.gain.gain.setTargetAtTime(target * (def.volume ?? 1), c.currentTime, 0.3);
+        c.createMediaElementSource(el).connect(nodes.gain);
+        void el.play().catch(() => {});
+      };
+      return {
+        setVolume(v, seconds = 0.5) {
+          target = v;
+          if (v > 0.001) start();
+          if (nodes && ctx) nodes.gain.gain.setTargetAtTime(v * (def.volume ?? 1), ctx.currentTime, seconds / 3);
+        },
+        setRate(r) {
+          if (el) el.playbackRate = r;
+        },
+        setPosition() {},
+        stop(seconds = 0.4) {
+          stopped = true;
+          if (el && nodes && ctx) {
+            nodes.gain.gain.setTargetAtTime(0, ctx.currentTime, seconds / 3);
+            const e = el;
+            setTimeout(() => {
+              e.pause();
+              e.removeAttribute('src');
+              e.load();
+            }, seconds * 1000 + 50);
+          }
+          el = null;
+        },
+      };
+    },
     /** Update the ears: camera view for panning, gameplay focus for distance. Moves positional loops. */
     listen(camera: THREE.Camera, focus: THREE.Vector3) {
       ears.view.copy(camera.matrixWorldInverse);
@@ -339,7 +394,7 @@ function createMusic() {
   let timer = 0;
   function startTrack(name: string) {
     current?.stop(2.5);
-    current = audio.loop(name);
+    current = audio.stream(name);
     current.setVolume(1, 3);
   }
   return {
@@ -394,6 +449,16 @@ audio.register('goblin_grunt', S(5, 'sfx', { volume: 0.7, rate: [1.05, 1.3], far
 audio.register('goblin_hurt', S(5, 'sfx', { volume: 0.75, rate: [1.05, 1.3], far: 45 }));
 audio.register('goblin_die', S(2, 'sfx', { volume: 0.8, rate: [1.05, 1.25], far: 50 }));
 audio.register('golem_roar', S(3, 'sfx', { volume: 0.9, rate: [0.6, 0.75], far: 70, antiSpam: 2 }));
+audio.register('vexra_attack', S(2, 'sfx', { volume: 0.85, rate: [0.95, 1.08], far: 55, antiSpam: 0.6 }));
+audio.register('vexra_hurt', S(2, 'sfx', { volume: 0.8, rate: [0.95, 1.08], far: 55, antiSpam: 0.3 }));
+audio.register('vexra_die', S(1, 'sfx', { volume: 0.95, far: 70 }));
+audio.register('malvoryn_attack', S(2, 'sfx', { volume: 1, rate: [0.9, 1.02], far: 90, antiSpam: 0.8 }));
+audio.register('malvoryn_hurt', S(2, 'sfx', { volume: 0.9, rate: [0.9, 1.05], far: 80, antiSpam: 0.35 }));
+audio.register('malvoryn_die', S(1, 'sfx', { volume: 1, far: 120 }));
+audio.register('bow_loose', S(3, 'sfx', { volume: 0.75, rate: [0.94, 1.08] }));
+audio.register('arrow_flesh', S(3, 'sfx', { volume: 0.8, rate: [0.9, 1.1], far: 45 }));
+audio.register('arrow_wood', S(3, 'sfx', { volume: 0.8, rate: [0.92, 1.1], far: 50 }));
+audio.register('arrow_ground', S(3, 'sfx', { volume: 0.6, rate: [0.9, 1.1], near: 4, far: 35 }));
 audio.register('wolf', S(1, 'ambient', { volume: 0.5, rate: [0.8, 0.95], near: 30, far: 200 }));
 audio.register('ui_hover', S(2, 'ui', { volume: 0.35, antiSpam: 0.05 }));
 audio.register('ui_click', S(3, 'ui', { volume: 0.6 }));
@@ -410,4 +475,10 @@ audio.register('amb_rain', { bus: 'ambient', volume: 0.8 });
 audio.register('amb_storm', { bus: 'ambient', volume: 0.8 });
 audio.register('amb_wind', { bus: 'ambient', volume: 0.7 });
 audio.register('amb_water', { bus: 'sfx', volume: 0.6 });
+audio.register('amb_marsh', { bus: 'ambient', variants: 1, volume: 0.6 });
+audio.register('amb_marsh_night', { bus: 'ambient', variants: 1, volume: 0.65 });
+audio.register('amb_alpine', { bus: 'ambient', variants: 1, volume: 0.7 });
+audio.register('amb_desert', { bus: 'ambient', variants: 1, volume: 0.6 });
+audio.register('amb_deadwood', { bus: 'ambient', variants: 1, volume: 0.65 });
+audio.register('amb_dawn', { bus: 'ambient', variants: 1, volume: 0.55 });
 for (const m of ['music_baguira', 'music_boy', 'music_sudo']) audio.register(m, { bus: 'music', volume: 1 });

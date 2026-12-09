@@ -1,9 +1,11 @@
 import { WEAPONS, WEAPON_INFO } from '../game/weapons';
 import { EMOTES } from '../data/roster';
+import { gamepad } from '../game/gamepad';
 import type { Skin, Species, Stats } from '../data/types';
 import { CHAPTERS } from '../data/chapters';
+import { graphicsPanel } from './graphicsPanel';
 
-export type Tab = 'home' | 'chapters' | 'character' | 'party' | 'store' | 'options';
+export type Tab = 'home' | 'chapters' | 'character' | 'party' | 'store' | 'online' | 'options';
 
 export type MenuHandlers = {
   tab(t: Tab): void;
@@ -61,16 +63,20 @@ export function createMenuUI(
         <button class="tab" data-tab="character" type="button">Hero</button>
         <button class="tab" data-tab="party" type="button">Party</button>
         <button class="tab" data-tab="store" type="button">Store</button>
+        <button class="tab" data-tab="online" type="button">Multiplayer<span class="tab-badge" hidden></span></button>
       </div>
     </nav>
     <button class="options-btn" data-tab="options" type="button" aria-label="Options">${GEAR}</button>
-    <div class="wallet" title="Mystic shards recovered">${SHARD}<span>0 / 7</span></div>
+    <button class="wallet" type="button" data-tab="store" title="Shards in your wallet" hidden>${SHARD}<span></span></button>
 
     <section class="home">
       <p class="home-species"></p>
       <h1 class="home-name"></h1>
       <p class="home-party"></p>
-      <button class="begin" type="button">Begin journey</button>
+      <div class="home-modes">
+        <button class="begin" type="button">Story mode<small>Play alone with your companions</small></button>
+        <button class="home-online" type="button" data-tab="online">Multiplayer<small>Sign in, add friends, play together</small></button>
+      </div>
     </section>
 
     <aside class="notice">
@@ -132,6 +138,11 @@ export function createMenuUI(
         .join('')}</ol>
     </aside>
 
+    <aside class="panel" data-panel="online" aria-label="Online">
+      <h2 class="panel-title">Multiplayer</h2>
+      <div class="online"></div>
+    </aside>
+
     <aside class="panel" data-panel="chapters" aria-label="Chapters">
       <h2 class="panel-title">Chapters</h2>
       <ol class="chapters">${CHAPTERS.map(
@@ -144,15 +155,16 @@ export function createMenuUI(
 
     <aside class="panel" data-panel="store" aria-label="Store">
       <h2 class="panel-title">Store</h2>
-      <p class="panel-note">Skins and companions become collectibles on Sui in a later milestone. Recovered shards will be spent here.</p>
+      <div class="online store"></div>
     </aside>
 
     <aside class="panel" data-panel="options" aria-label="Options">
       <h2 class="panel-title">Options</h2>
       <dl class="controls">
-        <div><dt>Browse characters</dt><dd>Arrow keys or WASD</dd></div>
-        <div><dt>Switch tab</dt><dd>Q and E</dd></div>
-        <div><dt>Begin</dt><dd>Enter</dd></div>
+        <div><dt>Browse characters</dt><dd>Arrow keys or WASD, d-pad</dd></div>
+        <div><dt>Switch tab</dt><dd>Q and E, LB / RB (L1 / R1)</dd></div>
+        <div><dt>Begin</dt><dd>Enter, A / Cross or Start</dd></div>
+        <div><dt>Back</dt><dd>Esc, B / Circle</dd></div>
         <div><dt>Rotate character</dt><dd>Drag</dd></div>
       </dl>
     </aside>
@@ -160,6 +172,8 @@ export function createMenuUI(
     <p class="version">Lophidonia v0.1</p>
   `;
   root.appendChild(el);
+  const gfx = graphicsPanel();
+  el.querySelector('[data-panel="options"] .panel-title')?.after(gfx.el);
 
   const q = <T extends Element>(s: string) => el.querySelector(s) as T;
   const homeName = q<HTMLElement>('.home-name');
@@ -198,6 +212,7 @@ export function createMenuUI(
   });
 
   function onKey(e: KeyboardEvent) {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     const k = e.key.toLowerCase();
     if (k === 'q' || k === 'e') {
       const i = order.indexOf(tab);
@@ -215,6 +230,15 @@ export function createMenuUI(
   }
   window.addEventListener('keydown', onKey);
 
+  const offPad = gamepad.onPress((b) => {
+    const i = order.indexOf(tab);
+    if (b === 'lb' || b === 'rb') h.tab(order[(i + (b === 'rb' ? 1 : -1) + order.length) % order.length]);
+    else if (b === 'up' || b === 'down') h.species(b === 'up' ? -1 : 1);
+    else if (b === 'left' || b === 'right') h.skin(b === 'left' ? -1 : 1);
+    else if (b === 'south' || b === 'start') h.begin();
+    else if (b === 'east') h.tab('home');
+  });
+
   function setTab(t: Tab) {
     tab = t;
     el.dataset.tab = t;
@@ -224,7 +248,8 @@ export function createMenuUI(
   }
   setTab('home');
 
-  function render(species: Species, skin: Skin, speciesIndex: number, skinIndex: number) {
+  function render(species: Species, skin: Skin, speciesIndex: number, skinIndex: number, owned: ReadonlySet<string> = new Set()) {
+    const locked = (k: Skin) => !!k.item && !owned.has(k.item);
     el.style.setProperty('--theme', species.theme);
     homeName.textContent = species.name;
     homeSpecies.textContent = `${skin.name} skin  /  ${species.ability.name}`;
@@ -234,15 +259,15 @@ export function createMenuUI(
     q<HTMLElement>('.hd-family').textContent = species.family ?? '';
     abilityName.textContent = species.ability.name;
     abilityDesc.textContent = species.ability.description;
-    skinName.textContent = skin.name;
+    skinName.textContent = locked(skin) ? `${skin.name}, ${skin.lofi ? `${skin.lofi} LOFI` : `${skin.shards} Shards`} in the Store` : skin.name;
     stats.innerHTML = STAT_LABELS.map(
       ([key, label]) =>
         `<div class="stat"><dt>${label}</dt><dd><span class="bar" style="--v:${species.stats[key]}"></span></dd></div>`,
     ).join('');
     swatches.innerHTML = species.skins
       .map(
-        (s, i) => `<button type="button" role="radio" data-i="${i}" aria-checked="${i === skinIndex}"
-          aria-label="${esc(s.name)}" style="--a:${s.swatch[0]};--b:${s.swatch[1]}"></button>`,
+        (s, i) => `<button type="button" role="radio" data-i="${i}" aria-checked="${i === skinIndex}"${locked(s) ? ' class="is-locked"' : ''}
+          aria-label="${esc(locked(s) ? `${s.name}, not owned` : s.name)}" style="--a:${s.swatch[0]};--b:${s.swatch[1]}"></button>`,
       )
       .join('');
     speciesButtons.forEach((b, i) => b.setAttribute('aria-current', String(i === speciesIndex)));
@@ -264,13 +289,29 @@ export function createMenuUI(
     el.querySelectorAll<HTMLButtonElement>('.weapon-grid button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.weapon === w)));
   }
 
+  const badgeEl = q<HTMLElement>('.tab-badge');
   return {
     render,
     renderWeapon,
     renderParty,
     setTab,
+    /** Where the Online tab draws itself. */
+    online: q<HTMLElement>('.online:not(.store)'),
+    store: q<HTMLElement>('.store'),
+    setShards(n: number | null) {
+      const w = q<HTMLElement>('.wallet');
+      w.hidden = n === null;
+      w.querySelector('span')!.textContent = (n ?? 0).toLocaleString();
+    },
+    /** Invites and friend requests waiting, shown on the Online tab. */
+    setBadge(n: number) {
+      badgeEl.hidden = n <= 0;
+      badgeEl.textContent = String(n);
+    },
     dispose() {
+      gfx.dispose();
       window.removeEventListener('keydown', onKey);
+      offPad();
       el.remove();
     },
   };

@@ -1,4 +1,4 @@
-import { ENEMY_TYPES, applyDamage, inArc, newEnemy, stepEnemy, weaponHit, type Enemy } from './combat';
+import { ENEMY_TYPES, applyDamage, inArc, newEnemy, stepAir, stepEnemy, weaponHit, type Enemy } from './combat';
 
 const target = { x: 0, z: 0 };
 
@@ -67,4 +67,41 @@ test('dead enemies do nothing; every enemy type has sane stats', () => {
     expect(t.damage).toBeGreaterThan(0);
     expect(t.reach).toBeGreaterThan(0.8);
   }
+});
+
+test('every third swing of a brute or boss is heavy (unblockable); goblins never swing heavy', () => {
+  const swings = (kind: 'ghoul' | 'brute' | 'vexra') => {
+    let e: Enemy = { ...newEnemy(kind, 7, 0, 1), state: 'chase' };
+    const heavy: boolean[] = [];
+    for (let t = 0; heavy.length < 6 && t < 60; t += 0.05) {
+      const was = e.state;
+      e = stepEnemy(e, { x: 8, z: 0 }, 0.05, t).enemy;
+      if (e.state === 'windup' && was !== 'windup') heavy.push(e.heavy);
+    }
+    return heavy;
+  };
+  expect(swings('ghoul')).toEqual([false, false, false, false, false, false]);
+  expect(swings('brute')).toEqual([false, false, true, false, false, true]);
+  expect(swings('vexra')).toEqual([false, false, true, false, false, true]);
+});
+
+test('a heavy swing winds up longer, so it can be read and dodged', () => {
+  const windup = (heavy: boolean) => {
+    let e: Enemy = { ...newEnemy('brute', 7, 0, 1), state: 'windup', stateAt: 0, heavy };
+    let t = 0;
+    while (e.state === 'windup' && t < 5) e = stepEnemy(e, { x: 8, z: 0 }, 0.01, (t += 0.01)).enemy;
+    return t;
+  };
+  expect(windup(true)).toBeGreaterThan(windup(false) * 1.2);
+});
+
+test('a launched body rises, falls back and settles on the ground', () => {
+  let a = { y: 0, vy: 8 };
+  let peak = 0;
+  for (let i = 0; i < 200; i++) {
+    a = stepAir(a, 1 / 60);
+    peak = Math.max(peak, a.y);
+  }
+  expect(peak).toBeGreaterThan(2);
+  expect(a).toEqual({ y: 0, vy: 0 });
 });

@@ -1,10 +1,12 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 const SENS_LOCKED = 0.0024;
 const SENS_DRAG = 0.005;
 const PITCH_MIN = -0.35;
 const PITCH_MAX = 1.2;
 const BASE_FOV = 55;
+const STICK_YAW = 3.2;
+const STICK_PITCH = 2.0;
 
 /**
  * Third-person orbit camera.
@@ -14,8 +16,9 @@ const BASE_FOV = 55;
 export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas: HTMLElement, groundAt: (x: number, z: number) => number) {
   let yaw = 0;
   let pitch = 0.3;
-  let dist = 7;
-  let targetDist = 7;
+  // framed for people about 1.8 m tall
+  let dist = 5.2;
+  let targetDist = 5.2;
   let dragging = false;
   let first = true;
   const pos = new THREE.Vector3();
@@ -41,7 +44,7 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
   };
   const onUp = () => (dragging = false);
   const onWheel = (e: WheelEvent) => {
-    targetDist = Math.min(14, Math.max(3, targetDist + Math.sign(e.deltaY) * 0.9));
+    targetDist = Math.min(12, Math.max(2.4, targetDist + Math.sign(e.deltaY) * 0.7));
     e.preventDefault();
   };
   const onContext = (e: Event) => e.preventDefault();
@@ -82,9 +85,22 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
     get yaw() {
       return yaw;
     },
+    /** Right stick, -1..1 per axis: turn at up to STICK_YAW / STICK_PITCH rad/s. */
+    stick(x: number, y: number, dt: number) {
+      yaw -= x * STICK_YAW * dt;
+      pitch = Math.min(PITCH_MAX, Math.max(PITCH_MIN, pitch + y * STICK_PITCH * dt));
+    },
+    /** Step the boom between near, middle and far. */
+    cycleZoom() {
+      targetDist = targetDist < 4 ? 5.2 : targetDist < 7.5 ? 8.5 : 3.2;
+    },
     /** Aiming a bow: close in over the right shoulder. */
     setAim(on: boolean) {
       aiming = on;
+    },
+    /** Lock-on: swing the boom round toward yaw `want` (rad). */
+    face(want: number, dt: number) {
+      yaw += Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)) * Math.min(1, dt * 5);
     },
     shake(amount: number) {
       shakeAmt = Math.max(shakeAmt, amount);
@@ -92,11 +108,11 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
     update(target: THREE.Vector3, dt: number, sprint01 = 0) {
       aimK += ((aiming ? 1 : 0) - aimK) * Math.min(1, dt * 9);
       // over the right shoulder: shift the look point right and a little up, and close in
-      look.set(target.x + Math.cos(yaw) * 0.6 * aimK, target.y + 1.55 + 0.1 * aimK, target.z - Math.sin(yaw) * 0.6 * aimK);
+      look.set(target.x + Math.cos(yaw) * 1.05 * aimK, target.y + 1.35 + 0.3 * aimK, target.z - Math.sin(yaw) * 1.05 * aimK);
       if (first) smoothLook.copy(look);
       smoothLook.lerp(look, Math.min(1, dt * 14));
 
-      dist += (targetDist + (2.3 - targetDist) * aimK - dist) * Math.min(1, dt * 8);
+      dist += (targetDist + (2.7 - targetDist) * aimK - dist) * Math.min(1, dt * 8);
       const dx = Math.sin(yaw) * Math.cos(pitch);
       const dy = Math.sin(pitch);
       const dz = Math.cos(yaw) * Math.cos(pitch);
