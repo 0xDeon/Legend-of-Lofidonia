@@ -361,6 +361,9 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
 
   const wildlife = createWildlife({ heightAt, meadow: (x, z) => 1 - biomeAt(x, z).desert, snow: (x, z) => biomeAt(x, z).alpine, waterLevel: WATER_Y }, clearings);
   scene.add(wildlife.group);
+  // animals only come out once they know where the trees are (squirrels forage round them, the rest hide by them)
+  const solid = (Object.keys(BIOME_TREES) as BiomeName[]).flatMap((name) => biomeSpots[name].filter((t) => !SOFT[name].includes(t.model ?? -1)));
+  wildlife.addTrees([...spots, ...solid].map((t) => ({ x: t.x, z: t.z, r: 0.45 })));
   const hub = buildHub(colliders);
   scene.add(hub.group);
   unmirrored(hub.group);
