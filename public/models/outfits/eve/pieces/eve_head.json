@@ -3,9 +3,6 @@
   "slot": "head",
   "glb": "eve_head.glb",
   "skeleton": "mixamo",
-  "hides": [
-    "head",
-    "neck"
-  ],
-  "tris": 11266
+  "hides": [],
+  "tris": 7302
 }

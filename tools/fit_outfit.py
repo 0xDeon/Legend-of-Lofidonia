@@ -188,68 +188,6 @@ def loose_parts(me):
     return part
 
 
-def face_components(me, faces):
-    """Connected groups of the given faces (sharing a vertex)."""
-    faces = set(faces)
-    by_vert = defaultdict(list)
-    for f in faces:
-        for v in me.polygons[f].vertices:
-            by_vert[v].append(f)
-    seen, out = set(), []
-    for f in faces:
-        if f in seen:
-            continue
-        stack, comp = [f], []
-        seen.add(f)
-        while stack:
-            x = stack.pop()
-            comp.append(x)
-            for v in me.polygons[x].vertices:
-                for y in by_vert[v]:
-                    if y not in seen:
-                        seen.add(y)
-                        stack.append(y)
-        out.append(comp)
-    return out
-
-
-def base_color_image(mat):
-    if not (mat and mat.node_tree):
-        return None
-    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
-    node = bsdf.inputs["Base Color"].links[0].from_node if bsdf and bsdf.inputs["Base Color"].links else None
-    while node and node.type != "TEX_IMAGE":
-        node = node.inputs[0].links[0].from_node if node.inputs and node.inputs[0].links else None
-    return node.image if node else None
-
-
-def face_colors(me):
-    """Per face: its base colour texture at the face's UV centre (sRGB, 0-1), or None."""
-    pix = {}
-    for mat in me.materials:
-        img = base_color_image(mat)
-        if img and img not in pix and img.size[0]:
-            a = np.empty(img.size[0] * img.size[1] * 4, np.float32)
-            img.pixels.foreach_get(a)
-            pix[img] = a.reshape(img.size[1], img.size[0], 4)
-    imgs = [base_color_image(m) for m in me.materials]
-    uv = me.uv_layers.active.data if me.uv_layers.active else None
-    out = []
-    for p in me.polygons:
-        img = imgs[p.material_index] if imgs else None
-        if uv is None or img not in pix:
-            out.append(None)
-            continue
-        a = pix[img]
-        h, w = a.shape[0] - 1, a.shape[1] - 1
-        pts = [uv[i].uv for i in p.loop_indices]
-        mid = sum(pts, Vector((0, 0))) / len(pts)
-        # the centre and halfway to each corner: one texel can be a seam, a freckle or an eyelash
-        samples = [a[int(q.y % 1 * h), int(q.x % 1 * w), :3] for q in [mid] + [(mid + q) / 2 for q in pts]]
-        out.append(np.median(samples, axis=0))
-    return out
-
-
 def chroma(c):
     t = float(c.sum()) + 1e-4
     return np.array((c[0] / t, c[1] / t)), t / 3
@@ -272,7 +210,7 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
         dist.append((p - co).dot(n))
         reg.append(region[i])
     fd = [sum(dist[v] for v in p.vertices) / len(p.vertices) for p in me.polygons]
-    col = face_colors(me)
+    col = fitlib.face_colors(me)
     face = [c for c, d, p in zip(col, fd, me.polygons) if c is not None and abs(d) < 0.012
             and all(reg[v] == "head" for v in p.vertices)]
     if face:
@@ -362,7 +300,7 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
     # (eyelids, lip lines, ear tips the texture test missed) are skin too
     for keep in (True, False):
         other = {v for p, c in zip(me.polygons, cloth) if c != keep for v in p.vertices}
-        for comp in face_components(me, [i for i, c in enumerate(cloth) if c == keep]):
+        for comp in fitlib.face_components(me, [i for i, c in enumerate(cloth) if c == keep]):
             attached = keep and any(v in other for f in comp for v in me.polygons[f].vertices)
             if len(comp) < MIN_FACES or (attached and len(comp) < ISLAND):
                 for f in comp:
@@ -379,7 +317,7 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
 def slots_of(me, cloth, face_region):
     """Clothing faces by slot: each connected garment goes whole to the slot most of it lies over."""
     out = defaultdict(list)
-    for comp in face_components(me, [i for i, c in enumerate(cloth) if c]):
+    for comp in fitlib.face_components(me, [i for i, c in enumerate(cloth) if c]):
         regs = Counter(face_region[f] for f in comp)
         r = regs.most_common(1)[0][0]
         slot = SLOT_OF_REGION.get(r, "torso")

@@ -32,10 +32,15 @@ SLOT_NAMES = {"head": "head", "hair": "hair", "torso": "jacket", "hands": "glove
 # a body region is hidden under a piece only when this share of its vertices sits under the piece; less, and the
 # region stays drawn (pushed inside the garment) rather than leave a hole
 HIDE_AT = 0.9
-# regions a slot hides whatever its own coverage says: toes reach past the boot caps in rest pose, and the head
-# piece ends at the collar line with the neck inside it
 SKIN_SHADE = 0.82
-ALSO_HIDES = {"feet": ["feet"], "head": ["neck"]}
+# regions a slot hides whatever its own coverage says: toes reach past the boot caps in rest pose
+ALSO_HIDES = {"feet": ["feet"]}
+# regions a slot never hides: her head has no scalp or nape under her hair, so the base head and neck stay, pulled
+# inside her face and neck
+NEVER_HIDES = {"head": ["head", "neck"]}
+# her hair: texture darker than this (sRGB mean), in patches of at least this many faces
+HAIR_LUM = 0.27
+HAIR_MIN = 150
 
 
 # ---------------------------------------------------------------- split Eve's single mesh into slot pieces
@@ -125,6 +130,36 @@ def split_eve(arm, body):
             if w and max(w, key=w.get) == "torso":
                 s = "torso"
         face_slot.append(s)
+
+    # her slicked-back hair is one mesh with her face: dark texture there is hair. Brows, lashes and eye lines are dark
+    # too but small, so only big dark areas go; dark parts that hang down (the strand over her eye) go whole
+    part_of = {}
+    for k, p in enumerate(parts):
+        for i in p:
+            part_of[i] = k
+    col = fitlib.face_colors(me)
+    by_part = defaultdict(list)
+    for f, s in enumerate(face_slot):
+        if s == "head":
+            by_part[part_of[me.polygons[f].vertices[0]]].append(f)
+    for k, faces in by_part.items():
+        dark = {f for f in faces if col[f] is not None and float(col[f].mean()) < HAIR_LUM}
+        zs = [me.polygons[f].center.z for f in faces]
+        if len(dark) == len(faces) and max(zs) - min(zs) > 0.08:
+            for f in faces:
+                face_slot[f] = "hair"
+            continue
+        adj = defaultdict(set)
+        for f in faces:
+            for v in me.polygons[f].vertices:
+                adj[v].add(f)
+        for _ in range(3):
+            dark = {f for f in faces if 2 * ((f in dark) + sum(g in dark for v in me.polygons[f].vertices for g in adj[v] if g != f))
+                    > 1 + sum(1 for v in me.polygons[f].vertices for g in adj[v] if g != f)}
+        for comp in fitlib.face_components(me, dark):
+            if len(comp) >= HAIR_MIN:
+                for f in comp:
+                    face_slot[f] = "hair"
 
     pieces = {}
     for s in sorted({x for x in face_slot if x}):
@@ -340,7 +375,7 @@ def build(arm, bodies, out_dir, max_px=1024):
     cover, hides = {}, {}
     for slot, o in pieces.items():
         cover[slot] = fitlib.coverage(body, arm, o)
-        hides[slot] = sorted({r for r, c in cover[slot].items() if c >= HIDE_AT} | set(ALSO_HIDES.get(slot, [])))
+        hides[slot] = sorted(({r for r, c in cover[slot].items() if c >= HIDE_AT} | set(ALSO_HIDES.get(slot, []))) - set(NEVER_HIDES.get(slot, [])))
     names = {g.index: g.name[7:] for g in body.vertex_groups if g.name.startswith("region_")}
     regions_of = [{names[g.group] for g in v.groups if g.group in names} for v in body.data.vertices]
     body.shape_key_add(name="Basis", from_mix=False)

@@ -1,4 +1,4 @@
-"""Geometry shared by the outfit tools (eve_kit.py, fit_outfit.py): bodies and garments on one skeleton.
+"""Geometry and texture sampling shared by the outfit tools (eve_kit.py, fit_outfit.py): bodies and garments on one skeleton.
 
 Every body vertex has an axis point: the nearest point on the bone that moves it most. Rays from that axis out
 through the vertex say what lies over it: the innermost garment surface (radial_fit pulls the body inside it)
@@ -7,6 +7,7 @@ and whether a garment covers it at all (coverage).
 from collections import defaultdict
 
 import bmesh
+import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import intersect_point_line
@@ -112,3 +113,65 @@ def coverage(body, arm, piece, reach=0.06):
             total[r] += 1
             hit[r] += h
     return {r: hit[r] / total[r] for r in total}
+
+
+def base_color_image(mat):
+    if not (mat and mat.node_tree):
+        return None
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    node = bsdf.inputs["Base Color"].links[0].from_node if bsdf and bsdf.inputs["Base Color"].links else None
+    while node and node.type != "TEX_IMAGE":
+        node = node.inputs[0].links[0].from_node if node.inputs and node.inputs[0].links else None
+    return node.image if node else None
+
+
+def face_colors(me):
+    """Per face: its base colour texture at the face's UV centre (sRGB, 0-1), or None."""
+    pix = {}
+    for mat in me.materials:
+        img = base_color_image(mat)
+        if img and img not in pix and img.size[0]:
+            a = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+            img.pixels.foreach_get(a)
+            pix[img] = a.reshape(img.size[1], img.size[0], 4)
+    imgs = [base_color_image(m) for m in me.materials]
+    uv = me.uv_layers.active.data if me.uv_layers.active else None
+    out = []
+    for p in me.polygons:
+        img = imgs[p.material_index] if imgs else None
+        if uv is None or img not in pix:
+            out.append(None)
+            continue
+        a = pix[img]
+        h, w = a.shape[0] - 1, a.shape[1] - 1
+        pts = [uv[i].uv for i in p.loop_indices]
+        mid = sum(pts, Vector((0, 0))) / len(pts)
+        # the centre and halfway to each corner: one texel can be a seam, a freckle or an eyelash
+        samples = [a[int(q.y % 1 * h), int(q.x % 1 * w), :3] for q in [mid] + [(mid + q) / 2 for q in pts]]
+        out.append(np.median(samples, axis=0))
+    return out
+
+
+def face_components(me, faces):
+    """Connected groups of the given faces (sharing a vertex)."""
+    faces = set(faces)
+    by_vert = defaultdict(list)
+    for f in faces:
+        for v in me.polygons[f].vertices:
+            by_vert[v].append(f)
+    seen, out = set(), []
+    for f in faces:
+        if f in seen:
+            continue
+        stack, comp = [f], []
+        seen.add(f)
+        while stack:
+            x = stack.pop()
+            comp.append(x)
+            for v in me.polygons[x].vertices:
+                for y in by_vert[v]:
+                    if y not in seen:
+                        seen.add(y)
+                        stack.append(y)
+        out.append(comp)
+    return out
