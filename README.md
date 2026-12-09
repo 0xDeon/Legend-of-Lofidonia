@@ -12,7 +12,7 @@ Built with three.js (WebGPU, with a WebGL fallback) and TypeScript for Lofi the 
 
 - **Story.** Six chapters, from *The Broken Blade* in Frostfall Village through the Whispering Greenwood, the Ember Flats and the Frozen Icelands to *The Forge* and *The Unmasking*. Talk to villagers, fight through camps and collect the three pieces of Dawnsplitter.
 - **Heroes and companions.** Six heroes: Lofi, Tundra Warlord, Frosty, Kelvin, Sir Bastion and Grix. Each has its own stats, ability and emote. Up to two companions, such as Rhea Thornwood, Brother Odo and Mossling, follow you into battle and ride their own horses.
-- **Combat.** Fists, sword and shield, war hammer, axe and bow, with combos, heavy attacks, blocking, rolls and dives. Eleven spells, including fire, frost lance, tornado, singularity and thunder, can burn, freeze, shatter and tear up the ground, trees and houses.
+- **Combat.** Fists, sword and shield, war hammer, axe and bow, with combos, heavy attacks, blocking, rolls and dives. Nine spells, including fire, Crimson Domain, tornado, singularity and thunder, can burn, cut, shatter and tear up the ground, trees and houses.
 - **The world.** A large valley of forests, meadows, rivers and snowfields, with a day and night cycle and weather. You can climb rock faces, swim and dive, hunt wildlife by sneaking up or with the bow, and ride horses from the stables or whistle for yours.
 - **Multiplayer.** Create an account, add friends, form a party of up to four, and play the story or an expedition together.
 - **Graphics presets** from low to ultra, chosen for your hardware, so the game runs on laptops and phones as well as gaming PCs.
@@ -66,7 +66,7 @@ Every object ID (Shop, Shards, Issuer, Vault, transfer policies, Display objects
 | Block, aim the bow | Hold right mouse or V | Hold LT |
 | Roll, crouch / slide / dive | R, C | B, LB |
 | Weapons | 1–5 or Q | RB or d-pad left / right |
-| Spells (hold to aim where you look, release to cast) | Z X G Y U I O P N K L | Hold RB with RT, a face button, the d-pad, L3 or R3 |
+| Spells (hold to aim where you look, release to cast) | Z G Y U I O P N K | Hold RB with RT, X, Y, B, the d-pad or L3 |
 | Talk, map, emotes | T, M (click the map to set a waypoint), B | D-pad down, View, d-pad up |
 | Horse: mount or dismount, whistle | H, J | D-pad down, hold d-pad down |
 | Menu tabs | Q and E | LB / RB |
