@@ -61,7 +61,7 @@ export function createMenuUI(
       <div class="emblem">${EMBLEM}</div>
       <div class="tabs tabs-right">
         <button class="tab" data-tab="character" type="button">Hero</button>
-        <button class="tab" data-tab="party" type="button">Party</button>
+        <button class="tab" data-tab="party" type="button"${companions.length ? '' : ' hidden'}>Party</button>
         <button class="tab" data-tab="store" type="button">Store</button>
         <button class="tab" data-tab="online" type="button">Multiplayer<span class="tab-badge" hidden></span></button>
       </div>
@@ -187,7 +187,7 @@ export function createMenuUI(
   const swatches = q<HTMLElement>('.swatches');
   const speciesButtons = [...el.querySelectorAll<HTMLButtonElement>('.species-list button')];
   const tabButtons = [...el.querySelectorAll<HTMLButtonElement>('[data-tab]')];
-  const order: Tab[] = ['home', 'chapters', 'character', 'party', 'store', 'options'];
+  const order: Tab[] = (['home', 'chapters', 'character', 'party', 'store', 'options'] as Tab[]).filter((t) => t !== 'party' || companions.length > 0);
   const partyCount = q<HTMLElement>('.party-count');
   const partyButtons = [...el.querySelectorAll<HTMLButtonElement>('.pc-toggle')];
   partyButtons.forEach((b) => b.addEventListener('click', () => h.toggleCompanion(b.dataset.id!)));

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { createCharacter, type Character } from '../characters/character';
-import { COMPANIONS, EMOTES, HEROES, MAX_COMPANIONS } from '../data/roster';
+import { PARTY_COMPANIONS as COMPANIONS, EMOTES, PLAYABLE_HEROES as HEROES, MAX_COMPANIONS } from '../data/roster';
 import { saveSelection } from './selection';
 import type { Selection } from '../data/types';
 import type { GameView } from '../engine/sceneManager';
@@ -83,7 +83,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   /** The horse last ridden: the one that comes when you whistle. */
   let lastHorse: Horse | null = null;
   const canvas = document.querySelector('#app canvas') as HTMLCanvasElement;
-  const cam = createThirdPersonCamera(camera, canvas, heightAt);
+  const cam = createThirdPersonCamera(camera, canvas, heightAt, species.height);
   // at golden hour the valley opens looking into the low sun, the meadow backlit; by day and by night
   // the light comes over the shoulder, so the trees and flowers ahead are lit
   if (!new URLSearchParams(location.search).has('yaw'))

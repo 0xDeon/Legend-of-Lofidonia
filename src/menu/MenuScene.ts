@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { createCharacter, type Character } from '../characters/character';
-import { COMPANIONS, HEROES as ROSTER, MAX_COMPANIONS } from '../data/roster';
+import { FRAMED_HEIGHT } from '../game/thirdPersonCamera';
+import { PARTY_COMPANIONS as COMPANIONS, PLAYABLE_HEROES as ROSTER, MAX_COMPANIONS } from '../data/roster';
 import type { Selection } from '../data/types';
 import type { SessionStart } from '../net/client';
 import { net } from '../net/client';
@@ -50,7 +51,10 @@ export function createMenuView(onStart: (sel: Selection, session?: SessionStart)
   let partyToken = 0;
 
   const saved = loadSelection();
-  let state: PickerState = initialState(ROSTER, saved);
+  // ?hero=eve picks that hero on the menu
+  const flagHero = new URLSearchParams(location.search).get('hero');
+  const pick = flagHero && ROSTER.some((h) => h.id === flagHero) ? { speciesId: flagHero, skinId: 'original', companions: [] } : saved;
+  let state: PickerState = initialState(ROSTER, pick);
   let party: string[] = (saved?.companions ?? []).filter((id) => COMPANIONS.some((c) => c.id === id)).slice(0, MAX_COMPANIONS);
   let character: Character | null = null;
   let token = 0;
@@ -142,6 +146,8 @@ export function createMenuView(onStart: (sel: Selection, session?: SessionStart)
     character?.dispose();
     character = c;
     holder.add(c.root);
+    framed = c.height;
+    place();
     void mountBack(c);
     popT = 0;
     if (species.emote) setTimeout(() => character === c && c.emote(species.emote!), 350);
@@ -190,6 +196,16 @@ export function createMenuView(onStart: (sel: Selection, session?: SessionStart)
 
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // the camera comes in for a shorter hero and backs off for a taller one, so every hero fills the frame alike
+  let wideView = true;
+  let framed = FRAMED_HEIGHT;
+  function place() {
+    const k = framed / FRAMED_HEIGHT;
+    camera.position.set(0, 1.7 * k, (wideView ? 6.9 : 9.4) * k);
+    camera.lookAt(0, 1.3 * k, 0);
+    frame();
+  }
+
   function frame() {
     const { w, h } = size;
     const wide = w / h > 1.1;
@@ -203,10 +219,8 @@ export function createMenuView(onStart: (sel: Selection, session?: SessionStart)
     camera,
     resize(w, h) {
       size = { w, h };
-      const wide = w / h > 1.1;
-      camera.position.set(0, 1.7, wide ? 6.9 : 9.4);
-      camera.lookAt(0, 1.3, 0);
-      frame();
+      wideView = w / h > 1.1;
+      place();
     },
     update(dt, t) {
       stage.update(dt, t, still);

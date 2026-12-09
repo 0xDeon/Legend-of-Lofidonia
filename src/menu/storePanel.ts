@@ -1,5 +1,5 @@
 import { MATERIALS, RECIPES, type Material } from '../data/crafting';
-import { HEROES } from '../data/roster';
+import { PLAYABLE_HEROES as HEROES } from '../data/roster';
 import { ART, LOFI_DECIMALS, breedFee } from '../economy/chain';
 import { COSMETIC_TYPE, HORSE_TYPE } from '../economy/chain';
 import { createEconomyClient, type Inventory } from '../economy/economy';

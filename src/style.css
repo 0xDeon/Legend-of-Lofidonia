@@ -873,6 +873,7 @@ body.is-aiming .hud-cursor::after {
   font-size: 0.75rem; line-height: 1; color: var(--gold-ink); background: var(--gold); border-radius: 999px; vertical-align: 0.15em;
 }
 .tab-badge[hidden] { display: none; }
+.tab[hidden] { display: none; }
 .online { display: grid; gap: 0.75rem; }
 .online button {
   padding: 0.35rem 0.875rem; font-family: var(--cond); font-weight: 600; font-size: 0.9375rem; letter-spacing: 0.04em;
