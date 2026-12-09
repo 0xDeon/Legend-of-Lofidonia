@@ -225,10 +225,10 @@ export function createCaster(d: CasterDeps) {
     const m = d.sigils.spawn(at, UP, SPELLS[id].aim!, SPELLS[id].colour, 600, { sides: 6, spin: 1.4, bright: 2.2, seed: 4 });
     marks.set(id, { m, at });
   }
-  /** Lay a circle on the slope under it: tilted to the ground, lifted just clear of the highest bump. */
+  /** Lay a circle on the slope right under its centre (not tipped by a bank or dip near its edge), lifted just clear of the highest bump. */
   const slopeN = new THREE.Vector3();
   function layOnGround(m: THREE.Object3D, at: THREE.Vector3, size: number) {
-    const s = Math.max(1, size * 0.35);
+    const s = Math.min(2, Math.max(1, size * 0.1));
     const hx = (d.ground(at.x + s, at.z) - d.ground(at.x - s, at.z)) / (2 * s);
     const hz = (d.ground(at.x, at.z + s) - d.ground(at.x, at.z - s)) / (2 * s);
     slopeN.set(-hx, 1, -hz).normalize();
@@ -879,9 +879,9 @@ export function createCaster(d: CasterDeps) {
     const R = SPELLS.thunder.aim! / 2;
     play(['Spell_Simple_Shoot', 'Punch_Cross'], 0.9);
     handSigil(0x9fc4ff, 2.4, 1.2, 6);
-    d.sigils.spawn(v.set(at.x, groundTop(at.x, at.z, R), at.z), UP, R * 2, 0x8fb4ff, 4.5, { sides: 6, spin: 0.8, bright: 2.2, seed: 9 });
     const n = fx.low ? 6 : 11;
     const total = 1.2 + n * 0.2 + 0.6;
+    tower(at, R * 1.3, [[28, 0xdfe8ff, -0.6], [21, 0x8fb4ff, 0.8], [14, 0xdfe8ff, -1], [7, 0x8fb4ff, 1.2], [0, 0x8fb4ff, 0.8]], total + 0.6, 0.12, 9);
     gloomUntil = now + total;
     // a low ceiling of black cloud rolls in over the spot
     for (let i = 0; i < (fx.low ? 10 : 30); i++)
