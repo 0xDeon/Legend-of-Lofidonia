@@ -1,0 +1,8 @@
+{
+  "id": "eve_belt",
+  "slot": "accessory",
+  "glb": "eve_belt.glb",
+  "skeleton": "mixamo",
+  "hides": [],
+  "tris": 1816
+}

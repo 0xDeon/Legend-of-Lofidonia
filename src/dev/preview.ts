@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { boneOf, createCharacter, type ClipKind } from '../characters/character';
-import { wearOutfit } from '../characters/outfit';
+import { createOutfitPanel } from './outfitPanel';
 import type { Species } from '../data/types';
 
 // Dev-only: /preview.html?m=chars/frosty_yeti&clip=walk&h=1.9&yaw=0
@@ -40,14 +40,15 @@ if (q.get('feet')) {
 }
 (window as unknown as { __cam: THREE.Camera }).__cam = camera;
 const STY: Record<string, Record<string, string>> = { yeti_warrior: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run' }, frosty_yeti: { idle: 'Idle_Loop', walk: 'Mutant_Walk', run: 'Jog_Fwd_Loop' }, kelvin: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Sprint_Loop' }, paladin: { idle: 'Loco_IdleB', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' }, goblin: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' }, eve: { idle: 'Idle', walk: 'Walk', run: 'Run_Alt', jump: 'Jump', crawl: 'Sneak_Walk' } };
-const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, sink: Number(q.get('sink') ?? 0), name: 'x', lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#ffffff', '#ffffff'] }], clips: { ...STY[(q.get('m') ?? '').replace('chars/', '')], ...(q.get('idle') ? { idle: q.get('idle')! } : {}), ...(q.get('run') ? { run: q.get('run')! } : {}) } } as Species;
+STY.eve_base = STY.eve;
+const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, sink: Number(q.get('sink') ?? 0), name: 'x', lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#ffffff', '#ffffff'] }], clips: { ...STY[(q.get('m') ?? '').replace('chars/', '')], ...(q.get('idle') ? { idle: q.get('idle')! } : {}), ...(q.get('run') ? { run: q.get('run')! } : {}) }, ...(q.get('kit') ? { outfit: `/models/outfits/${q.get('kit')}/outfit.json` } : {}) } as Species;
 const c = await createCharacter(species, species.skins[0]);
 c.root.rotation.y = Number(q.get('yaw') ?? 0);
 scene.add(c.root);
-// ?outfit=chars/eve: bind that GLB onto this character's skeleton as an outfit
-if (q.get('outfit')) {
-  const o = await wearOutfit(c.root, `/models/${q.get('outfit')}.glb`);
-  (window as unknown as { __outfit: unknown }).__outfit = { meshes: o.meshes.length, covered: o.covered.size };
+// ?kit=eve&m=chars/eve_base: a hero built from an outfit kit, with the dev panel to swap pieces per slot
+if (c.outfit) {
+  (window as unknown as { __outfit: unknown }).__outfit = c.outfit;
+  if (q.get('panel') !== '0') createOutfitPanel(c.outfit);
 }
 if (q.get('bones')) {
   const sk = new THREE.SkeletonHelper(c.root);

@@ -581,6 +581,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       c.oneShot = (n, r, l) => (log.push(n), one(n, r, l));
       (window as unknown as { __blocking: () => boolean }).__blocking = () => blocking;
       (window as unknown as { __speed: () => string }).__speed = () => `${player.speed.toFixed(2)} ${player.mode} ${player.grounded}`;
+      // ?outfits: the outfit panel for a hero built from an outfit kit
+      if (c.outfit && devQ?.has('outfits')) {
+        (window as unknown as { __outfit: unknown }).__outfit = c.outfit;
+        void import('../dev/outfitPanel').then((p) => p.createOutfitPanel(c.outfit!));
+      }
     }
     scene.add(c.root);
     void equip(weapon);

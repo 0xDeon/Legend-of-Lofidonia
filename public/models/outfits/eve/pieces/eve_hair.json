@@ -1,0 +1,8 @@
+{
+  "id": "eve_hair",
+  "slot": "hair",
+  "glb": "eve_hair.glb",
+  "skeleton": "mixamo",
+  "hides": [],
+  "tris": 276
+}

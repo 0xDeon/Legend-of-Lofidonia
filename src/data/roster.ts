@@ -73,10 +73,11 @@ export const HEROES: Species[] = [
   hero('paladin', 'knights', 'Sir Bastion', 'paladin', 1.88, '#e6c35a',
     'Last knight of the princess guard. Blames himself for the night she fell.', [8, 7, 10, 5],
     'Shield of Dawn', 'Raises a radiant barrier that blocks attacks for the whole party.', 'Victory', STYLE.knight),
-  { ...hero('eve', 'wanderers', 'Eve', 'eve', 1.7, '#c8643c',
+  // an MPFB base body on Eve's Mixamo skeleton, dressed from her outfit kit (tools/build_eve_kit.sh)
+  { ...hero('eve', 'wanderers', 'Eve', 'eve_base', 1.7, '#c8643c',
     'A wanderer from beyond the mountains, light on her feet and quieter than any hunter in Frostfall.', [7, 7, 6, 9],
     'Shadow Step', 'Slips out of sight for a moment and reappears behind the nearest foe.', 'Salsa', STYLE.eve),
-    voice: 'f', contactShadow: true, skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#c8643c', '#ffffff'] }] },
+    voice: 'f', contactShadow: true, outfit: '/models/outfits/eve/outfit.json', skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#c8643c', '#ffffff'] }] },
   hero('goblin-tinker', 'goblins', 'Grix', 'goblin', 1.55, '#5ad2ff',
     'Sly goblin tinkerer. Knows every tunnel in Lophidonia and sells maps to all sides.', [6, 7, 5, 10],
     'Bomb Toss', 'Lobs a sputtering bomb that knocks enemies off their feet.', 'Breakdance', STYLE.rogue),

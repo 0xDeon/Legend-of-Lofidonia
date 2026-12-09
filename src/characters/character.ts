@@ -10,6 +10,7 @@ import { applyToon } from './toon';
 import { createSecondaryMotion, faceForward, gaitBlend, type Drive } from './motion';
 import { adoptMixamoNames, isMixamo, libraryRetargeter, renameMixamoClip } from './mixamo';
 import { createDeathLayer, type DeathBlow } from './death';
+import { dress, type OutfitManager } from './outfits/outfitManager';
 
 export type ClipKind =
   | 'idle' | 'walk' | 'run' | 'attack' | 'swim' | 'swimIdle' | 'crouch' | 'crawl' | 'roll' | 'jump' | 'punch' | 'fall';
@@ -311,6 +312,8 @@ export type Character = {
   readonly emoting: boolean;
   update(dt: number): void;
   dispose(): void;
+  /** Outfit pieces worn, for heroes built from an outfit kit; null for the rest. */
+  outfit: OutfitManager | null;
 };
 
 /** Riding pose targets (see Character.setStirrups). */
@@ -368,6 +371,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   const model = cloneSkinned(gltf.scene);
   const mixamo = isMixamo(model);
   if (mixamo) adoptMixamoNames(model);
+  const outfit = species.outfit ? await dress(model, species.outfit) : null;
   const tint = new THREE.Color(skin.tint);
   model.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -927,6 +931,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
 
   return {
     root,
+    outfit,
     height: species.height,
     isPlaceholder,
     play,
@@ -1084,6 +1089,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     },
     dispose() {
       mixer.stopAllAction();
+      outfit?.dispose();
       root.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;

@@ -1,0 +1,114 @@
+"""Geometry shared by the outfit tools (eve_kit.py, fit_outfit.py): bodies and garments on one skeleton.
+
+Every body vertex has an axis point: the nearest point on the bone that moves it most. Rays from that axis out
+through the vertex say what lies over it: the innermost garment surface (radial_fit pulls the body inside it)
+and whether a garment covers it at all (coverage).
+"""
+from collections import defaultdict
+
+import bmesh
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.geometry import intersect_point_line
+
+
+def tree_of(obj):
+    b = bmesh.new()
+    b.from_mesh(obj.data)
+    b.transform(obj.matrix_world)
+    t = BVHTree.FromBMesh(b)
+    b.free()
+    return t
+
+
+def axes(body, arm):
+    """Per vertex of `body`: (world position, axis point on its main bone)."""
+    mw = body.matrix_world
+    aw = arm.matrix_world
+    seg = {}
+    for b in arm.data.bones:
+        seg[b.name] = (aw @ b.head_local, aw @ b.tail_local)
+    names = {g.index: g.name for g in body.vertex_groups}
+    out = []
+    for v in body.data.vertices:
+        p = mw @ v.co
+        gs = [g for g in v.groups if names.get(g.group) in seg]
+        if not gs:
+            out.append((p, None))
+            continue
+        h, t = seg[names[max(gs, key=lambda g: g.weight).group]]
+        q, f = intersect_point_line(p, h, t)
+        out.append((p, h if f < 0 else t if f > 1 else q))
+    return out
+
+
+def first_hit(trees, origin, direction, reach):
+    best = None
+    for t in trees:
+        hit = t.ray_cast(origin, direction, reach)
+        if hit[0] is not None and (best is None or hit[3] < best):
+            best = hit[3]
+    return best
+
+
+def radial_fit(body, arm, garments, clearance=0.004, slack=0.05, floor=0.45, relax=6, only=None, apply=True):
+    """Pull every body vertex that reaches past the innermost garment over it back to `clearance` inside it,
+    along the line from its bone axis. Garments further than `slack` beyond the vertex leave it alone; no vertex
+    comes closer to its axis than `floor` of where it was; `only`: the vertex indices it may move.
+    apply=False leaves the mesh as it is and returns the per-vertex moves (local space) instead of the count."""
+    trees = [tree_of(g) for g in garments]
+    me = body.data
+    inv = body.matrix_world.inverted()
+    delta = [Vector() for _ in me.vertices]
+    for i, (p, a) in enumerate(axes(body, arm)):
+        if a is None or (only is not None and i not in only):
+            continue
+        d = p - a
+        dv = d.length
+        if dv < 1e-5:
+            continue
+        d /= dv
+        dg = first_hit(trees, a, d, dv + slack)
+        if dg is None or dg - clearance >= dv:
+            continue
+        target = a + d * max(dg - clearance, dv * floor)
+        delta[i] = inv.to_3x3() @ (target - p)
+    nb = defaultdict(set)
+    for e in me.edges:
+        x, y = e.vertices
+        nb[x].add(y)
+        nb[y].add(x)
+    # relax: blend each move toward its neighbours' mean, keeping the deeper so nothing pops back out
+    for _ in range(relax):
+        nxt = []
+        for i, d in enumerate(delta):
+            avg = sum((delta[j] for j in nb[i]), Vector()) / max(len(nb[i]), 1)
+            nxt.append(d if d.length >= avg.length or (only is not None and i not in only) else d.lerp(avg, 0.5))
+        delta = nxt
+    if not apply:
+        return delta
+    moved = 0
+    for v, d in zip(me.vertices, delta):
+        if d.length > 1e-6:
+            v.co += d
+            moved += 1
+    return moved
+
+
+def coverage(body, arm, piece, reach=0.06):
+    """Share of each body region's vertices that `piece` covers: the ray from the axis out through the vertex
+    meets the piece within `reach` beyond it."""
+    tree = tree_of(piece)
+    names = {g.index: g.name[7:] for g in body.vertex_groups if g.name.startswith("region_")}
+    hit, total = defaultdict(int), defaultdict(int)
+    for v, (p, a) in zip(body.data.vertices, axes(body, arm)):
+        regs = [names[g.group] for g in v.groups if g.group in names]
+        if not regs or a is None:
+            continue
+        d = p - a
+        dv = d.length
+        h = dv > 1e-5 and tree.ray_cast(a, d / dv, dv + reach)[0] is not None
+        for r in regs:
+            total[r] += 1
+            hit[r] += h
+    return {r: hit[r] / total[r] for r in total}

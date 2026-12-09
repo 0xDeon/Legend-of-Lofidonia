@@ -1,0 +1,11 @@
+{
+  "id": "eve_gloves",
+  "slot": "hands",
+  "glb": "eve_gloves.glb",
+  "skeleton": "mixamo",
+  "hides": [
+    "arms_lower",
+    "hands"
+  ],
+  "tris": 3674
+}

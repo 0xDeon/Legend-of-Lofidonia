@@ -1,0 +1,42 @@
+{
+  "canonical": "Mixamo joint names without the 'mixamorig' prefix. Every skeleton maps its own names onto these.",
+  "skeletons": {
+    "mixamo": {
+      "prefix": "mixamorig",
+      "bones": {}
+    },
+    "ue": {
+      "prefix": "",
+      "bones": {
+        "pelvis": "Hips", "spine_01": "Spine", "spine_02": "Spine1", "spine_03": "Spine2", "neck_01": "Neck", "Head": "Head", "head_leaf": "HeadTop_End",
+        "clavicle_l": "LeftShoulder", "upperarm_l": "LeftArm", "lowerarm_l": "LeftForeArm", "hand_l": "LeftHand",
+        "clavicle_r": "RightShoulder", "upperarm_r": "RightArm", "lowerarm_r": "RightForeArm", "hand_r": "RightHand",
+        "thigh_l": "LeftUpLeg", "calf_l": "LeftLeg", "foot_l": "LeftFoot", "ball_l": "LeftToeBase", "ball_leaf_l": "LeftToe_End",
+        "thigh_r": "RightUpLeg", "calf_r": "RightLeg", "foot_r": "RightFoot", "ball_r": "RightToeBase", "ball_leaf_r": "RightToe_End",
+        "thumb_01_l": "LeftHandThumb1", "thumb_02_l": "LeftHandThumb2", "thumb_03_l": "LeftHandThumb3", "thumb_04_leaf_l": "LeftHandThumb4",
+        "index_01_l": "LeftHandIndex1", "index_02_l": "LeftHandIndex2", "index_03_l": "LeftHandIndex3", "index_04_leaf_l": "LeftHandIndex4",
+        "middle_01_l": "LeftHandMiddle1", "middle_02_l": "LeftHandMiddle2", "middle_03_l": "LeftHandMiddle3", "middle_04_leaf_l": "LeftHandMiddle4",
+        "ring_01_l": "LeftHandRing1", "ring_02_l": "LeftHandRing2", "ring_03_l": "LeftHandRing3", "ring_04_leaf_l": "LeftHandRing4",
+        "pinky_01_l": "LeftHandPinky1", "pinky_02_l": "LeftHandPinky2", "pinky_03_l": "LeftHandPinky3", "pinky_04_leaf_l": "LeftHandPinky4",
+        "thumb_01_r": "RightHandThumb1", "thumb_02_r": "RightHandThumb2", "thumb_03_r": "RightHandThumb3", "thumb_04_leaf_r": "RightHandThumb4",
+        "index_01_r": "RightHandIndex1", "index_02_r": "RightHandIndex2", "index_03_r": "RightHandIndex3", "index_04_leaf_r": "RightHandIndex4",
+        "middle_01_r": "RightHandMiddle1", "middle_02_r": "RightHandMiddle2", "middle_03_r": "RightHandMiddle3", "middle_04_leaf_r": "RightHandMiddle4",
+        "ring_01_r": "RightHandRing1", "ring_02_r": "RightHandRing2", "ring_03_r": "RightHandRing3", "ring_04_leaf_r": "RightHandRing4",
+        "pinky_01_r": "RightHandPinky1", "pinky_02_r": "RightHandPinky2", "pinky_03_r": "RightHandPinky3", "pinky_04_leaf_r": "RightHandPinky4"
+      }
+    }
+  },
+  "regions": {
+    "Head": "head", "HeadTop_End": "head", "Neck": "neck",
+    "Spine": "torso", "Spine1": "torso", "Spine2": "torso", "LeftShoulder": "torso", "RightShoulder": "torso",
+    "Hips": "hips",
+    "LeftArm": "arms_upper", "RightArm": "arms_upper", "LeftForeArm": "arms_lower", "RightForeArm": "arms_lower",
+    "LeftHand*": "hands", "RightHand*": "hands",
+    "LeftUpLeg": "legs_upper", "RightUpLeg": "legs_upper", "LeftLeg": "legs_lower", "RightLeg": "legs_lower",
+    "LeftFoot": "feet", "RightFoot": "feet", "LeftToeBase": "feet", "RightToeBase": "feet", "LeftToe_End": "feet", "RightToe_End": "feet"
+  },
+  "regionGroups": {
+    "arms": ["arms_upper", "arms_lower"],
+    "legs": ["legs_upper", "legs_lower"]
+  }
+}

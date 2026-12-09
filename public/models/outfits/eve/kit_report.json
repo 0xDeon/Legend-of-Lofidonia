@@ -1,0 +1,220 @@
+{
+ "base": {
+  "tris": 26756,
+  "regions": {
+   "head": 4148,
+   "neck": 95,
+   "torso": 1228,
+   "arms_upper": 579,
+   "hands": 3141,
+   "arms_lower": 547,
+   "hips": 316,
+   "legs_upper": 726,
+   "legs_lower": 525,
+   "feet": 2073
+  }
+ },
+ "pieces": {
+  "eve_belt": {
+   "id": "eve_belt",
+   "slot": "accessory",
+   "glb": "eve_belt.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 1816,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.172,
+    "legs_lower": 0.0,
+    "legs_upper": 0.097,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/SpacePirate_specular.jpg",
+    "textures/SpacePirate_normal.jpg",
+    "textures/SpacePirate_diffuse.jpg"
+   ]
+  },
+  "eve_boots": {
+   "id": "eve_boots",
+   "slot": "feet",
+   "glb": "eve_boots.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "feet",
+    "legs_lower"
+   ],
+   "tris": 3378,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.628,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 1.0,
+    "legs_upper": 0.333,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/SpacePirate_specular.jpg",
+    "textures/SpacePirate_normal.jpg",
+    "textures/SpacePirate_diffuse.jpg"
+   ]
+  },
+  "eve_hair": {
+   "id": "eve_hair",
+   "slot": "hair",
+   "glb": "eve_hair.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 276,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.001,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/SpacePirate_specular.jpg",
+    "textures/SpacePirate_normal.jpg",
+    "textures/SpacePirate_diffuse.jpg"
+   ]
+  },
+  "eve_gloves": {
+   "id": "eve_gloves",
+   "slot": "hands",
+   "glb": "eve_gloves.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "arms_lower",
+    "hands"
+   ],
+   "tris": 3674,
+   "coverage": {
+    "arms_lower": 0.982,
+    "arms_upper": 0.069,
+    "feet": 0.0,
+    "hands": 0.944,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/SpacePirate_specular.jpg",
+    "textures/SpacePirate_normal.jpg",
+    "textures/SpacePirate_diffuse.jpg"
+   ]
+  },
+  "eve_head": {
+   "id": "eve_head",
+   "slot": "head",
+   "glb": "eve_head.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "head",
+    "neck"
+   ],
+   "tris": 11266,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.997,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.847,
+    "torso": 0.025
+   },
+   "images": [
+    "textures/SpacePirate_specular.jpg",
+    "textures/SpacePirate_normal.jpg",
+    "textures/SpacePirate_diffuse.jpg"
+   ]
+  },
+  "eve_skirt_tights": {
+   "id": "eve_skirt_tights",
+   "slot": "legs",
+   "glb": "eve_skirt_tights.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 1270,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.476,
+    "legs_lower": 0.0,
+    "legs_upper": 0.7,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/SpacePirate_specular.jpg",
+    "textures/SpacePirate_normal.jpg",
+    "textures/SpacePirate_diffuse.jpg"
+   ]
+  },
+  "eve_jacket": {
+   "id": "eve_jacket",
+   "slot": "torso",
+   "glb": "eve_jacket.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "arms_upper",
+    "torso"
+   ],
+   "tris": 5527,
+   "coverage": {
+    "arms_lower": 0.203,
+    "arms_upper": 1.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.003,
+    "hips": 0.634,
+    "legs_lower": 0.0,
+    "legs_upper": 0.001,
+    "neck": 0.373,
+    "torso": 0.983
+   },
+   "images": [
+    "textures/SpacePirate_specular.jpg",
+    "textures/SpacePirate_normal.jpg",
+    "textures/SpacePirate_diffuse.jpg"
+   ]
+  }
+ },
+ "textures": {
+  "file1": [
+   1024,
+   1024
+  ],
+  "file2": [
+   1024,
+   1024
+  ],
+  "file3": [
+   1024,
+   1024
+  ]
+ }
+}

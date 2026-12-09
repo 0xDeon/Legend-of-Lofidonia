@@ -14,6 +14,12 @@ MAX_PX = 1024
 FPS = 30
 
 argv = sys.argv[sys.argv.index("--") + 1:]
+# --kit DIR: instead of eve.glb, write the outfit kit (base body + slot pieces, tools/blender/eve_kit.py) to DIR
+kit = None
+if "--kit" in argv:
+    i = argv.index("--kit")
+    kit = argv[i + 1]
+    del argv[i:i + 2]
 out, char_path, clip_args = argv[0], argv[1], argv[2:]
 
 
@@ -127,6 +133,13 @@ print("HEIGHT", round(max(zs) - min(zs), 3))
 
 bpy.context.scene.render.fps = FPS
 bpy.context.scene.render.fps_base = 1
+if kit:
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import eve_kit
+    eve_kit.build(eve, bodies, kit, MAX_PX)
+    print("FINISHED", kit)
+    sys.exit(0)
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.export_scene.gltf(
     filepath=out, export_format="GLB", use_selection=True, export_animations=True,
