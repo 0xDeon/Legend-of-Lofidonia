@@ -3,13 +3,13 @@ import { COMPANIONS, EMOTES, HEROES, MAX_COMPANIONS } from './roster';
 const HEX = /^#[0-9a-f]{6}$/i;
 const ALL = [...HEROES, ...COMPANIONS];
 
-const HERO_IDS = ['lofi', 'yeti-warlord', 'frosty', 'kelvin', 'paladin', 'goblin-tinker'];
+const HERO_IDS = ['lofi', 'yeti-warlord', 'frosty', 'kelvin', 'paladin', 'eve', 'goblin-tinker'];
 
 test('heroes are the rigged Sketchfab characters, grouped by family', () => {
   expect(HEROES.map((h) => h.id)).toEqual(HERO_IDS);
   for (const h of HEROES) {
     expect(h.model).toMatch(/^chars\//);
-    expect(['yetis', 'frostfolk', 'knights', 'goblins', 'drakes']).toContain(h.family);
+    expect(['yetis', 'frostfolk', 'knights', 'wanderers', 'goblins', 'drakes']).toContain(h.family);
   }
 });
 
@@ -26,7 +26,7 @@ test('every hero has its own idle and a clean run', () => {
   }
   // runs come from the clips that keep the feet at hip width with a real knee bend (the Loco_Run
   // set crosses the feet or runs stiff-legged)
-  for (const h of HEROES) expect(['Sprint_Loop', 'Jog_Fwd_Loop', 'Mutant_Run']).toContain(h.clips?.run);
+  for (const h of HEROES) expect(['Sprint_Loop', 'Jog_Fwd_Loop', 'Mutant_Run', 'Run_Alt']).toContain(h.clips?.run);
   expect(new Set(HEROES.map((h) => h.clips?.idle)).size).toBe(HEROES.length);
 });
 

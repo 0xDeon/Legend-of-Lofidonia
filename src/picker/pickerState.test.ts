@@ -9,7 +9,7 @@ test('initial with no saved -> 0,0', () => {
 });
 
 test('initial with saved valid -> matching indices', () => {
-  expect(initialState(ROSTER, { speciesId: 'goblin-tinker', skinId: 'original', companions: [] })).toEqual({ speciesIndex: 5, skinIndex: 0 });
+  expect(initialState(ROSTER, { speciesId: 'goblin-tinker', skinId: 'original', companions: [] })).toEqual({ speciesIndex: 6, skinIndex: 0 });
 });
 
 test('initial with saved unknown species -> 0,0', () => {
