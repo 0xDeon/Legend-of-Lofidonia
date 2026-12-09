@@ -831,6 +831,30 @@ body.is-aiming .hud-cursor {
   border: 2px solid rgba(255, 255, 255, 0.9);
   box-shadow: 0 0 0 1px rgba(13, 18, 48, 0.45), inset 0 0 0 1px rgba(13, 18, 48, 0.35);
 }
+/* an aimed spell held: the cursor becomes a spinning ring in the spell's colour, dim when out of reach */
+body.is-spell-aim .hud-cursor {
+  opacity: 1;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  background: transparent;
+  border: 2px dashed var(--spell-aim, #fff);
+  box-shadow: 0 0 8px var(--spell-aim, #fff), inset 0 0 6px var(--spell-aim, #fff);
+  animation: spell-aim-spin 2.4s linear infinite;
+}
+body.is-spell-aim .hud-cursor::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: #fff;
+}
+body.is-spell-far .hud-cursor { opacity: 0.4; border-color: #c8c8c8; box-shadow: none; }
+@keyframes spell-aim-spin { to { transform: rotate(360deg); } }
 body.is-aiming .hud-cursor::after {
   content: '';
   position: absolute;
@@ -1040,12 +1064,12 @@ button.wallet:focus-visible { outline: 2px solid var(--gold); outline-offset: 4p
   background: rgba(10, 16, 24, 0.6); border: 2px solid rgba(255, 255, 255, 0.14);
   transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s;
 }
-.spell-slot::before {
-  content: ''; width: 22px; height: 22px; transform: rotate(45deg);
-  background: radial-gradient(circle, #fff 0 18%, var(--c) 45%, transparent 75%); opacity: 0.55; transition: opacity 0.2s;
+.spell-icon {
+  width: 30px; height: 30px; color: color-mix(in srgb, var(--c) 70%, white 30%); opacity: 0.5;
+  filter: drop-shadow(0 0 3px var(--c)); transition: opacity 0.2s;
 }
 .spell-slot.is-ready { border-color: color-mix(in srgb, var(--c) 55%, transparent); }
-.spell-slot.is-ready::before { opacity: 1; }
+.spell-slot.is-ready .spell-icon { opacity: 1; }
 .spell-slot i {
   position: absolute; inset: 0; pointer-events: none;
   background: conic-gradient(rgba(0, 0, 0, 0.7) calc(var(--cd, 0) * 360deg), transparent 0);

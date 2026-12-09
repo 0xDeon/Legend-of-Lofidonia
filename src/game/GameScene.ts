@@ -35,6 +35,7 @@ import { createCaster } from './spellcast';
 import { createSigils } from './sigils';
 import { createDestruction } from './destruction';
 import { SPELLS, SPELL_ORDER, cooldownShare, type SpellId } from './spells';
+import { spellIcon } from './spellIcons';
 import { quality } from '../engine/quality';
 import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
@@ -302,7 +303,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     camera.getWorldDirection(aimDir);
     out.copy(camera.position);
     let d = 0;
-    while (d < 200) {
+    while (d < 260) {
       d += 1.5;
       out.addScaledVector(aimDir, 1.5);
       if (out.y < heightAt(out.x, out.z)) break;
@@ -392,7 +393,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     if (e.button === 2) blockHeld.mouse = false;
   };
   // Controller spells: hold RB and press a button
-  const PAD_SPELLS: Partial<Record<Parameters<typeof gamepad.held>[0], SpellId>> = { rt: 'fire', south: 'lance', west: 'sever', east: 'shear', north: 'eclipse', left: 'explosion', up: 'singularity', down: 'tornado', right: 'thunder', l3: 'ascend', r3: 'stillmind' };
+  const PAD_SPELLS: Partial<Record<Parameters<typeof gamepad.held>[0], SpellId>> = { rt: 'fire', west: 'sever', east: 'shear', north: 'eclipse', left: 'explosion', up: 'singularity', down: 'tornado', right: 'thunder', l3: 'ascend' };
   const padHolds = new Map<SpellId, Parameters<typeof gamepad.held>[0]>();
   let rbSpell = false;
   let rbWas = false;
@@ -771,6 +772,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     low: !quality().post,
     thud: (amount, at) => cam.shake(amount * Math.max(0, 1 - Math.hypot(at.x - player.x, at.z - player.z) / 45)),
   });
+  // the crystal's plinth stands where it is, whatever comes down round it
+  ground().protect(0, -10, 4.5);
   const offTorn = ground().onChange((b) => {
     valley.deformed(b);
     wreck.physics.wakeNear((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 2);
@@ -812,7 +815,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const spellBar = document.createElement('div');
   spellBar.className = 'spell-bar';
   spellBar.innerHTML = SPELL_ORDER.map(
-    (id) => `<div class="spell-slot" data-spell="${id}" style="--c:${SPELLS[id].colour}" title="${SPELLS[id].name}: ${SPELLS[id].description}"><kbd>${SPELLS[id].label}</kbd><span>${SPELLS[id].name}</span><i></i></div>`,
+    (id) => `<div class="spell-slot" data-spell="${id}" style="--c:${SPELLS[id].colour}" title="${SPELLS[id].name}: ${SPELLS[id].description}"><kbd>${SPELLS[id].label}</kbd>${spellIcon(id)}<span>${SPELLS[id].name}</span><i></i></div>`,
   ).join('');
   hud.appendChild(spellBar);
   const spellSlots = SPELL_ORDER.map((id) => ({ id, el: spellBar.querySelector<HTMLElement>(`[data-spell="${id}"]`)!, key: spellBar.querySelector<HTMLElement>(`[data-spell="${id}"] kbd`)! }));
@@ -857,10 +860,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   const KEYS_HINT =
-    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), Spells: hold the key to place the circle where you look, let go to drop it there. Z fire (hold longer for a bigger firestorm), X frost lance, G sever (hold: ten cuts gather, let go to throw them), Y shear storm, U eclipse (hold, let go), I explosion, O singularity, P tornado (follows your aim), N thunder, K ascend, L stillmind. B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
+    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), Spells: hold the key to place the circle where you look, let go to drop it there. Z fire (hold longer for a bigger firestorm), G sever (hold: up to ten cuts gather, let go to throw however many are there), Y crimson domain, U eclipse (hold, let go), I explosion, O singularity, P tornado (follows your aim), N thunder, K ascend. B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
   const padHint = (k: PadKind) => {
     const l = (b: Parameters<typeof padLabel>[1]) => padLabel(k, b);
-    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon (hold ${l('rb')} for spells: ${l('rt')} fire, ${l('south')} lance, ${l('west')} sever, ${l('east')} shear storm, ${l('north')} eclipse, d-pad left explosion, d-pad up singularity, d-pad down tornado, d-pad right thunder; hold to aim, let go to cast, ${l('l3')} ascend, ${l('r3')} stillmind), d-pad up emotes, d-pad down talk / get on or off a horse (hold it to whistle for your horse), ${l('select')} map, ${l('start')} menu.`;
+    return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon (hold ${l('rb')} for spells: ${l('rt')} fire, ${l('west')} sever, ${l('east')} crimson domain, ${l('north')} eclipse, d-pad left explosion, d-pad up singularity, d-pad down tornado, d-pad right thunder; hold to aim, let go to cast, ${l('l3')} ascend), d-pad up emotes, d-pad down talk / get on or off a horse (hold it to whistle for your horse), ${l('select')} map, ${l('start')} menu.`;
   };
   let hideHint = 0;
   const showHint = (k: PadKind | null) => {
@@ -1259,6 +1262,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           sl.key.textContent = padKindShown && b ? `${padLabel(padKindShown, 'rb')}+${padLabel(padKindShown, b)}` : SPELLS[sl.id].label;
         }
       }
+      const spellAim = caster.aimInfo();
+      document.body.classList.toggle('is-spell-aim', !!spellAim);
+      document.body.classList.toggle('is-spell-far', !!spellAim?.far);
+      if (spellAim) document.body.style.setProperty('--spell-aim', spellAim.colour);
+      // aiming a spell: over the shoulder, like the bow, so the hero is not in front of the target
+      if (spellAim) cam.setAim(true);
       cam.update(focus, dt, player.speed / RUN_SPEED);
       audio.listen(camera, focus);
       sounds.update(player, world.env, dt, t, !!riding);

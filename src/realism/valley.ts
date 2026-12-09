@@ -12,6 +12,7 @@ import { createMeadow } from './meadow';
 import { createForest } from './forest';
 import { createFlowerField, FIELDS } from './flowers';
 import { createCherryGrove, GROVE } from './cherry';
+import type { Prop } from '../world/hub';
 import type { Mood } from './daycycle';
 import { createDayCycle, MOODS } from './skycycle';
 import { createRain } from './rain';
@@ -67,7 +68,7 @@ export function pickMood(): Mood {
   return all[Math.floor(Math.random() * all.length)];
 }
 
-type Hub = { group: THREE.Group; houses: THREE.Group[]; update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number): void };
+type Hub = { group: THREE.Group; houses: THREE.Group[]; props: Prop[]; update(t: number, dt: number, wind: THREE.Vector2, camera: THREE.PerspectiveCamera | undefined, night: number): void };
 
 export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: number) => number, buildHub: (c: Colliders) => Hub, mood: Mood = 'day') {
   /**
@@ -300,12 +301,15 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
   }
   for (let i = rockSpots.length - 1; i >= 0; i--) if (heightAt(rockSpots[i].x, rockSpots[i].z) < WATER_Y + 0.3) rockSpots.splice(i, 1);
   for (const s of [...rockSpots, ...snowRocks]) if ((s.s ?? 1) > 1) colliders.add(s.x, s.z, (s.s ?? 1) * 0.45);
+  const rockSets: { settle(b: { x0: number; z0: number; x1: number; z1: number }): void }[] = [];
   void createRocks({ spots: snowRocks, heightAt, base: ASSETS, snow: float(1) }).then((rocks) => {
+    rockSets.push(rocks);
     rocks.group.name = 'rocks-snow';
     scene.add(unmirrored(rocks.group));
     updaters.push(rocks);
   });
   void createRocks({ spots: rockSpots, heightAt, base: ASSETS }).then((rocks) => {
+    rockSets.push(rocks);
     rocks.group.name = 'rocks';
     scene.add(unmirrored(rocks.group));
     updaters.push(rocks);
@@ -357,6 +361,9 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
 
   const wildlife = createWildlife({ heightAt, meadow: (x, z) => 1 - biomeAt(x, z).desert, snow: (x, z) => biomeAt(x, z).alpine, waterLevel: WATER_Y }, clearings);
   scene.add(wildlife.group);
+  // animals only come out once they know where the trees are (squirrels forage round them, the rest hide by them)
+  const solid = (Object.keys(BIOME_TREES) as BiomeName[]).flatMap((name) => biomeSpots[name].filter((t) => !SOFT[name].includes(t.model ?? -1)));
+  wildlife.addTrees([...spots, ...solid].map((t) => ({ x: t.x, z: t.z, r: 0.45 })));
   const hub = buildHub(colliders);
   scene.add(hub.group);
   unmirrored(hub.group);
@@ -397,12 +404,17 @@ export function buildValleyWorld(scene: THREE.Scene, heightAt: (x: number, z: nu
     for (let j = u0; j <= u1; j++)
       for (let i = t0; i <= t1; i++) hd[j * HN + i] = THREE.DataUtils.toHalfFloat(heightAt(-EXT + ((i + 0.5) / HN) * EXT * 2, -EXT + ((j + 0.5) / HN) * EXT * 2));
     heightTex.needsUpdate = true;
+    // what lies on the ground goes with it: fallen petals and rocks
+    grove.settle(torn);
+    for (const r of rockSets) r.settle(torn);
     torn.x0 = torn.z0 = Infinity;
     torn.x1 = torn.z1 = -Infinity;
   }
   return {
     /** Every forest in the valley, for spells that fell, burn or blow trees away. */
-    forests: [forest, ...biomeForests],
+    forests: [forest, grove.forest, ...biomeForests],
+    /** Small things standing in the world that a spell can break (the campfire). */
+    props: hub.props,
     /** The village farmhouses (filled in once their model has loaded). */
     houses: hub.houses,
     /** The ground changed inside this box (see world/deform): redraw it next frame. */
