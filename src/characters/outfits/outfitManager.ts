@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gltfLoader } from '../../engine/gltf';
-import { createBodyMask, type BodyMask } from './bodyMask';
+import { createBodyMask, setMorphs, type BodyMask } from './bodyMask';
 import { loadKit, type OutfitKit, type OutfitPiece, type Slot } from './kit';
 import { isShared, release, retain, sharedTexturesPlugin } from './sharedTextures';
 import { canonicalBone, expandRegions } from './skeletonMap';
@@ -40,9 +40,9 @@ export class OutfitManager {
     this.bones = boneIndex(body.mesh);
   }
 
-  /** Pieces this character can wear: every catalog piece whose bones all exist on its skeleton. */
+  /** Pieces this character can wear: every catalog piece not tied to another base body. */
   get pieces(): OutfitPiece[] {
-    return [...this.catalog.values()];
+    return [...this.catalog.values()].filter((p) => !p.base || p.base === this.kit.base);
   }
 
   /** Call `fn` after every change of what is worn; returns the unsubscribe. */
@@ -115,6 +115,7 @@ export class OutfitManager {
     m.receiveShadow = true;
     m.frustumCulled = false;
     m.userData.outfitPiece = p.id;
+    setMorphs(m, this.kit.body?.morphs ?? {});
     const tint = p.tint;
     for (const mat of materials(m)) {
       for (const t of texturesOf(mat)) t.anisotropy = 16;
@@ -181,6 +182,22 @@ export async function dress(model: THREE.Object3D, kitUrl: string): Promise<Outf
   const kit = await loadKit(kitUrl);
   const body = createBodyMask(model);
   if (!body) throw new Error(`outfit: ${kitUrl} base has no region_* body`);
+  const look = kit.body;
+  if (look?.tint) (body.mesh.material as THREE.MeshStandardMaterial).color.multiply(new THREE.Color(look.tint));
+  body.setMorphs(look?.morphs ?? {});
+  if (look?.eyes) {
+    const glow = new THREE.Color(look.eyes);
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const mat of materials(mesh)) {
+        if (!/eye/i.test(mat.name)) continue;
+        const s = mat as THREE.MeshStandardMaterial;
+        s.emissive?.copy(glow);
+        s.emissiveIntensity = 4;
+      }
+    });
+  }
   const m = new OutfitManager(body, kit);
   await Promise.all(kit.default.map((id) => m.equip(id)));
   return m;

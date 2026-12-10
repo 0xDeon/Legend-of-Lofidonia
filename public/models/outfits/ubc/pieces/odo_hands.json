@@ -1,0 +1,9 @@
+{
+  "id": "odo_hands",
+  "slot": "hands",
+  "glb": "odo_hands.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [],
+  "tris": 608
+}

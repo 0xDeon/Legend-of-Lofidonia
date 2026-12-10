@@ -1,0 +1,9 @@
+{
+  "id": "rhea_torso",
+  "slot": "torso",
+  "glb": "rhea_torso.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_female_base.glb",
+  "hides": [],
+  "tris": 3474
+}

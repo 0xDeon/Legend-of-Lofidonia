@@ -14,8 +14,17 @@ export type BodyMask = {
   regions: string[];
   setHidden(regions: Set<string>): void;
   setFit(pieceIds: Iterable<string>): void;
+  /** Weights of the body's shape morphs (any morph but fit_*), by name. */
+  setMorphs(weights: Record<string, number>): void;
   dispose(): void;
 };
+
+/** Set the named morph weights a mesh has; the rest stay. */
+export function setMorphs(mesh: THREE.Mesh, weights: Record<string, number>) {
+  const dict = mesh.morphTargetDictionary;
+  if (!dict || !mesh.morphTargetInfluences) return;
+  for (const [name, w] of Object.entries(weights)) if (dict[name] !== undefined) mesh.morphTargetInfluences[dict[name]] = w;
+}
 
 export function isRegionBody(o: THREE.Object3D): o is THREE.SkinnedMesh {
   const m = o as THREE.SkinnedMesh;
@@ -75,7 +84,10 @@ export function createBodyMask(model: THREE.Object3D): BodyMask | null {
     },
     setFit(ids) {
       const on = new Set([...ids].map((id) => `fit_${id}`));
-      for (const [name, i] of Object.entries(mesh.morphTargetDictionary!)) mesh.morphTargetInfluences![i] = on.has(name) ? 1 : 0;
+      for (const [name, i] of Object.entries(mesh.morphTargetDictionary!)) if (name.startsWith('fit_')) mesh.morphTargetInfluences![i] = on.has(name) ? 1 : 0;
+    },
+    setMorphs(weights) {
+      setMorphs(mesh, weights);
     },
     dispose() {
       geo.dispose();

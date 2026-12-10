@@ -1,0 +1,9 @@
+{
+  "id": "malvoryn_hands",
+  "slot": "hands",
+  "glb": "malvoryn_hands.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [],
+  "tris": 3992
+}

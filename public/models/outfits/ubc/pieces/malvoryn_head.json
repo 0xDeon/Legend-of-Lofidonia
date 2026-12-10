@@ -1,0 +1,9 @@
+{
+  "id": "malvoryn_head",
+  "slot": "head",
+  "glb": "malvoryn_head.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [],
+  "tris": 120
+}

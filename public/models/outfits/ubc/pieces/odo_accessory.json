@@ -1,0 +1,9 @@
+{
+  "id": "odo_accessory",
+  "slot": "accessory",
+  "glb": "odo_accessory.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [],
+  "tris": 15000
+}

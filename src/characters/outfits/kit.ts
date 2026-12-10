@@ -14,11 +14,16 @@ export type OutfitPiece = {
   /** optional colour multiplied into its materials: one for all, or by material name */
   tint?: string | Record<string, string>;
   tris?: number;
+  /** the base body it was fitted to, when it fits no other (resolved to a URL on load) */
+  base?: string;
   url: string;
 };
 
+/** How a kit dresses its base body: a skin colour multiplied in, morph weights (body and pieces), eye glow. */
+export type BodyLook = { tint?: string; morphs?: Record<string, number>; eyes?: string };
+
 /** A set of pieces made for one base body: public/models/outfits/<kit>/outfit.json. */
-export type OutfitKit = { skeleton: string; base: string; pieces: OutfitPiece[]; default: string[] };
+export type OutfitKit = { skeleton: string; base: string; body?: BodyLook; pieces: OutfitPiece[]; default: string[] };
 
 const kits = new Map<string, Promise<OutfitKit>>();
 
@@ -39,7 +44,7 @@ export function loadKit(url: string): Promise<OutfitKit> {
           const at = new URL(p, base);
           const piece = await json<OutfitPiece>(at.href);
           if (!SLOTS.includes(piece.slot)) throw new Error(`${at.href}: unknown slot ${piece.slot}`);
-          return { ...piece, url: new URL(piece.glb, at).href };
+          return { ...piece, url: new URL(piece.glb, at).href, ...(piece.base ? { base: new URL(piece.base, at).href } : {}) };
         }),
       );
       return { ...m, base: new URL(m.base, base).href, pieces };

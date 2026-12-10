@@ -1,0 +1,12 @@
+{
+  "id": "hollis_torso",
+  "slot": "torso",
+  "glb": "hollis_torso.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [
+    "arms_upper",
+    "torso"
+  ],
+  "tris": 3478
+}

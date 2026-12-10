@@ -1,0 +1,9 @@
+{
+  "id": "hollis_accessory",
+  "slot": "accessory",
+  "glb": "hollis_accessory.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [],
+  "tris": 5160
+}

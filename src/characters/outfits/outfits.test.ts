@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { createBodyMask } from './bodyMask';
-import { bindToBody, boneIndex } from './outfitManager';
+import { bindToBody, boneIndex, OutfitManager } from './outfitManager';
+import type { OutfitKit, OutfitPiece } from './kit';
 import { canonicalBone, expandRegions } from './skeletonMap';
 
 test('bones map to canonical names from Mixamo, three-stripped Mixamo and the game rig', () => {
@@ -110,4 +111,23 @@ test('a piece riding a bone the body lacks is refused', () => {
   const piece = tri(0, 0, new THREE.MeshStandardMaterial());
   piece.bind(own.skeleton, new THREE.Matrix4());
   expect(() => bindToBody(piece, mask.mesh, boneIndex(mask.mesh))).toThrow(/mixamorigTail/);
+});
+
+test('turning fit morphs on and off leaves the shape morphs as the kit set them', () => {
+  const { model } = body();
+  const mask = createBodyMask(model)!;
+  mask.mesh.morphTargetDictionary = { bulk: 0, fit_a: 1 };
+  mask.mesh.morphTargetInfluences = [0, 0];
+  mask.setMorphs({ bulk: 0.35, missing: 1 });
+  mask.setFit(['a']);
+  expect(mask.mesh.morphTargetInfluences).toEqual([0.35, 1]);
+  mask.setFit([]);
+  expect(mask.mesh.morphTargetInfluences).toEqual([0.35, 0]);
+});
+
+test('a piece made for another base body is not offered', () => {
+  const { model } = body();
+  const piece = (id: string, base?: string): OutfitPiece => ({ id, slot: 'torso', glb: '', skeleton: 'ue', hides: [], url: '', ...(base ? { base } : {}) });
+  const kit: OutfitKit = { skeleton: 'ue', base: 'http://x/male.glb', pieces: [piece('m', 'http://x/male.glb'), piece('f', 'http://x/female.glb'), piece('any')], default: [] };
+  expect(new OutfitManager(createBodyMask(model)!, kit).pieces.map((p) => p.id)).toEqual(['m', 'any']);
 });

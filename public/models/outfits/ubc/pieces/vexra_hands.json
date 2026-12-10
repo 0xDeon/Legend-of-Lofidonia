@@ -1,0 +1,9 @@
+{
+  "id": "vexra_hands",
+  "slot": "hands",
+  "glb": "vexra_hands.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_female_base.glb",
+  "hides": [],
+  "tris": 2952
+}

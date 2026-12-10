@@ -1,0 +1,775 @@
+{
+ "bases": {
+  "ubc_female_base": {
+   "tris": 13580,
+   "regions": {
+    "neck": 324,
+    "torso": 1734,
+    "head": 2732,
+    "hips": 376,
+    "arms_upper": 638,
+    "arms_lower": 754,
+    "hands": 3016,
+    "legs_lower": 1020,
+    "feet": 1312,
+    "legs_upper": 906
+   },
+   "bytes": 869952
+  },
+  "ubc_male_base": {
+   "tris": 13334,
+   "regions": {
+    "hips": 334,
+    "torso": 1460,
+    "arms_upper": 566,
+    "neck": 346,
+    "arms_lower": 680,
+    "hands": 3346,
+    "legs_lower": 1110,
+    "feet": 1328,
+    "legs_upper": 870,
+    "head": 2526
+   },
+   "bytes": 838348
+  }
+ },
+ "pieces": {
+  "rhea_torso": {
+   "id": "rhea_torso",
+   "slot": "torso",
+   "glb": "rhea_torso.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 3474,
+   "coverage": {
+    "arms_lower": 0.004,
+    "arms_upper": 0.862,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.641,
+    "legs_lower": 0.0,
+    "legs_upper": 0.243,
+    "neck": 0.09,
+    "torso": 0.858
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "rhea_legs": {
+   "id": "rhea_legs",
+   "slot": "legs",
+   "glb": "rhea_legs.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [
+    "legs_upper"
+   ],
+   "tris": 2024,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.856,
+    "legs_lower": 0.708,
+    "legs_upper": 0.963,
+    "neck": 0.0,
+    "torso": 0.022
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "rhea_feet": {
+   "id": "rhea_feet",
+   "slot": "feet",
+   "glb": "rhea_feet.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 2286,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.785,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.889,
+    "legs_upper": 0.011,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "rhea_hands": {
+   "id": "rhea_hands",
+   "slot": "hands",
+   "glb": "rhea_hands.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 2952,
+   "coverage": {
+    "arms_lower": 0.008,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.802,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "rhea_head": {
+   "id": "rhea_head",
+   "slot": "head",
+   "glb": "rhea_head.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 2310,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.005,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.124,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.152,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "rhea_accessory": {
+   "id": "rhea_accessory",
+   "slot": "accessory",
+   "glb": "rhea_accessory.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 8132,
+   "coverage": {
+    "arms_lower": 0.371,
+    "arms_upper": 0.14,
+    "feet": 0.0,
+    "hands": 0.012,
+    "head": 0.0,
+    "hips": 0.155,
+    "legs_lower": 0.0,
+    "legs_upper": 0.03,
+    "neck": 0.0,
+    "torso": 0.083
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "rhea_hair": {
+   "id": "rhea_hair",
+   "slot": "hair",
+   "glb": "rhea_hair.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 1480,
+   "tint": "#7a2e1f",
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.033,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/T_Hair_2_Normal.jpg",
+    "textures/T_Hair_2_BaseColor.jpg"
+   ],
+   "texture_bytes": 11184810
+  },
+  "vexra_torso": {
+   "id": "vexra_torso",
+   "slot": "torso",
+   "glb": "vexra_torso.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 1830,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.036,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.553,
+    "legs_lower": 0.0,
+    "legs_upper": 0.004,
+    "neck": 0.071,
+    "torso": 0.767
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "vexra_legs": {
+   "id": "vexra_legs",
+   "slot": "legs",
+   "glb": "vexra_legs.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [
+    "legs_upper"
+   ],
+   "tris": 2024,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.856,
+    "legs_lower": 0.708,
+    "legs_upper": 0.963,
+    "neck": 0.0,
+    "torso": 0.022
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "vexra_feet": {
+   "id": "vexra_feet",
+   "slot": "feet",
+   "glb": "vexra_feet.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 2286,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.785,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.889,
+    "legs_upper": 0.011,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "vexra_hands": {
+   "id": "vexra_hands",
+   "slot": "hands",
+   "glb": "vexra_hands.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 2952,
+   "coverage": {
+    "arms_lower": 0.008,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.802,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "vexra_accessory": {
+   "id": "vexra_accessory",
+   "slot": "accessory",
+   "glb": "vexra_accessory.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 13742,
+   "coverage": {
+    "arms_lower": 0.314,
+    "arms_upper": 0.094,
+    "feet": 0.0,
+    "hands": 0.012,
+    "head": 0.0,
+    "hips": 0.155,
+    "legs_lower": 0.0,
+    "legs_upper": 0.03,
+    "neck": 0.081,
+    "torso": 0.133
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "vexra_head": {
+   "id": "vexra_head",
+   "slot": "head",
+   "glb": "vexra_head.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 120,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.02,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "vexra_hair": {
+   "id": "vexra_hair",
+   "slot": "hair",
+   "glb": "vexra_hair.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_female_base.glb",
+   "hides": [],
+   "tris": 1480,
+   "tint": "#e8e6f0",
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.033,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/T_Hair_2_Normal.jpg",
+    "textures/T_Hair_2_BaseColor.jpg"
+   ],
+   "texture_bytes": 11184810
+  },
+  "odo_torso": {
+   "id": "odo_torso",
+   "slot": "torso",
+   "glb": "odo_torso.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 3110,
+   "coverage": {
+    "arms_lower": 0.023,
+    "arms_upper": 0.898,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.744,
+    "legs_lower": 0.194,
+    "legs_upper": 0.449,
+    "neck": 0.178,
+    "torso": 0.87
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "odo_legs": {
+   "id": "odo_legs",
+   "slot": "legs",
+   "glb": "odo_legs.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [
+    "legs_upper"
+   ],
+   "tris": 2144,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.848,
+    "legs_lower": 0.806,
+    "legs_upper": 0.955,
+    "neck": 0.0,
+    "torso": 0.036
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "odo_hands": {
+   "id": "odo_hands",
+   "slot": "hands",
+   "glb": "odo_hands.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 608,
+   "coverage": {
+    "arms_lower": 0.791,
+    "arms_upper": 0.017,
+    "feet": 0.0,
+    "hands": 0.008,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "odo_feet": {
+   "id": "odo_feet",
+   "slot": "feet",
+   "glb": "odo_feet.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 1246,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.771,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.015,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "odo_accessory": {
+   "id": "odo_accessory",
+   "slot": "accessory",
+   "glb": "odo_accessory.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 15000,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.112,
+    "legs_lower": 0.0,
+    "legs_upper": 0.023,
+    "neck": 0.338,
+    "torso": 0.199
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "malvoryn_torso": {
+   "id": "malvoryn_torso",
+   "slot": "torso",
+   "glb": "malvoryn_torso.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 1412,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.045,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.632,
+    "legs_lower": 0.0,
+    "legs_upper": 0.015,
+    "neck": 0.027,
+    "torso": 0.727
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "malvoryn_legs": {
+   "id": "malvoryn_legs",
+   "slot": "legs",
+   "glb": "malvoryn_legs.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [
+    "legs_upper"
+   ],
+   "tris": 2144,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.848,
+    "legs_lower": 0.806,
+    "legs_upper": 0.955,
+    "neck": 0.0,
+    "torso": 0.036
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "malvoryn_feet": {
+   "id": "malvoryn_feet",
+   "slot": "feet",
+   "glb": "malvoryn_feet.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 2344,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.746,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.824,
+    "legs_upper": 0.004,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "malvoryn_hands": {
+   "id": "malvoryn_hands",
+   "slot": "hands",
+   "glb": "malvoryn_hands.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 3992,
+   "coverage": {
+    "arms_lower": 0.851,
+    "arms_upper": 0.017,
+    "feet": 0.0,
+    "hands": 0.85,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "malvoryn_accessory": {
+   "id": "malvoryn_accessory",
+   "slot": "accessory",
+   "glb": "malvoryn_accessory.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 15000,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.294,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.112,
+    "legs_lower": 0.0,
+    "legs_upper": 0.023,
+    "neck": 0.0,
+    "torso": 0.259
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "malvoryn_head": {
+   "id": "malvoryn_head",
+   "slot": "head",
+   "glb": "malvoryn_head.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 120,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.04,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "hollis_torso": {
+   "id": "hollis_torso",
+   "slot": "torso",
+   "glb": "hollis_torso.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [
+    "arms_upper",
+    "torso"
+   ],
+   "tris": 3478,
+   "coverage": {
+    "arms_lower": 0.888,
+    "arms_upper": 1.0,
+    "feet": 0.0,
+    "hands": 0.008,
+    "head": 0.0,
+    "hips": 0.696,
+    "legs_lower": 0.006,
+    "legs_upper": 0.143,
+    "neck": 0.089,
+    "torso": 0.903
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "hollis_legs": {
+   "id": "hollis_legs",
+   "slot": "legs",
+   "glb": "hollis_legs.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [
+    "legs_upper"
+   ],
+   "tris": 2144,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.848,
+    "legs_lower": 0.806,
+    "legs_upper": 0.955,
+    "neck": 0.0,
+    "torso": 0.036
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "hollis_feet": {
+   "id": "hollis_feet",
+   "slot": "feet",
+   "glb": "hollis_feet.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 2344,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.788,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.818,
+    "legs_upper": 0.004,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "hollis_hands": {
+   "id": "hollis_hands",
+   "slot": "hands",
+   "glb": "hollis_hands.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 3312,
+   "coverage": {
+    "arms_lower": 0.037,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.828,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "hollis_accessory": {
+   "id": "hollis_accessory",
+   "slot": "accessory",
+   "glb": "hollis_accessory.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 5160,
+   "coverage": {
+    "arms_lower": 0.184,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.005,
+    "head": 0.0,
+    "hips": 0.112,
+    "legs_lower": 0.0,
+    "legs_upper": 0.023,
+    "neck": 0.0,
+    "torso": 0.015
+   },
+   "images": [],
+   "texture_bytes": 0
+  },
+  "hollis_hair": {
+   "id": "hollis_hair",
+   "slot": "hair",
+   "glb": "hollis_hair.glb",
+   "skeleton": "ue",
+   "base": "/models/chars/ubc_male_base.glb",
+   "hides": [],
+   "tris": 984,
+   "tint": "#9a9a9a",
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.036,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/T_Hair_1_BaseColor.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ }
+}
