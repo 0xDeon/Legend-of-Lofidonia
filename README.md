@@ -126,4 +126,4 @@ tools/         asset pipelines (Blender, Mixamo, Poly Haven, audio)
 
 ## Credits
 
-Characters, animations, music and sound effects come from CC0 and CC-BY sources, listed in [docs/models.md](docs/models.md) and [docs/audio.md](docs/audio.md). Terrain textures, plants and skies are CC0 from [Poly Haven](https://polyhaven.com). Lofi the Yeti and Mystic Yetis belong to their creators.
+Every third-party model, animation, texture, sound and library, with its author and licence, is listed in [CREDITS.md](CREDITS.md). Lofi the Yeti and Mystic Yetis belong to their creators.
