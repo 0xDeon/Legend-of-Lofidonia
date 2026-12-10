@@ -3,8 +3,10 @@
   "slot": "torso",
   "glb": "kachujin_torso.glb",
   "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
   "hides": [
-    "arms_upper"
+    "arms_upper",
+    "torso"
   ],
-  "tris": 2315
+  "tris": 3041
 }

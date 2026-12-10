@@ -3,8 +3,9 @@
   "slot": "hands",
   "glb": "kachujin_hands.glb",
   "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
   "hides": [
     "arms_lower"
   ],
-  "tris": 1926
+  "tris": 4436
 }

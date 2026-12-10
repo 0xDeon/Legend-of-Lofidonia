@@ -36,13 +36,18 @@ Where it fails (detectable cases are written to fit_report.json as warnings):
   - Hair the colour of skin (blonde) is found only as its own loose part standing off the face; blonde hair fused to
     the face mesh is taken for skin. Hair painted on the scalp texture under the hair cards stays with the head: the
     piece shows the wearer's scalp through its gaps.
-  - Shoes hide the base feet once they cover 30% of them (toes reach past the caps at rest); open sandals then leave
+  - Shoes hide the base feet once they cover 25% of them (toes reach past the caps at rest); open sandals then leave
     the foot missing between straps.
   - Pale skin is close to grey: grey clothing is told apart by a tighter tone test, so heavily shadowed pale skin
     may be taken for clothing.
   - A garment spanning slots (a dress, a sash joined to a skirt) goes whole to the slot most of it covers; one with
     less than 60% over any slot (a jumpsuit) is cut along the base body's region seams: straight cuts at the joints,
     and each part only hides what it covers.
+  - Small clothing bits standing over 6 cm off the body are dropped (rings left hanging where a ribbon was cut away),
+    so are small props held away from it.
+  - Shrinkwrap moves vertices only: long faces over a rounder body (a slim source's suit on a broad chest) cut through
+    it between them. Such faces are split and wrapped again, up to twice the piece's triangles; past that the body
+    may show through at the widest curves.
   - Shrinkwrap only clears the base body at rest; pieces from different sources can cross each other when mixed.
   - Weights come from the body under the garment: long skirts, coats and ribbons bend with the legs, not like cloth.
   - Unmatched source bones (extra twist, ribbon or prop bones) are left at rest: their vertices may shear.
@@ -68,15 +73,25 @@ import fitlib  # noqa: E402
 
 HIDE_AT = 0.9
 # toes reach past a shoe's cap in rest pose: a shoe covering this share of the feet hides them
-FEET_AT = 0.3
+FEET_AT = 0.25
 SLOT_OF_REGION = {"head": "hair", "neck": "accessory", "torso": "torso", "arms_upper": "torso", "arms_lower": "hands",
                   "hands": "hands", "hips": "legs", "legs_upper": "legs", "legs_lower": "legs", "feet": "feet"}
 MIN_FACES = 8
 ISLAND = 60
+# shrinkwrap and split the faces that still dip into the body, at most this many times
+SAG_PASSES = 4
+# faces with no edge this long are left as they are
+SAG_EDGE = 0.01
+# nor once the piece has grown this many times over
+SAG_GROWTH = 2
 SKIN_SHARE, CLOTH_SHARE = 0.85, 0.15
 # skin: chroma (r, g over r+g+b) this close to the source's face; anything this far inside the body, and loose parts
 # with this share of their faces that far inside
 SKIN_CHROMA = 0.07
+# the tone test this many times looser on the head
+HEAD_TONE = 2
+# clothing islands under this many faces lying further than this off the body are dropped
+FLOAT_FACES, FLOAT_OFF = 300, 0.06
 SMOOTH = 3
 DEEP = 0.01
 DEEP_SHARE = 0.5
@@ -135,14 +150,20 @@ def select(objs, active=None):
 # ---------------------------------------------------------------- (1) align
 
 def align(src, dst, src_skel, dst_skel):
-    """Pose `src` so each bone starts where the same bone of `dst` starts and reaches toward the same child:
-    a swing from its rest direction to its child's plus a stretch along its own axis, parent before child.
+    """Scale `src` to the height of `dst`, then pose it so each bone starts where the same bone of `dst` starts and
+    reaches toward the same child: a swing from its rest direction to its child's plus a stretch along its own axis,
+    parent before child.
     Uses joint positions only, so the target's bone tails (a guess after a glTF import) don't matter."""
-    tw = dst.matrix_world
-    rw_inv = src.matrix_world.inverted()
     dmap = {body_regions.canonical(b.name, dst_skel): b for b in dst.data.bones}
     canon = {b.name: body_regions.canonical(b.name, src_skel) for b in src.data.bones}
+    # first the whole source to the target's height: what is left for each bone's stretch is proportion, not size,
+    # and a bone stretched only along its length thickens or thins
+    src.scale *= fitlib.height_ratio(src, src_skel, dst, dst_skel)
+    bpy.context.view_layer.update()
+    tw = dst.matrix_world
+    rw_inv = src.matrix_world.inverted()
     where = {c: rw_inv @ tw @ b.head_local for c, b in dmap.items()}
+    where.update(fitlib.spine_targets({canon[b.name]: b.head_local.copy() for b in src.data.bones}, where))
     order = []
 
     def walk(b):
@@ -238,11 +259,12 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
     else:
         warn.append("no textured faces on the head: skin by distance only")
 
-    def skin_tone(c):
+    def skin_tone(c, head):
         if not face:
             return True
         ch, l = chroma(c)
-        return np.linalg.norm(ch - ref) < near and 0.4 * lum < l < 2.2 * lum
+        # a face's own skin varies more (stubble, blush, lit cheeks) and no clothing lies on it
+        return np.linalg.norm(ch - ref) < near * (HEAD_TONE if head else 1) and 0.4 * lum < l < 2.2 * lum
 
     face_reg = [Counter(reg[v] for v in p.vertices).most_common(1)[0][0] for p in me.polygons]
     # heads, necks and hands differ most between bodies: skin there may stand further off the base body
@@ -260,7 +282,8 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
         # deep inside the base body only means mouth or sockets on the head: a slimmer source's tight boots and
         # sleeves lie deep inside the base limbs too
         inner.append((head and (d < -DEEP or inside)) or (inside and (rot @ p.normal).normalized().dot(n) < -0.2))
-    skin = [k or (d < r and (skin_tone(c) if c is not None else not face)) for k, d, c, r in zip(inner, fd, col, reach)]
+    skin = [k or (d < r and (skin_tone(c, g == "head") if c is not None else not face))
+            for k, d, c, r, g in zip(inner, fd, col, reach, face_reg)]
     # each face takes the kind most of its edge neighbours and itself have, a few times over: smooths the noise of
     # texture samples (shadowed skin, skin-brown hair) along the real boundaries
     by_edge = defaultdict(list)
@@ -299,6 +322,7 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
         if n >= DEEP_SHARE * share[k][1]:
             share[k][0] = share[k][1]
     hair = set()
+    own_face = None
     by_part = defaultdict(list)
     for p in me.polygons:
         by_part[part[p.vertices[0]]].append(p.index)
@@ -331,6 +355,10 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
             continue
         elif m in cloth_mats:
             c = True
+        elif part[p.vertices[0]] == own_face:
+            # the face's own mesh may run on into a whole suit: always face by face
+            mixed.add(part[p.vertices[0]])
+            c = not k
         elif s >= SKIN_SHARE:
             c = False
         elif s <= CLOTH_SHARE:
@@ -353,6 +381,15 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
     face_region = []
     for p in me.polygons:
         face_region.append(Counter(reg[v] for v in p.vertices).most_common(1)[0][0])
+    # small bits of clothing standing well off the body (rings at the end of a ribbon that was cut away) float
+    drop = 0
+    for comp in fitlib.face_components(me, [i for i, c in enumerate(cloth) if c]):
+        if len(comp) < FLOAT_FACES and float(np.median([fd[f] for f in comp])) > FLOAT_OFF:
+            drop += 1
+            for f in comp:
+                cloth[f] = False
+    if drop:
+        warn.append(f"{drop} small floating part(s) dropped")
     by_mat = defaultdict(lambda: [0, 0])
     for p, c in zip(me.polygons, cloth):
         by_mat[mats[p.material_index] if mats else ""][c] += 1
@@ -417,12 +454,41 @@ def fit(piece, body, arm, max_tris, clearance):
         m = piece.modifiers.new("Decimate", "DECIMATE")
         m.ratio = max_tris / before
         apply_mod(piece, m)
-    m = piece.modifiers.new("Shrinkwrap", "SHRINKWRAP")
-    m.target = body
-    m.wrap_method = "NEAREST_SURFACEPOINT"
-    m.wrap_mode = "OUTSIDE"
-    m.offset = clearance
-    apply_mod(piece, m)
+    tree = fitlib.tree_of(body)
+    cap = min(max_tris, SAG_GROWTH * eve_kit.tris(piece))
+    for i in range(SAG_PASSES + 1):
+        m = piece.modifiers.new("Shrinkwrap", "SHRINKWRAP")
+        m.target = body
+        m.wrap_method = "NEAREST_SURFACEPOINT"
+        m.wrap_mode = "OUTSIDE"
+        m.offset = clearance
+        apply_mod(piece, m)
+        if i == SAG_PASSES:
+            break
+        # long faces over a rounder body cut chords through it between their wrapped corners: split them and wrap again
+        b = bmesh.new()
+        b.from_mesh(piece.data)
+        mw = piece.matrix_world
+        sag = set()
+        for f in b.faces:
+            vs = [mw @ v.co for v in f.verts]
+            if max((a - c).length for a, c in zip(vs, vs[1:] + vs[:1])) < SAG_EDGE:
+                continue
+            mid = sum(vs, Vector()) / len(vs)
+            for p in [mid] + [(a + c) / 2 for a, c in zip(vs, vs[1:] + vs[:1])]:
+                co, n, _, _ = tree.find_nearest(p)
+                if co is not None and (p - co).dot(n) < 0:
+                    sag |= set(f.edges)
+                    break
+        if sum(len(f.verts) - 2 for f in b.faces) > cap:
+            sag = set()
+        if sag:
+            bmesh.ops.subdivide_edges(b, edges=list(sag), cuts=1, use_grid_fill=True)
+            bmesh.ops.triangulate(b, faces=[f for f in b.faces if len(f.verts) > 4])
+        b.to_mesh(piece.data)
+        b.free()
+        if not sag:
+            break
     m = piece.modifiers.new("Weights", "DATA_TRANSFER")
     m.object = body
     m.use_vert_data = True
@@ -529,7 +595,7 @@ def main():
         gl = os.path.join(out_dir, "pieces", o.name + ".gltf")
         eve_kit.export([arm, o], gl, "GLTF_SEPARATE", False, export_texture_dir="textures")
         j = eve_kit.pack_glb(gl, os.path.join(out_dir, "pieces", o.name + ".glb"))
-        data = {"id": o.name, "slot": slot, "glb": o.name + ".glb", "skeleton": skel, "hides": hides, "tris": eve_kit.tris(o)}
+        data = {"id": o.name, "slot": slot, "glb": o.name + ".glb", "skeleton": skel, "base": base_url, "hides": hides, "tris": eve_kit.tris(o)}
         with open(os.path.join(out_dir, "pieces", o.name + ".json"), "w") as f:
             json.dump(data, f, indent=2)
         imgs = images_of(o)

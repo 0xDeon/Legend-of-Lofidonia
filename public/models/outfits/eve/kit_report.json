@@ -20,6 +20,7 @@
    "slot": "accessory",
    "glb": "eve_belt.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [],
    "tris": 1816,
    "coverage": {
@@ -28,9 +29,9 @@
     "feet": 0.0,
     "hands": 0.0,
     "head": 0.0,
-    "hips": 0.172,
+    "hips": 0.169,
     "legs_lower": 0.0,
-    "legs_upper": 0.097,
+    "legs_upper": 0.096,
     "neck": 0.0,
     "torso": 0.0
    },
@@ -45,6 +46,7 @@
    "slot": "feet",
    "glb": "eve_boots.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
     "feet",
     "legs_lower"
@@ -53,7 +55,7 @@
    "coverage": {
     "arms_lower": 0.0,
     "arms_upper": 0.0,
-    "feet": 0.628,
+    "feet": 0.62,
     "hands": 0.0,
     "head": 0.0,
     "hips": 0.0,
@@ -73,6 +75,7 @@
    "slot": "hair",
    "glb": "eve_hair.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [],
    "tris": 4240,
    "coverage": {
@@ -98,6 +101,7 @@
    "slot": "hands",
    "glb": "eve_gloves.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
     "arms_lower",
     "hands"
@@ -126,6 +130,7 @@
    "slot": "head",
    "glb": "eve_head.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [],
    "tris": 7302,
    "coverage": {
@@ -133,12 +138,12 @@
     "arms_upper": 0.0,
     "feet": 0.0,
     "hands": 0.0,
-    "head": 0.914,
+    "head": 0.913,
     "hips": 0.0,
     "legs_lower": 0.0,
     "legs_upper": 0.0,
     "neck": 0.847,
-    "torso": 0.025
+    "torso": 0.024
    },
    "images": [
     "textures/SpacePirate_specular.jpg",
@@ -151,6 +156,7 @@
    "slot": "legs",
    "glb": "eve_skirt_tights.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [],
    "tris": 1270,
    "coverage": {
@@ -161,7 +167,7 @@
     "head": 0.0,
     "hips": 0.476,
     "legs_lower": 0.0,
-    "legs_upper": 0.7,
+    "legs_upper": 0.697,
     "neck": 0.0,
     "torso": 0.0
    },
@@ -176,6 +182,7 @@
    "slot": "torso",
    "glb": "eve_jacket.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
     "arms_upper",
     "torso"
@@ -186,11 +193,11 @@
     "arms_upper": 1.0,
     "feet": 0.0,
     "hands": 0.0,
-    "head": 0.003,
-    "hips": 0.634,
+    "head": 0.004,
+    "hips": 0.637,
     "legs_lower": 0.0,
-    "legs_upper": 0.001,
-    "neck": 0.373,
+    "legs_upper": 0.004,
+    "neck": 0.38,
     "torso": 0.983
    },
    "images": [

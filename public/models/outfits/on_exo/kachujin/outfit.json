@@ -1,0 +1,18 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "pieces": [
+    "pieces/kachujin_x_feet.json",
+    "pieces/kachujin_x_hair.json",
+    "pieces/kachujin_x_hands.json",
+    "pieces/kachujin_x_legs.json",
+    "pieces/kachujin_x_torso.json"
+  ],
+  "default": [
+    "kachujin_x_feet",
+    "kachujin_x_hair",
+    "kachujin_x_hands",
+    "kachujin_x_legs",
+    "kachujin_x_torso"
+  ]
+}

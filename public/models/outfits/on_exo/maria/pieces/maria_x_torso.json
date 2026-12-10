@@ -1,0 +1,9 @@
+{
+  "id": "maria_x_torso",
+  "slot": "torso",
+  "glb": "maria_x_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [],
+  "tris": 6521
+}

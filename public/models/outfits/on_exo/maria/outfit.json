@@ -1,0 +1,18 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "pieces": [
+    "pieces/maria_x_feet.json",
+    "pieces/maria_x_hair.json",
+    "pieces/maria_x_hands.json",
+    "pieces/maria_x_legs.json",
+    "pieces/maria_x_torso.json"
+  ],
+  "default": [
+    "maria_x_feet",
+    "maria_x_hair",
+    "maria_x_hands",
+    "maria_x_legs",
+    "maria_x_torso"
+  ]
+}

@@ -3,6 +3,7 @@
   "slot": "hair",
   "glb": "exo_hair.glb",
   "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
   "hides": [],
   "tris": 24
 }

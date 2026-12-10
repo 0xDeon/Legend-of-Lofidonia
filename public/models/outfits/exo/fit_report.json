@@ -2,12 +2,12 @@
  "source": "Exo Gray.fbx",
  "base": "/models/chars/eve_base.glb",
  "tol": 0.03,
- "skin_faces": 4906,
- "cloth_faces": 11169,
+ "skin_faces": 5138,
+ "cloth_faces": 10937,
  "materials": {
   "Body_MAT": {
-   "skin": 3495,
-   "cloth": 3502
+   "skin": 3548,
+   "cloth": 3449
   },
   "Eye_Spec_MAT": {
    "skin": 480,
@@ -22,8 +22,8 @@
    "cloth": 0
   },
   "Exo_MAT": {
-   "skin": 131,
-   "cloth": 7655
+   "skin": 310,
+   "cloth": 7476
   }
  },
  "pieces": {
@@ -32,19 +32,20 @@
    "slot": "feet",
    "glb": "exo_feet.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
     "feet"
    ],
-   "tris": 644,
-   "source_tris": 644,
+   "tris": 1365,
+   "source_tris": 640,
    "coverage": {
     "arms_lower": 0.0,
     "arms_upper": 0.0,
-    "feet": 0.323,
+    "feet": 0.317,
     "hands": 0.0,
     "head": 0.0,
     "hips": 0.0,
-    "legs_lower": 0.065,
+    "legs_lower": 0.062,
     "legs_upper": 0.0,
     "neck": 0.0,
     "torso": 0.0
@@ -64,6 +65,7 @@
    "slot": "hair",
    "glb": "exo_hair.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [],
    "tris": 24,
    "source_tris": 24,
@@ -72,7 +74,7 @@
     "arms_upper": 0.0,
     "feet": 0.0,
     "hands": 0.0,
-    "head": 0.004,
+    "head": 0.005,
     "hips": 0.0,
     "legs_lower": 0.0,
     "legs_upper": 0.0,
@@ -91,17 +93,18 @@
    "slot": "hands",
    "glb": "exo_hands.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
     "arms_lower",
     "hands"
    ],
-   "tris": 4126,
-   "source_tris": 4126,
+   "tris": 8709,
+   "source_tris": 4134,
    "coverage": {
-    "arms_lower": 0.952,
-    "arms_upper": 0.045,
+    "arms_lower": 0.964,
+    "arms_upper": 0.063,
     "feet": 0.0,
-    "hands": 0.988,
+    "hands": 0.996,
     "head": 0.0,
     "hips": 0.0,
     "legs_lower": 0.0,
@@ -124,23 +127,25 @@
    "slot": "legs",
    "glb": "exo_legs.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
+    "hips",
     "legs_lower",
     "legs_upper"
    ],
-   "tris": 6748,
-   "source_tris": 6748,
+   "tris": 13230,
+   "source_tris": 6306,
    "coverage": {
     "arms_lower": 0.0,
     "arms_upper": 0.0,
-    "feet": 0.284,
+    "feet": 0.299,
     "hands": 0.0,
     "head": 0.0,
-    "hips": 0.859,
-    "legs_lower": 0.938,
-    "legs_upper": 0.972,
+    "hips": 0.933,
+    "legs_lower": 0.941,
+    "legs_upper": 0.982,
     "neck": 0.0,
-    "torso": 0.056
+    "torso": 0.082
    },
    "images": [
     "textures/BODY_specular.jpg",
@@ -157,22 +162,24 @@
    "slot": "torso",
    "glb": "exo_torso.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
-    "arms_upper"
+    "arms_upper",
+    "torso"
    ],
-   "tris": 10654,
-   "source_tris": 10654,
+   "tris": 12617,
+   "source_tris": 10630,
    "coverage": {
     "arms_lower": 0.234,
-    "arms_upper": 0.982,
+    "arms_upper": 0.985,
     "feet": 0.0,
     "hands": 0.0,
-    "head": 0.02,
-    "hips": 0.041,
+    "head": 0.007,
+    "hips": 0.018,
     "legs_lower": 0.0,
     "legs_upper": 0.0,
-    "neck": 0.884,
-    "torso": 0.82
+    "neck": 0.793,
+    "torso": 0.911
    },
    "images": [
     "textures/BODY_specular.jpg",
@@ -187,6 +194,6 @@
  },
  "warnings": [
   "47 source bone(s) not on the base skeleton, left at rest: ['mixamorig:Chin', 'mixamorig:Jaw', 'mixamorig:L_CheekFold', 'mixamorig:L_Ear', 'mixamorig:L_Eye', 'mixamorig:L_EyelidLower', 'mixamorig:L_EyelidUpper', 'mixamorig:L_IOuterBrow']",
-  "4 loose part(s) both on and off the body: split face by face (jagged edges)"
+  "1 loose part(s) both on and off the body: split face by face (jagged edges)"
  ]
 }

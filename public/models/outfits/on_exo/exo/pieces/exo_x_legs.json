@@ -1,0 +1,13 @@
+{
+  "id": "exo_x_legs",
+  "slot": "legs",
+  "glb": "exo_x_legs.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [
+    "hips",
+    "legs_lower",
+    "legs_upper"
+  ],
+  "tris": 8914
+}

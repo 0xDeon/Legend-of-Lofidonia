@@ -1,0 +1,9 @@
+{
+  "id": "exo_x_hair",
+  "slot": "hair",
+  "glb": "exo_x_hair.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [],
+  "tris": 24
+}

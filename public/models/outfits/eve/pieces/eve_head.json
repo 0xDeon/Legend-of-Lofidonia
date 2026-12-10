@@ -3,6 +3,7 @@
   "slot": "head",
   "glb": "eve_head.glb",
   "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
   "hides": [],
   "tris": 7302
 }

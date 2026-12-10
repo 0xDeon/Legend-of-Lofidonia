@@ -1,0 +1,11 @@
+{
+  "id": "kachujin_x_legs",
+  "slot": "legs",
+  "glb": "kachujin_x_legs.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [
+    "hips"
+  ],
+  "tris": 1942
+}

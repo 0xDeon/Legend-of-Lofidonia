@@ -3,8 +3,9 @@
   "slot": "legs",
   "glb": "kachujin_legs.glb",
   "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
   "hides": [
     "hips"
   ],
-  "tris": 1994
+  "tris": 4321
 }

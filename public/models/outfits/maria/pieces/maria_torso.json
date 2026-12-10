@@ -3,6 +3,7 @@
   "slot": "torso",
   "glb": "maria_torso.glb",
   "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
   "hides": [],
-  "tris": 5165
+  "tris": 8265
 }

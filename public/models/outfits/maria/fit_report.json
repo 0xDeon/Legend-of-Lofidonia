@@ -2,12 +2,12 @@
  "source": "Maria J J Ong.fbx",
  "base": "/models/chars/eve_base.glb",
  "tol": 0.03,
- "skin_faces": 3430,
- "cloth_faces": 11136,
+ "skin_faces": 3765,
+ "cloth_faces": 10801,
  "materials": {
   "maria_M1": {
-   "skin": 3430,
-   "cloth": 11136
+   "skin": 3765,
+   "cloth": 10801
   }
  },
  "pieces": {
@@ -16,19 +16,20 @@
    "slot": "feet",
    "glb": "maria_feet.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
     "feet"
    ],
-   "tris": 398,
-   "source_tris": 398,
+   "tris": 670,
+   "source_tris": 306,
    "coverage": {
     "arms_lower": 0.0,
     "arms_upper": 0.0,
-    "feet": 0.423,
+    "feet": 0.284,
     "hands": 0.0,
     "head": 0.0,
     "hips": 0.0,
-    "legs_lower": 0.194,
+    "legs_lower": 0.199,
     "legs_upper": 0.0,
     "neck": 0.0,
     "torso": 0.0
@@ -45,20 +46,21 @@
    "slot": "hair",
    "glb": "maria_hair.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [],
-   "tris": 599,
+   "tris": 1220,
    "source_tris": 599,
    "coverage": {
     "arms_lower": 0.0,
-    "arms_upper": 0.0,
+    "arms_upper": 0.002,
     "feet": 0.0,
     "hands": 0.0,
-    "head": 0.282,
+    "head": 0.334,
     "hips": 0.0,
     "legs_lower": 0.0,
     "legs_upper": 0.0,
-    "neck": 0.073,
-    "torso": 0.001
+    "neck": 0.091,
+    "torso": 0.004
    },
    "images": [
     "textures/maria_specular.jpg",
@@ -72,16 +74,17 @@
    "slot": "hands",
    "glb": "maria_hands.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
     "hands"
    ],
-   "tris": 2715,
-   "source_tris": 2715,
+   "tris": 5654,
+   "source_tris": 2708,
    "coverage": {
-    "arms_lower": 0.76,
-    "arms_upper": 0.006,
+    "arms_lower": 0.763,
+    "arms_upper": 0.009,
     "feet": 0.0,
-    "hands": 0.992,
+    "hands": 0.99,
     "head": 0.0,
     "hips": 0.0,
     "legs_lower": 0.0,
@@ -101,22 +104,23 @@
    "slot": "legs",
    "glb": "maria_legs.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [
     "legs_lower"
    ],
-   "tris": 2259,
-   "source_tris": 2259,
+   "tris": 4557,
+   "source_tris": 1930,
    "coverage": {
     "arms_lower": 0.0,
     "arms_upper": 0.0,
     "feet": 0.073,
     "hands": 0.0,
     "head": 0.0,
-    "hips": 0.571,
-    "legs_lower": 0.981,
-    "legs_upper": 0.836,
+    "hips": 0.586,
+    "legs_lower": 0.98,
+    "legs_upper": 0.728,
     "neck": 0.0,
-    "torso": 0.04
+    "torso": 0.036
    },
    "images": [
     "textures/maria_specular.jpg",
@@ -130,20 +134,21 @@
    "slot": "torso",
    "glb": "maria_torso.glb",
    "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
    "hides": [],
-   "tris": 5165,
-   "source_tris": 5165,
+   "tris": 8265,
+   "source_tris": 5258,
    "coverage": {
     "arms_lower": 0.0,
-    "arms_upper": 0.541,
+    "arms_upper": 0.51,
     "feet": 0.0,
     "hands": 0.0,
-    "head": 0.065,
+    "head": 0.023,
     "hips": 0.0,
     "legs_lower": 0.0,
     "legs_upper": 0.0,
-    "neck": 0.75,
-    "torso": 0.666
+    "neck": 0.848,
+    "torso": 0.79
    },
    "images": [
     "textures/maria_specular.jpg",

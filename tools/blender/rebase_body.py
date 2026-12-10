@@ -2,7 +2,13 @@
 base made it with the base's inverse bind matrices, so each bone carries it to the new joints (as the game carries
 outfit pieces), the base's clips kept.
 
-blender -b --factory-startup -P tools/blender/rebase_body.py -- BASE.glb SKELETON_SOURCE OUT.glb [--skeleton mixamo]
+blender -b [--factory-startup] -P tools/blender/rebase_body.py -- BASE.glb SKELETON_SOURCE OUT.glb [--skeleton mixamo]
+    [--body male|female]
+
+--body: a new character instead: an MPFB body (MakeHuman, CC0) of that build with its own rig's joints, which the
+base's rig takes (SKELETON_SOURCE unused). A body forced onto another character's joints tears where those joints
+sit off its flesh; this one's joints are its own. Pieces must then be fitted to OUT.glb (fit_outfit.py). Needs the
+MPFB extension, so run Blender without --factory-startup.
 
 SKELETON_SOURCE: any rigged file on the same skeleton (.fbx or .glb); only its joint positions are used. Outfit pieces
 fitted to BASE.glb then sit on OUT.glb as they sit on the base: the game carries them by the same bone transforms
@@ -65,14 +71,30 @@ def keep_binds(base, out):
 def main():
     (base, source, out), kw = opts(sys.argv[sys.argv.index("--") + 1:])
     skel = kw.get("skeleton", "mixamo")
+    build = kw.get("body")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     arm, meshes = import_any(base)
     at_rest(arm)
-    src, src_meshes = import_any(source)
-    at_rest(src)
-    target = joints(src, skel)
-    for o in [src, *src_meshes]:
-        bpy.data.objects.remove(o, do_unlink=True)
+    if build:
+        import eve_kit
+
+        body = next(o for o in meshes if any(m and m.name.startswith("region_") for m in o.data.materials))
+        skin = body.data.materials[0].copy()
+        skin.name = "skin"
+        for o in meshes:
+            bpy.data.objects.remove(o, do_unlink=True)
+        # the new regions take these names
+        for m in [m for m in bpy.data.materials if m.name.startswith("region_")]:
+            bpy.data.materials.remove(m)
+        body, own = eve_kit.make_body(arm, eve_kit.MALE if build == "male" else eve_kit.FEMALE, own_joints=True)
+        target = {body_regions.canonical(n, skel): j for n, j in own.items()}
+        meshes = [body]
+    else:
+        src, src_meshes = import_any(source)
+        at_rest(src)
+        target = joints(src, skel)
+        for o in [src, *src_meshes]:
+            bpy.data.objects.remove(o, do_unlink=True)
 
     inv = arm.matrix_world.inverted()
     bpy.context.view_layer.objects.active = arm
@@ -80,17 +102,33 @@ def main():
     eb = arm.data.edit_bones
     for b in eb:
         b.use_connect = False
+    old = {b.name: b.matrix.copy() for b in eb}
     moved = 0
+    order = []
+
+    def walk(b):
+        order.append(b)
+        for c in b.children:
+            walk(c)
+
     for b in eb:
+        if b.parent is None:
+            walk(b)
+    for b in order:
         t = target.get(body_regions.canonical(b.name, skel))
-        if not t:
-            continue
-        head, tail = inv @ t[0], inv @ t[1]
-        # keep the base's bone axes: only the direction swings, the roll stays with it
-        b.head, b.tail = head, head + (tail - head).normalized() * b.length
-        moved += 1
+        if t:
+            head, tail = inv @ t[0], inv @ t[1]
+            # keep the base's bone axes: only the direction swings, the roll stays with it
+            b.head, b.tail = head, head + (tail - head).normalized() * b.length
+            moved += 1
+        elif b.parent:
+            # a bone the new joints lack (finger and head tips) rides along with its parent
+            b.matrix = b.parent.matrix @ old[b.parent.name].inverted() @ old[b.name]
     bpy.ops.object.mode_set(mode="OBJECT")
     print("REBASE bones", moved, "of", len(arm.data.bones))
+    if build:
+        print("REGIONS", body_regions.assign(body, skel, skin))
+        eve_kit.underwear(body, arm, top=build != "male")
     if arm.animation_data:
         for t in arm.animation_data.nla_tracks:
             t.mute = False
@@ -104,7 +142,7 @@ def main():
         export_image_format="JPEG", export_jpeg_quality=90, export_draco_mesh_compression_enable=True,
         export_draco_mesh_compression_level=6, export_vertex_color="ACTIVE",
     )
-    print("WROTE", out, "inverse binds from the base:", keep_binds(base, out))
+    print("WROTE", out, "inverse binds from the base:", 0 if build else keep_binds(base, out))
 
 
 if __name__ == "__main__":

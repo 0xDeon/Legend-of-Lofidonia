@@ -13,6 +13,45 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import intersect_point_line
 
 
+def height_ratio(src, src_skel, dst, dst_skel):
+    """How much taller `dst` stands than `src`: feet to head joint, world space."""
+    import body_regions
+
+    def span(arm, skel):
+        at = {body_regions.canonical(b.name, skel): arm.matrix_world @ b.head_local for b in arm.data.bones}
+        return at["Head"].z - min(at["LeftFoot"].z, at["RightFoot"].z)
+
+    return span(dst, dst_skel) / span(src, src_skel)
+
+
+SPINE = ("Hips", "Spine", "Spine1", "Spine2", "Neck")
+
+
+def spine_targets(src_heads, dst_heads):
+    """Where each spine joint of the source goes: the point at the same share of the target's spine length (hips to
+    neck). Skeletons space their spine joints differently over much the same spine: joint for joint, one bone is
+    squashed while the next is stretched; spread along the chain, every bone stretches alike.
+    *_heads: canonical bone name -> joint position (one space for both)."""
+    if not all(n in src_heads and n in dst_heads for n in SPINE):
+        return {}
+
+    def lengths(h):
+        return [(h[b] - h[a]).length for a, b in zip(SPINE, SPINE[1:])]
+
+    ls, ld = lengths(src_heads), lengths(dst_heads)
+    out, at = {}, 0.0
+    for i, n in enumerate(SPINE[1:-1], 1):
+        at += ls[i - 1]
+        f = at / sum(ls) * sum(ld)
+        for j, seg in enumerate(ld):
+            if f <= seg or j == len(ld) - 1:
+                a, b = dst_heads[SPINE[j]], dst_heads[SPINE[j + 1]]
+                out[n] = a.lerp(b, min(f / seg, 1.0) if seg else 0.0)
+                break
+            f -= seg
+    return out
+
+
 def tree_of(obj):
     b = bmesh.new()
     b.from_mesh(obj.data)

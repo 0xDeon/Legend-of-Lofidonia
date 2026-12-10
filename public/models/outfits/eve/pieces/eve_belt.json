@@ -3,6 +3,7 @@
   "slot": "accessory",
   "glb": "eve_belt.glb",
   "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
   "hides": [],
   "tris": 1816
 }

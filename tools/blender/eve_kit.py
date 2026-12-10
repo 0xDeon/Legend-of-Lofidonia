@@ -202,9 +202,13 @@ def baked_copy(obj, name):
     return o
 
 
-def pose_to(rig, target):
-    """Pose `rig` so each bone starts at the same-named bone of `target` and reaches its tail: a swing (no twist)
-    from the bone's own rest direction plus a stretch along it, set parent before child."""
+def pose_to(rig, target, own_joints=False):
+    """Scale `rig` to the height of `target`, then pose it so each bone starts at the same-named bone of `target` and
+    reaches its tail: a swing (no twist) from the bone's own rest direction plus a stretch along it, set parent
+    before child."""
+    if not own_joints:
+        rig.scale *= fitlib.height_ratio(rig, "mixamo", target, "mixamo")
+        bpy.context.view_layer.update()
     tw = target.matrix_world
     rw_inv = rig.matrix_world.inverted()
     order = []
@@ -219,19 +223,27 @@ def pose_to(rig, target):
         b.bone.inherit_scale = "NONE"
         if b.parent is None:
             walk(b)
+    canon = lambda n: n.split(":")[-1]  # noqa: E731
+    spine = fitlib.spine_targets({canon(b.name): rig.matrix_world @ b.head_local for b in rig.data.bones},
+                                 {canon(b.name): tw @ b.head_local for b in target.data.bones})
     for pb in order:
         tb = target.data.bones.get(pb.name)
         if not tb:
             continue
-        head = rw_inv @ tw @ tb.head_local
+        head = rw_inv @ spine.get(canon(pb.name), tw @ tb.head_local)
         tail = rw_inv @ tw @ tb.tail_local
+        nxt = fitlib.SPINE[fitlib.SPINE.index(canon(pb.name)) + 1] if canon(pb.name) in fitlib.SPINE[:-1] else None
+        if nxt and nxt in spine:
+            tail = rw_inv @ spine[nxt]
+        elif nxt:
+            tail = rw_inv @ tw @ target.data.bones[pb.name.replace(canon(pb.name), nxt)].head_local
         rest = pb.bone.matrix_local
         d_rest = (rest.to_3x3() @ Vector((0, 1, 0))).normalized()
         d_new = tail - head
         swing = d_rest.rotation_difference(d_new.normalized()).to_matrix()
-        stretch = d_new.length / pb.bone.length
+        stretch = 1.0 if own_joints else d_new.length / pb.bone.length
         m = (swing @ rest.to_3x3()).to_4x4() @ Matrix.Diagonal((1, stretch, 1, 1))
-        m.translation = head
+        m.translation = pb.matrix.translation.copy() if own_joints else head
         pb.matrix = m
         bpy.context.view_layer.update()
 
@@ -268,10 +280,18 @@ def skin_color(pieces):
     return lin
 
 
-def make_body(arm, pieces):
+FEMALE = {"gender": 0.0, "age": 0.45, "muscle": 0.45, "weight": 0.2, "proportions": 1.0, "height": 0.5, "cupsize": 0.45, "firmness": 0.8}
+MALE = {"gender": 1.0, "age": 0.45, "muscle": 0.55, "weight": 0.3, "proportions": 1.0, "height": 0.5}
+BASE_URL = "/models/chars/eve_base.glb"
+
+
+def make_body(arm, macro_values=FEMALE, own_joints=False):
+    """An MPFB body (MakeHuman, CC0) with these macros, fitted to `arm` and baked. own_joints: the body keeps its
+    rig's size and joints (limbs only turned to `arm`'s directions) and those joints are returned
+    too, {bone name: (head, tail)} in world space, for `arm` to take."""
     hs, ts = mpfb()
     macro = ts.get_default_macro_info_dict()
-    macro.update({"gender": 0.0, "age": 0.45, "muscle": 0.45, "weight": 0.2, "proportions": 1.0, "height": 0.5, "cupsize": 0.45, "firmness": 0.8})
+    macro.update(macro_values)
     # detailed helpers keep the joint-* cubes the rig is fitted to; without them it falls back to a stock T-pose
     human = hs.create_human(macro_detail_dict=macro, detailed_helpers=True, extra_vertex_groups=False)
     rig = hs.add_builtin_rig(human, "mixamo")
@@ -280,10 +300,13 @@ def make_body(arm, pieces):
     for m in human.modifiers:
         if m.type == "ARMATURE":
             m.use_deform_preserve_volume = False
-    pose_to(rig, arm)
+    pose_to(rig, arm, own_joints)
+    joints = {pb.name: (rig.matrix_world @ pb.head, rig.matrix_world @ pb.tail) for pb in rig.pose.bones}
     body = baked_copy(human, "base_body")
     for o in (human, rig):
         bpy.data.objects.remove(o, do_unlink=True)
+    body.data.transform(body.matrix_world)
+    body.matrix_world = Matrix()
     # MPFB's own groups beyond the skeleton are dropped; the mixamorig:* weights carry over by name
     for g in [g for g in body.vertex_groups if not g.name.startswith("mixamorig:")]:
         body.vertex_groups.remove(g)
@@ -291,11 +314,12 @@ def make_body(arm, pieces):
     body.matrix_parent_inverse = arm.matrix_world.inverted()
     mod = body.modifiers.new("Armature", "ARMATURE")
     mod.object = arm
-    return body
+    return (body, joints) if own_joints else body
 
 
-def underwear(body, arm):
-    """A plain dark top and briefs as vertex colour (white = skin), so the bare base body is never nude."""
+def underwear(body, arm, top=True):
+    """Plain dark briefs (and a top) as vertex colour (white = skin), so the bare base body is never nude. Briefs, not
+    shorts: they show under revealing outfits."""
     aw = arm.matrix_world
     z = {n: (aw @ arm.data.bones["mixamorig:" + n].head_local).z for n in ("Hips", "LeftUpLeg", "Spine2", "Neck")}
     me = body.data
@@ -310,7 +334,7 @@ def underwear(body, arm):
     for v in me.vertices:
         h = (mw @ v.co).z
         limb = sum(vr[v.index].get(r, 0) for r in ("arms_upper", "arms_lower", "hands", "neck", "head"))
-        k = max(band(h, z["LeftUpLeg"] - 0.075, z["Hips"] + 0.035), band(h, chest_lo, chest_hi))
+        k = max(band(h, z["LeftUpLeg"] - 0.03, z["Hips"] + 0.02), band(h, chest_lo, chest_hi) if top else 0)
         cloth.append(k * min(max((0.75 - limb) * 4, 0), 1))
     col = me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
     for l in me.loops:
@@ -360,7 +384,7 @@ def pack_glb(gltf_path, glb_path):
 def build(arm, bodies, out_dir, max_px=1024):
     os.makedirs(os.path.join(out_dir, "pieces"), exist_ok=True)
     pieces = split_eve(arm, bodies[0])
-    body = make_body(arm, pieces)
+    body = make_body(arm)
     skin = bpy.data.materials.new("eve_skin")
     skin.use_nodes = True
     bsdf = next(n for n in skin.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
@@ -400,7 +424,7 @@ def build(arm, bodies, out_dir, max_px=1024):
         gl = os.path.join(out_dir, "pieces", pid + ".gltf")
         export([arm, o], gl, "GLTF_SEPARATE", False, export_texture_dir="textures")
         j = pack_glb(gl, os.path.join(out_dir, "pieces", pid + ".glb"))
-        data = {"id": pid, "slot": slot, "glb": f"{pid}.glb", "skeleton": SKELETON, "hides": hides[slot], "tris": tris(o)}
+        data = {"id": pid, "slot": slot, "glb": f"{pid}.glb", "skeleton": SKELETON, "base": BASE_URL, "hides": hides[slot], "tris": tris(o)}
         with open(os.path.join(out_dir, "pieces", pid + ".json"), "w") as f:
             json.dump(data, f, indent=2)
         report["pieces"][pid] = {**data, "coverage": {r: round(c, 3) for r, c in sorted(cover[slot].items())},

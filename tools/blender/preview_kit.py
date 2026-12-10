@@ -50,6 +50,8 @@ for p in pieces:
 
 # the regions the worn pieces hide, as the game does
 import bmesh  # noqa: E402
+if not body.data.shape_keys:
+    body.shape_key_add(name="Basis")
 body.shape_key_add(name="worn", from_mix=True)
 for k in list(body.data.shape_keys.key_blocks)[1:-1] if body.data.shape_keys else []:
     body.shape_key_remove(k)

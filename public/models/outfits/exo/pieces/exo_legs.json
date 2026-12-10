@@ -3,9 +3,11 @@
   "slot": "legs",
   "glb": "exo_legs.glb",
   "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
   "hides": [
+    "hips",
     "legs_lower",
     "legs_upper"
   ],
-  "tris": 6748
+  "tris": 13230
 }

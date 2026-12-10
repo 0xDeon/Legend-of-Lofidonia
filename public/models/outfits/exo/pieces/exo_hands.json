@@ -3,9 +3,10 @@
   "slot": "hands",
   "glb": "exo_hands.glb",
   "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
   "hides": [
     "arms_lower",
     "hands"
   ],
-  "tris": 4126
+  "tris": 8709
 }

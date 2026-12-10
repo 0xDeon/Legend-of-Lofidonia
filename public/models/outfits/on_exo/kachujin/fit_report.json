@@ -1,0 +1,175 @@
+{
+ "source": "kachujin.fbx",
+ "base": "/models/chars/exo_base.glb",
+ "tol": 0.03,
+ "skin_faces": 2508,
+ "cloth_faces": 4111,
+ "materials": {
+  "kachujin_MAT": {
+   "skin": 2328,
+   "cloth": 4069
+  },
+  "kachujin_MAT_": {
+   "skin": 180,
+   "cloth": 42
+  }
+ },
+ "pieces": {
+  "kachujin_x_feet": {
+   "id": "kachujin_x_feet",
+   "slot": "feet",
+   "glb": "kachujin_x_feet.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "feet"
+   ],
+   "tris": 4053,
+   "source_tris": 2476,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.312,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.866,
+    "legs_upper": 0.026,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "kachujin_x_hair": {
+   "id": "kachujin_x_hair",
+   "slot": "hair",
+   "glb": "kachujin_x_hair.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [],
+   "tris": 1159,
+   "source_tris": 487,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.495,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.006,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "kachujin_x_hands": {
+   "id": "kachujin_x_hands",
+   "slot": "hands",
+   "glb": "kachujin_x_hands.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "arms_lower"
+   ],
+   "tris": 4395,
+   "source_tris": 1874,
+   "coverage": {
+    "arms_lower": 0.925,
+    "arms_upper": 0.02,
+    "feet": 0.0,
+    "hands": 0.592,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg",
+    "textures/Kachujin_diffuse.png"
+   ],
+   "texture_bytes": 27962025
+  },
+  "kachujin_x_legs": {
+   "id": "kachujin_x_legs",
+   "slot": "legs",
+   "glb": "kachujin_x_legs.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "hips"
+   ],
+   "tris": 1942,
+   "source_tris": 1416,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.979,
+    "legs_lower": 0.104,
+    "legs_upper": 0.543,
+    "neck": 0.0,
+    "torso": 0.065
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg",
+    "textures/Kachujin_diffuse.png"
+   ],
+   "texture_bytes": 27962025
+  },
+  "kachujin_x_torso": {
+   "id": "kachujin_x_torso",
+   "slot": "torso",
+   "glb": "kachujin_x_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "arms_upper"
+   ],
+   "tris": 3155,
+   "source_tris": 1490,
+   "coverage": {
+    "arms_lower": 0.079,
+    "arms_upper": 0.964,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.013,
+    "hips": 0.021,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.8,
+    "torso": 0.845
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg",
+    "textures/Kachujin_diffuse.png"
+   ],
+   "texture_bytes": 27962025
+  }
+ },
+ "warnings": [
+  "10 source bone(s) not on the base skeleton, left at rest: ['mixamorig:Bow1', 'mixamorig:Bow2', 'mixamorig:Bow3', 'mixamorig:Bow4', 'mixamorig:Bow5', 'mixamorig:Bow6', 'mixamorig:Bow7', 'mixamorig:Bow8']",
+  "11 loose part(s) both on and off the body: split face by face (jagged edges)",
+  "2 small floating part(s) dropped"
+ ]
+}
