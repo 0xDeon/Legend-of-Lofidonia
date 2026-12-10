@@ -1,0 +1,10 @@
+{
+  "id": "exo_torso",
+  "slot": "torso",
+  "glb": "exo_torso.glb",
+  "skeleton": "mixamo",
+  "hides": [
+    "arms_upper"
+  ],
+  "tris": 10654
+}

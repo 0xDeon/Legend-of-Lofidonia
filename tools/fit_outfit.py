@@ -33,7 +33,16 @@ Where it fails (detectable cases are written to fit_report.json as warnings):
   - Untextured sources: skin by distance only, so tight clothing is lost.
   - Fused meshes (Tripo, many Mixamo game characters): the cut follows faces, so hems and skin borders are jagged.
   - Anything that pierces the head (hair pins, horns through the scalp) is dropped with the inside of the head.
-  - A garment spanning slots (a dress, a jumpsuit, a sash joined to a skirt) goes whole to the slot most of it covers.
+  - Hair the colour of skin (blonde) is found only as its own loose part standing off the face; blonde hair fused to
+    the face mesh is taken for skin. Hair painted on the scalp texture under the hair cards stays with the head: the
+    piece shows the wearer's scalp through its gaps.
+  - Shoes hide the base feet once they cover 30% of them (toes reach past the caps at rest); open sandals then leave
+    the foot missing between straps.
+  - Pale skin is close to grey: grey clothing is told apart by a tighter tone test, so heavily shadowed pale skin
+    may be taken for clothing.
+  - A garment spanning slots (a dress, a sash joined to a skirt) goes whole to the slot most of it covers; one with
+    less than 60% over any slot (a jumpsuit) is cut along the base body's region seams: straight cuts at the joints,
+    and each part only hides what it covers.
   - Shrinkwrap only clears the base body at rest; pieces from different sources can cross each other when mixed.
   - Weights come from the body under the garment: long skirts, coats and ribbons bend with the legs, not like cloth.
   - Unmatched source bones (extra twist, ribbon or prop bones) are left at rest: their vertices may shear.
@@ -58,6 +67,8 @@ import eve_kit  # noqa: E402
 import fitlib  # noqa: E402
 
 HIDE_AT = 0.9
+# toes reach past a shoe's cap in rest pose: a shoe covering this share of the feet hides them
+FEET_AT = 0.3
 SLOT_OF_REGION = {"head": "hair", "neck": "accessory", "torso": "torso", "arms_upper": "torso", "arms_lower": "hands",
                   "hands": "hands", "hips": "legs", "legs_upper": "legs", "legs_lower": "legs", "feet": "feet"}
 MIN_FACES = 8
@@ -70,6 +81,12 @@ SMOOTH = 3
 DEEP = 0.01
 DEEP_SHARE = 0.5
 ON_SKIN = 0.003
+# a loose part over the head, apart from the face itself, of this many faces standing this far off the source's own
+# face is hair or headwear, whatever its colour
+HAIR_FACES = 100
+# a garment with less than this share over one slot's regions is cut into slots along the region seams
+SPLIT_AT = 0.6
+HAIR_OFF = 0.005
 
 
 def opts(argv):
@@ -216,6 +233,8 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
     if face:
         ref = np.median(np.array([chroma(c)[0] for c in face]), axis=0)
         lum = float(np.median([chroma(c)[1] for c in face]))
+        # pale skin lies close to grey: grey clothing must not pass for it
+        near = min(SKIN_CHROMA, 0.5 * float(np.linalg.norm(ref - 1 / 3)))
     else:
         warn.append("no textured faces on the head: skin by distance only")
 
@@ -223,7 +242,7 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
         if not face:
             return True
         ch, l = chroma(c)
-        return np.linalg.norm(ch - ref) < SKIN_CHROMA and 0.4 * lum < l < 2.2 * lum
+        return np.linalg.norm(ch - ref) < near and 0.4 * lum < l < 2.2 * lum
 
     face_reg = [Counter(reg[v] for v in p.vertices).most_common(1)[0][0] for p in me.polygons]
     # heads, necks and hands differ most between bodies: skin there may stand further off the base body
@@ -237,7 +256,10 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
         co, n, _, _ = tree.find_nearest(c)
         inside = (c - co).dot(n) < 0
         # inside the base head is under the base head: mouth, sockets, lashes the head would cover anyway
-        inner.append(d < -DEEP or (inside and (rot @ p.normal).normalized().dot(n) < -0.2) or (inside and face_reg[p.index] == "head"))
+        head = face_reg[p.index] == "head"
+        # deep inside the base body only means mouth or sockets on the head: a slimmer source's tight boots and
+        # sleeves lie deep inside the base limbs too
+        inner.append((head and (d < -DEEP or inside)) or (inside and (rot @ p.normal).normalized().dot(n) < -0.2))
     skin = [k or (d < r and (skin_tone(c) if c is not None else not face)) for k, d, c, r in zip(inner, fd, col, reach)]
     # each face takes the kind most of its edge neighbours and itself have, a few times over: smooths the noise of
     # texture samples (shadowed skin, skin-brown hair) along the real boundaries
@@ -272,10 +294,30 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
     inner = [i or (r == "head" and o is not None and o < ON_SKIN) for i, r, o in zip(inner, face_reg, own_d)]
     deep = defaultdict(int)
     for p, d, k, o in zip(me.polygons, fd, skin, own_d):
-        deep[part[p.vertices[0]]] += d < -DEEP or (not k and o is not None and o < ON_SKIN)
+        deep[part[p.vertices[0]]] += face_reg[p.index] == "head" and (d < -DEEP or (not k and o is not None and o < ON_SKIN))
     for k, n in deep.items():
         if n >= DEEP_SHARE * share[k][1]:
             share[k][0] = share[k][1]
+    hair = set()
+    by_part = defaultdict(list)
+    for p in me.polygons:
+        by_part[part[p.vertices[0]]].append(p.index)
+    heads = [k for k, fs in by_part.items() if Counter(face_reg[f] for f in fs).most_common(1)[0][0] == "head"]
+    if heads:
+        own_face = max(heads, key=lambda k: len(by_part[k]))
+        vs = [mw @ v.co for v in me.vertices]
+        ft = BVHTree.FromPolygons(vs, [list(me.polygons[f].vertices) for f in by_part[own_face]])
+        for k in heads:
+            if k == own_face or len(by_part[k]) < HAIR_FACES:
+                continue
+            off = []
+            for f in by_part[k]:
+                c = mw @ me.polygons[f].center
+                h = ft.find_nearest(c)
+                if h[0] is not None:
+                    off.append((c - h[0]).dot(h[1]))
+            if off and float(np.median(off)) >= HAIR_OFF:
+                hair.add(k)
     mats = [m.name if m else "" for m in me.materials]
     cloth, mixed = [], set()
     for p, k in zip(me.polygons, skin):
@@ -284,6 +326,9 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
         s = s[0] / s[1]
         if m in skin_mats:
             c = False
+        elif part[p.vertices[0]] in hair:
+            cloth.append(True)
+            continue
         elif m in cloth_mats:
             c = True
         elif s >= SKIN_SHARE:
@@ -319,8 +364,16 @@ def slots_of(me, cloth, face_region):
     out = defaultdict(list)
     for comp in fitlib.face_components(me, [i for i, c in enumerate(cloth) if c]):
         regs = Counter(face_region[f] for f in comp)
-        r = regs.most_common(1)[0][0]
-        slot = SLOT_OF_REGION.get(r, "torso")
+        by_slot = Counter()
+        for r, n in regs.items():
+            by_slot[SLOT_OF_REGION.get(r, "torso")] += n
+        slot, n = by_slot.most_common(1)[0]
+        if n < SPLIT_AT * len(comp):
+            # a suit: cut along the base body's region seams, its collar and hood with the torso
+            for f in comp:
+                r = face_region[f]
+                out["torso" if r in ("head", "neck") else SLOT_OF_REGION.get(r, "torso")].append(f)
+            continue
         if slot == "legs" and regs["feet"] >= 0.25 * len(comp):
             slot = "feet"
         out[slot].extend(comp)
@@ -470,7 +523,7 @@ def main():
               "cloth_faces": cloth.count(True), "materials": by_mat, "pieces": {}, "warnings": warn}
     for slot, (o, before) in pieces.items():
         cover = fitlib.coverage(body, arm, o)
-        hides = sorted(r for r, c in cover.items() if c >= HIDE_AT)
+        hides = sorted(r for r, c in cover.items() if c >= (FEET_AT if (slot, r) == ("feet", "feet") else HIDE_AT))
         if slot not in ("hair", "accessory") and not hides and max(cover.values(), default=0) < 0.3:
             warn.append(f"{o.name}: covers little of the body; bare skin taken for clothing? (try --tol or --skin)")
         gl = os.path.join(out_dir, "pieces", o.name + ".gltf")

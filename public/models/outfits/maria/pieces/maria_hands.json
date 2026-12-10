@@ -1,0 +1,10 @@
+{
+  "id": "maria_hands",
+  "slot": "hands",
+  "glb": "maria_hands.glb",
+  "skeleton": "mixamo",
+  "hides": [
+    "hands"
+  ],
+  "tris": 2715
+}

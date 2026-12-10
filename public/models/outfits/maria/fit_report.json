@@ -1,0 +1,159 @@
+{
+ "source": "Maria J J Ong.fbx",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 3430,
+ "cloth_faces": 11136,
+ "materials": {
+  "maria_M1": {
+   "skin": 3430,
+   "cloth": 11136
+  }
+ },
+ "pieces": {
+  "maria_feet": {
+   "id": "maria_feet",
+   "slot": "feet",
+   "glb": "maria_feet.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "feet"
+   ],
+   "tris": 398,
+   "source_tris": 398,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.423,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.194,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/maria_specular.jpg",
+    "textures/maria_normal.jpg",
+    "textures/maria_diffuse.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "maria_hair": {
+   "id": "maria_hair",
+   "slot": "hair",
+   "glb": "maria_hair.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 599,
+   "source_tris": 599,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.282,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.073,
+    "torso": 0.001
+   },
+   "images": [
+    "textures/maria_specular.jpg",
+    "textures/maria_normal.jpg",
+    "textures/maria_diffuse.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "maria_hands": {
+   "id": "maria_hands",
+   "slot": "hands",
+   "glb": "maria_hands.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "hands"
+   ],
+   "tris": 2715,
+   "source_tris": 2715,
+   "coverage": {
+    "arms_lower": 0.76,
+    "arms_upper": 0.006,
+    "feet": 0.0,
+    "hands": 0.992,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/maria_specular.jpg",
+    "textures/maria_normal.jpg",
+    "textures/maria_diffuse.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "maria_legs": {
+   "id": "maria_legs",
+   "slot": "legs",
+   "glb": "maria_legs.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "legs_lower"
+   ],
+   "tris": 2259,
+   "source_tris": 2259,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.073,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.571,
+    "legs_lower": 0.981,
+    "legs_upper": 0.836,
+    "neck": 0.0,
+    "torso": 0.04
+   },
+   "images": [
+    "textures/maria_specular.jpg",
+    "textures/maria_normal.jpg",
+    "textures/maria_diffuse.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "maria_torso": {
+   "id": "maria_torso",
+   "slot": "torso",
+   "glb": "maria_torso.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 5165,
+   "source_tris": 5165,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.541,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.065,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.75,
+    "torso": 0.666
+   },
+   "images": [
+    "textures/maria_specular.jpg",
+    "textures/maria_normal.jpg",
+    "textures/maria_diffuse.jpg"
+   ],
+   "texture_bytes": 16777215
+  }
+ },
+ "warnings": [
+  "7 loose part(s) both on and off the body: split face by face (jagged edges)"
+ ]
+}

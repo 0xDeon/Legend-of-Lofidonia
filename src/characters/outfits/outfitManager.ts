@@ -127,6 +127,7 @@ export class OutfitManager {
     for (const m of w.meshes) {
       m.removeFromParent();
       m.geometry.dispose();
+      m.skeleton.dispose();
       for (const mat of materials(m)) mat.dispose();
     }
     for (const t of w.textures) {
@@ -149,28 +150,30 @@ export function boneIndex(body: THREE.SkinnedMesh): Map<string, number> {
 }
 
 /**
- * Rebind a piece's skinned mesh to the body's skeleton, bone by bone through canonical names. The body's own
- * bind data is used (its bone inverses and bind matrix), with the piece's vertices moved into the body's bind
- * space, so the piece sits exactly where the kit fitted it even if the two files lay their bone axes out
- * differently. Throws if the piece rides a bone the body lacks.
+ * Rebind a piece's skinned mesh to the body's bones, matched through canonical names. The piece keeps its own bone
+ * inverses: each bone carries its vertices from the rest pose the piece was fitted in to wherever the body's bone
+ * is. On the body it was fitted to the two rest poses are one and the piece sits exactly where the kit put it; on
+ * another body of the same skeleton it follows that body's proportions, as the body itself does. Throws if the
+ * piece rides a bone the body lacks.
  */
 export function bindToBody(m: THREE.SkinnedMesh, body: THREE.SkinnedMesh, bones: Map<string, number>, what = m.name) {
-  const remap = m.skeleton.bones.map((b) => {
+  const own = m.skeleton.bones.map((b) => {
     const i = bones.get(canonicalBone(b.name));
     if (i === undefined) throw new Error(`outfit ${what}: bone ${b.name} is not on this character`);
-    return i;
+    return body.skeleton.bones[i];
   });
   const g = m.geometry;
   // (bindMatrixInverse tracks matrixWorld in attached mode, so invert the bind matrix itself)
-  g.applyMatrix4(body.bindMatrix.clone().invert().multiply(m.bindMatrix));
-  const si = g.getAttribute('skinIndex');
-  for (let i = 0; i < si.count; i++) for (let k = 0; k < 4; k++) si.setComponent(i, k, remap[si.getComponent(i, k)]);
-  si.needsUpdate = true;
+  const toBody = body.bindMatrix.clone().invert().multiply(m.bindMatrix);
+  g.applyMatrix4(toBody);
+  const lin = new THREE.Matrix3().setFromMatrix4(toBody);
+  for (const t of g.morphAttributes.position ?? []) (t as THREE.BufferAttribute).applyMatrix3(lin);
   m.removeFromParent();
   m.position.copy(body.position);
   m.quaternion.copy(body.quaternion);
   m.scale.copy(body.scale);
-  m.bind(body.skeleton, body.bindMatrix);
+  // body.bindMatrix applied to the moved vertices gives back m.bindMatrix applied to the old: the inverses hold
+  m.bind(new THREE.Skeleton(own, m.skeleton.boneInverses), body.bindMatrix);
 }
 
 /** Turn a model built from a kit's base body into a dressable one, wearing the kit's default outfit. */

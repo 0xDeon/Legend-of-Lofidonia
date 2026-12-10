@@ -1,0 +1,18 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "pieces": [
+    "pieces/exo_feet.json",
+    "pieces/exo_hair.json",
+    "pieces/exo_hands.json",
+    "pieces/exo_legs.json",
+    "pieces/exo_torso.json"
+  ],
+  "default": [
+    "exo_feet",
+    "exo_hair",
+    "exo_hands",
+    "exo_legs",
+    "exo_torso"
+  ]
+}

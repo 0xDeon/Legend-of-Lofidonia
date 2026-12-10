@@ -3,6 +3,8 @@
   "slot": "feet",
   "glb": "kachujin_feet.glb",
   "skeleton": "mixamo",
-  "hides": [],
+  "hides": [
+    "feet"
+  ],
   "tris": 2476
 }

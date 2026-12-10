@@ -1,0 +1,35 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "pieces": [
+    "../eve/pieces/eve_belt.json",
+    "../eve/pieces/eve_boots.json",
+    "../eve/pieces/eve_hair.json",
+    "../eve/pieces/eve_gloves.json",
+    "../eve/pieces/eve_head.json",
+    "../eve/pieces/eve_skirt_tights.json",
+    "../eve/pieces/eve_jacket.json",
+    "../maria/pieces/maria_feet.json",
+    "../maria/pieces/maria_hair.json",
+    "../maria/pieces/maria_hands.json",
+    "../maria/pieces/maria_legs.json",
+    "../maria/pieces/maria_torso.json",
+    "../exo/pieces/exo_feet.json",
+    "../exo/pieces/exo_hair.json",
+    "../exo/pieces/exo_hands.json",
+    "../exo/pieces/exo_legs.json",
+    "../exo/pieces/exo_torso.json",
+    "../kachujin/pieces/kachujin_feet.json",
+    "../kachujin/pieces/kachujin_hair.json",
+    "../kachujin/pieces/kachujin_hands.json",
+    "../kachujin/pieces/kachujin_legs.json",
+    "../kachujin/pieces/kachujin_torso.json"
+  ],
+  "default": [
+    "eve_head",
+    "exo_feet",
+    "exo_hands",
+    "exo_legs",
+    "exo_torso"
+  ]
+}

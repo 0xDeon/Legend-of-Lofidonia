@@ -3,6 +3,8 @@
   "slot": "torso",
   "glb": "kachujin_torso.glb",
   "skeleton": "mixamo",
-  "hides": [],
-  "tris": 1203
+  "hides": [
+    "arms_upper"
+  ],
+  "tris": 2315
 }

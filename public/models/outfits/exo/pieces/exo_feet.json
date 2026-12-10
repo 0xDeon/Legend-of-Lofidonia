@@ -1,0 +1,10 @@
+{
+  "id": "exo_feet",
+  "slot": "feet",
+  "glb": "exo_feet.glb",
+  "skeleton": "mixamo",
+  "hides": [
+    "feet"
+  ],
+  "tris": 644
+}

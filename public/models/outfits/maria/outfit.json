@@ -1,0 +1,18 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "pieces": [
+    "pieces/maria_feet.json",
+    "pieces/maria_hair.json",
+    "pieces/maria_hands.json",
+    "pieces/maria_legs.json",
+    "pieces/maria_torso.json"
+  ],
+  "default": [
+    "maria_feet",
+    "maria_hair",
+    "maria_hands",
+    "maria_legs",
+    "maria_torso"
+  ]
+}

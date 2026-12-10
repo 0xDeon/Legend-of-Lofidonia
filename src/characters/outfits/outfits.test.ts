@@ -64,24 +64,43 @@ test('the body merges its regions into one mesh and leaves hidden ones out of th
   expect(mask.mesh.geometry.getIndex()!.count).toBe(6);
 });
 
+/** The body's rest pose under Mixamo names, listed spine first, with the mesh 0.5 m higher in its file. */
+function pieceOn(spineAt: number) {
+  const hips = Object.assign(new THREE.Bone(), { name: 'mixamorigHips' });
+  const spine = Object.assign(new THREE.Bone(), { name: 'mixamorigSpine' });
+  hips.add(spine);
+  spine.position.y = spineAt;
+  hips.updateMatrixWorld(true);
+  const piece = tri(1.5, 0, new THREE.MeshStandardMaterial());
+  piece.geometry.translate(0, -0.5, 0);
+  piece.bind(new THREE.Skeleton([spine, hips]), new THREE.Matrix4().makeTranslation(0, 0.5, 0));
+  return piece;
+}
+
 test('a piece from another file binds by bone name, sits where it was made and follows the body', () => {
   const { model, bones } = body();
   const mask = createBodyMask(model)!;
-  // the piece's file lists its bones in another order, under Mixamo names, and its mesh sat 0.5 m higher
-  const own = rig(['mixamorigSpine', 'mixamorigHips']);
-  const piece = tri(1.5, 0, new THREE.MeshStandardMaterial());
-  piece.geometry.translate(0, -0.5, 0);
-  piece.bind(own.skeleton, new THREE.Matrix4().makeTranslation(0, 0.5, 0));
+  const piece = pieceOn(1);
   bindToBody(piece, mask.mesh, boneIndex(mask.mesh));
-  expect(piece.skeleton).toBe(mask.mesh.skeleton);
-  expect(piece.geometry.getAttribute('skinIndex').getX(0)).toBe(1); // Spine is the body's bone 1
+  expect(piece.skeleton.bones).toEqual([bones[1], bones[0]]);
   model.updateMatrixWorld(true);
-  const v = piece.getVertexPosition(0, new THREE.Vector3());
-  expect(v.y).toBeCloseTo(1.5);
+  expect(piece.getVertexPosition(0, new THREE.Vector3()).y).toBeCloseTo(1.5);
   bones[1].position.x = 2; // the spine moves; the piece rides it
   model.updateMatrixWorld(true);
-  mask.mesh.skeleton.update();
+  piece.skeleton.update();
   expect(piece.getVertexPosition(0, new THREE.Vector3()).x).toBeCloseTo(2);
+});
+
+test('a piece fitted on a shorter body moves with the bones to a taller one', () => {
+  const { model } = body();
+  const mask = createBodyMask(model)!;
+  // fitted where the spine stood 0.8 m above the hips; this body's spine stands 1 m up
+  const piece = pieceOn(0.8);
+  piece.geometry.translate(0, -0.2, 0);
+  bindToBody(piece, mask.mesh, boneIndex(mask.mesh));
+  model.updateMatrixWorld(true);
+  piece.skeleton.update();
+  expect(piece.getVertexPosition(0, new THREE.Vector3()).y).toBeCloseTo(1.5);
 });
 
 test('a piece riding a bone the body lacks is refused', () => {

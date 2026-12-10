@@ -1,0 +1,8 @@
+{
+  "id": "maria_hair",
+  "slot": "hair",
+  "glb": "maria_hair.glb",
+  "skeleton": "mixamo",
+  "hides": [],
+  "tris": 599
+}

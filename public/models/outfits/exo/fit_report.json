@@ -1,0 +1,192 @@
+{
+ "source": "Exo Gray.fbx",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 4906,
+ "cloth_faces": 11169,
+ "materials": {
+  "Body_MAT": {
+   "skin": 3495,
+   "cloth": 3502
+  },
+  "Eye_Spec_MAT": {
+   "skin": 480,
+   "cloth": 0
+  },
+  "Brows_MAT": {
+   "skin": 0,
+   "cloth": 12
+  },
+  "Eye_MAT": {
+   "skin": 800,
+   "cloth": 0
+  },
+  "Exo_MAT": {
+   "skin": 131,
+   "cloth": 7655
+  }
+ },
+ "pieces": {
+  "exo_feet": {
+   "id": "exo_feet",
+   "slot": "feet",
+   "glb": "exo_feet.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "feet"
+   ],
+   "tris": 644,
+   "source_tris": 644,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.323,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.065,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BODY_diffuse.jpg",
+    "textures/EXO_specular.jpg",
+    "textures/EXO_normal.jpg",
+    "textures/EXO_diffuse.jpg"
+   ],
+   "texture_bytes": 33554430
+  },
+  "exo_hair": {
+   "id": "exo_hair",
+   "slot": "hair",
+   "glb": "exo_hair.glb",
+   "skeleton": "mixamo",
+   "hides": [],
+   "tris": 24,
+   "source_tris": 24,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.004,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BROW_diffuse.png"
+   ],
+   "texture_bytes": 22369620
+  },
+  "exo_hands": {
+   "id": "exo_hands",
+   "slot": "hands",
+   "glb": "exo_hands.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "arms_lower",
+    "hands"
+   ],
+   "tris": 4126,
+   "source_tris": 4126,
+   "coverage": {
+    "arms_lower": 0.952,
+    "arms_upper": 0.045,
+    "feet": 0.0,
+    "hands": 0.988,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BODY_diffuse.jpg",
+    "textures/EXO_specular.jpg",
+    "textures/EXO_normal.jpg",
+    "textures/EXO_diffuse.jpg"
+   ],
+   "texture_bytes": 33554430
+  },
+  "exo_legs": {
+   "id": "exo_legs",
+   "slot": "legs",
+   "glb": "exo_legs.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "legs_lower",
+    "legs_upper"
+   ],
+   "tris": 6748,
+   "source_tris": 6748,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.284,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.859,
+    "legs_lower": 0.938,
+    "legs_upper": 0.972,
+    "neck": 0.0,
+    "torso": 0.056
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BODY_diffuse.jpg",
+    "textures/EXO_specular.jpg",
+    "textures/EXO_normal.jpg",
+    "textures/EXO_diffuse.jpg"
+   ],
+   "texture_bytes": 33554430
+  },
+  "exo_torso": {
+   "id": "exo_torso",
+   "slot": "torso",
+   "glb": "exo_torso.glb",
+   "skeleton": "mixamo",
+   "hides": [
+    "arms_upper"
+   ],
+   "tris": 10654,
+   "source_tris": 10654,
+   "coverage": {
+    "arms_lower": 0.234,
+    "arms_upper": 0.982,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.02,
+    "hips": 0.041,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.884,
+    "torso": 0.82
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BODY_diffuse.jpg",
+    "textures/EXO_specular.jpg",
+    "textures/EXO_normal.jpg",
+    "textures/EXO_diffuse.jpg"
+   ],
+   "texture_bytes": 33554430
+  }
+ },
+ "warnings": [
+  "47 source bone(s) not on the base skeleton, left at rest: ['mixamorig:Chin', 'mixamorig:Jaw', 'mixamorig:L_CheekFold', 'mixamorig:L_Ear', 'mixamorig:L_Eye', 'mixamorig:L_EyelidLower', 'mixamorig:L_EyelidUpper', 'mixamorig:L_IOuterBrow']",
+  "4 loose part(s) both on and off the body: split face by face (jagged edges)"
+ ]
+}
