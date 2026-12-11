@@ -541,6 +541,10 @@ def images_of(o):
 
 # material names of see-through layers over a head
 OVERLAYS = ("spec", "cornea", "tear", "occlusion")
+# scalp: a UV island above this fraction of the base head's height, this far from the skin colour, is headwear
+SCALP_FROM = 0.62
+SCALP_TONE = 0.18
+SCALP_LIFT = 0.003
 SLOTS = ("head", "hair", "torso", "legs", "feet", "hands", "accessory")
 # a jacket stands this much wider than the chest under it
 EASE = 1.06
@@ -669,6 +673,79 @@ def head_color(me, faces):
     return "#" + "".join(f"{int(round(min(max(x, 0), 1) * 255)):02x}" for x in c)
 
 
+def uv_islands(me, faces):
+    """The given faces grouped by UV island (faces sharing a vertex and its UV)."""
+    uv = me.uv_layers.active.data
+    parent = {f: f for f in faces}
+
+    def root(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    seen = {}
+    for f in faces:
+        for li in me.polygons[f].loop_indices:
+            k = (me.loops[li].vertex_index, round(uv[li].uv.x, 4), round(uv[li].uv.y, 4))
+            if k in seen:
+                parent[root(f)] = root(seen[k])
+            else:
+                seen[k] = f
+    out = defaultdict(list)
+    for f in faces:
+        out[root(f)].append(f)
+    return list(out.values())
+
+
+def scalp_clear(me, faces, keep, body, skin_hex):
+    """Headwear modelled as its own UV island over the scalp (a cap, a plate) shows under worn hair: such an island,
+    above the brows and not the skin tone, takes the colour of the scalp and is laid down onto the base head."""
+    if not skin_hex:
+        return
+    g = next((g.index for g in body.vertex_groups if g.name == "region_head"), None)
+    zs = [(body.matrix_world @ v.co).z for v in body.data.vertices if any(e.group == g for e in v.groups)]
+    if not zs:
+        return
+    brow = min(zs) + SCALP_FROM * (max(zs) - min(zs))
+    ref = np.array([int(skin_hex[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+    col = fitlib.face_colors(me)
+    mats = [m.name.lower() if m else "" for m in me.materials]
+    cand = [f for f in faces if f not in keep and col[f] is not None and "eye" not in mats[me.polygons[f].material_index]]
+    if not cand:
+        return
+    near = lambda f: np.linalg.norm(col[f] - ref)
+    best = min(cand, key=near)
+    off = []
+    for isl in uv_islands(me, cand):
+        if np.median([me.polygons[f].center.z for f in isl]) > brow and np.median([near(f) for f in isl]) > SCALP_TONE:
+            off += isl
+    if not off:
+        return
+    # the rest of the scalp, darkest quarter (hair painted on it, else shaded skin): the patch reads as a close crop
+    ring = [f for f in set(cand) - set(off) if me.polygons[f].center.z > brow] or [best]
+    ring = sorted(ring, key=lambda f: col[f].sum())[:max(1, len(ring) // 4)]
+    mid = np.median([col[f] for f in ring], axis=0)
+    best = min(ring, key=lambda f: np.linalg.norm(col[f] - mid))
+    uv = me.uv_layers.active.data
+    spot = sum((uv[i].uv for i in me.polygons[best].loop_indices), Vector((0, 0))) / me.polygons[best].loop_total
+    for f in off:
+        p = me.polygons[f]
+        p.material_index = me.polygons[best].material_index
+        for i in p.loop_indices:
+            uv[i].uv = spot
+    # the headwear stands off the scalp: its inner vertices laid down onto the base head, its rim kept on the face
+    rest = {v for f in set(range(len(me.polygons))) - set(off) for v in me.polygons[f].vertices}
+    bw = body.matrix_world
+    tree = BVHTree.FromPolygons([bw @ v.co for v in body.data.vertices], [p.vertices for p in body.data.polygons])
+    for v in {v for f in off for v in me.polygons[f].vertices} - rest:
+        co = me.vertices[v].co
+        hit, n, _, d = tree.find_nearest(co)
+        if hit is not None and (co - hit).dot(n) > SCALP_LIFT:
+            me.vertices[v].co = hit + n * SCALP_LIFT
+    print("SCALP faces repainted", len(off), "colour", np.round(col[best], 2))
+
+
 def main():
     (src_path, base_path, out_dir, name), kw = opts(sys.argv[sys.argv.index("--") + 1:])
     src_skel = kw.get("src_skeleton", "mixamo")
@@ -758,6 +835,7 @@ def from_character(src_path, body, arm, src_skel, skel, name, out_dir, only, tol
                  and not any(w in mats[fitted.data.polygons[i].material_index] for w in OVERLAYS)] + list(brows)
         if faces:
             skin_hex = head_color(fitted.data, faces)
+            scalp_clear(fitted.data, faces, set(brows), body, skin_hex)
             o = cut(fitted, faces, f"{name}_head")
             pieces["head"] = (o, fit(o, body, arm, max_tris, clearance, wrap=False))
         else:
