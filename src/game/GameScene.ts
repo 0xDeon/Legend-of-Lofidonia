@@ -42,6 +42,8 @@ import { createThirdPersonCamera } from './thirdPersonCamera';
 import { ARROW_DAMAGE, ARROW_SPEED, createBow, segmentNear } from './bow';
 import { net, type SessionStart } from '../net/client';
 import { createRemotePlayers } from '../net/remotePlayers';
+import { register as wearing, restoreLoadout } from '../characters/outfits/wardrobe';
+import { createWardrobeMenu } from './wardrobeMenu';
 
 /** Play area: the realism valley. */
 const BOUND = VALLEY_BOUND;
@@ -124,6 +126,19 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     }
   };
   window.addEventListener('keydown', onEmoteKey);
+  // Wardrobe (heroes dressed from an outfit kit): ~ (Backquote) opens it; ~ or Esc closes. The camera turns to face
+  // the hero.
+  let wardrobe: ReturnType<typeof createWardrobeMenu> | null = null;
+  const leaveWardrobe: (() => void)[] = [];
+  const onWardrobeKey = (e: KeyboardEvent) => {
+    if (!wardrobe || map.open) return;
+    if (e.code === 'Backquote') {
+      wheel.hidden = true;
+      wardrobe.toggle();
+      if (wardrobe.open && document.pointerLockElement) document.exitPointerLock();
+    } else if (e.code === 'Escape') wardrobe.close();
+  };
+  window.addEventListener('keydown', onWardrobeKey);
 
   let player: ActorState = initActor(VALLEY_SPAWN.x, heightAt(VALLEY_SPAWN.x, VALLEY_SPAWN.z), VALLEY_SPAWN.z);
   // Dev: ?spawn=x,z&hour=0..1 to inspect a biome or time of day.
@@ -405,7 +420,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const markWheel = () => wheelButtons().forEach((b, i) => b.classList.toggle('is-pad', i === wheelPick));
   const shiftWeapon = (step: number) => void equip(WEAPONS[(WEAPONS.indexOf(weapon) + step + WEAPONS.length) % WEAPONS.length]);
   const toggleMap = () => {
-    if (!map.open) wheel.hidden = true;
+    if (!map.open) {
+      wheel.hidden = true;
+      wardrobe?.close();
+    }
     map.toggle(gamepad.kind ? `${padLabel(gamepad.kind, 'east')} or ${padLabel(gamepad.kind, 'select')}` : 'M or Esc');
     if (map.open && document.pointerLockElement) document.exitPointerLock();
   };
@@ -559,6 +577,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     void createCharacter(sp, sp.skins[0]).then((c) => {
       if (!alive) return c.dispose();
       f.char = c;
+      if (c.outfit) leaveWardrobe.push(wearing(sp.id, c.outfit));
       scene.add(c.root);
     });
     saveSelection({ ...sel, companions: party.map((p) => p.id) });
@@ -587,6 +606,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         void import('../dev/outfitPanel').then((p) => p.createOutfitPanel(c.outfit!));
       }
     }
+    if (c.outfit) {
+      const outfit = c.outfit;
+      // dressed in the kit's default first (its height sets the hero's scale), then in what was saved
+      void restoreLoadout(species.id, outfit).finally(() => alive && leaveWardrobe.push(wearing(species.id, outfit, true)));
+      if (outfit.pieces.length > 1) wardrobe = createWardrobeMenu(hud, outfit, '~ or Esc closes');
+    }
     scene.add(c.root);
     void equip(weapon);
   });
@@ -594,6 +619,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     createCharacter(sp, sp.skins[0]).then((c) => {
       if (!alive) return c.dispose();
       followers[i].char = c;
+      if (c.outfit) leaveWardrobe.push(wearing(sp.id, c.outfit));
       scene.add(c.root);
     }),
   );
@@ -865,7 +891,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   let frame = 0;
   const hint = hud.querySelector('.hud-hint') as HTMLElement;
   const KEYS_HINT =
-    'Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), Spells: hold the key to place the circle where you look, let go to drop it there. Z fire (hold longer for a bigger firestorm), G sever (hold: up to ten cuts gather, let go to throw however many are there), Y crimson domain, U eclipse (hold, let go), I explosion, O singularity, P tornado (follows your aim), N thunder, K ascend. B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse. Esc frees the mouse.';
+    `Click to steer the camera. WASD move, Shift sprint, Space jump (or kick off a rock face), walk into steep rock to climb it (C lets go), C crouch / slide / dive (crouch to sneak up on game; walk over a kill to gather it), R roll (sprint + R dives), click or F attack (combo; sprint, jump or slide for special attacks), E heavy attack, hold right mouse or V to block, 1-5 or Q weapon (5 is the bow: hold right mouse or V to aim, click to shoot), Spells: hold the key to place the circle where you look, let go to drop it there. Z fire (hold longer for a bigger firestorm), G sever (hold: up to ten cuts gather, let go to throw however many are there), Y crimson domain, U eclipse (hold, let go), I explosion, O singularity, P tornado (follows your aim), N thunder, K ascend. B emotes, M map (click it to set a waypoint), T talk, H get on or off a horse, J whistle for your horse.${species.outfit ? ' ~ wardrobe.' : ''} Esc frees the mouse.`;
   const padHint = (k: PadKind) => {
     const l = (b: Parameters<typeof padLabel>[1]) => padLabel(k, b);
     return `Left stick move, right stick camera (${l('r3')} zoom), ${l('l3')} sprint, ${l('south')} jump, ${l('lb')} crouch / slide / dive (lets go of rock), ${l('east')} roll, ${l('west')} or ${l('rt')} attack, ${l('north')} heavy attack, hold ${l('lt')} to block or aim the bow, ${l('rb')} or d-pad left/right weapon (hold ${l('rb')} for spells: ${l('rt')} fire, ${l('west')} sever, ${l('east')} crimson domain, ${l('north')} eclipse, d-pad left explosion, d-pad up singularity, d-pad down tornado, d-pad right thunder; hold to aim, let go to cast, ${l('l3')} ascend), d-pad up emotes, d-pad down talk / get on or off a horse (hold it to whistle for your horse), ${l('select')} map, ${l('start')} menu.`;
@@ -1225,6 +1251,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       // lock-on: drop a dead or distant target, otherwise turn the camera to frame it past the hero
       const lockT = lockId !== null ? enemies.find(lockId) : null;
       if (lockId !== null && (!lockT || Math.hypot(lockT.x - player.x, lockT.z - player.z) > 30)) lockId = null;
+      // the wardrobe shows the hero from the front
+      if (wardrobe?.open) cam.face(player.yaw, dt);
       if (lockT && lockId !== null) {
         cam.face(Math.atan2(player.x - lockT.x, player.z - lockT.z), dt);
         const p = new THREE.Vector3(lockT.x, heightAt(lockT.x, lockT.z) + 1.1, lockT.z).project(camera);
@@ -1358,6 +1386,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       clearTimeout(hideHint);
       offPad();
       offKind();
+      leaveWardrobe.forEach((f) => f());
+      wardrobe?.dispose();
+      window.removeEventListener('keydown', onWardrobeKey);
       hero?.dispose();
       followers.forEach((f) => {
         dismountCompanion(f);

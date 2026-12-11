@@ -1,5 +1,5 @@
 import type { Species } from './types';
-import { withKit } from './kitFlag';
+import { kitsOn, withKit } from './kitFlag';
 
 export const MAX_COMPANIONS = 2;
 
@@ -74,14 +74,21 @@ export const HEROES: Species[] = [
   hero('paladin', 'knights', 'Sir Bastion', 'paladin', 1.88, '#e6c35a',
     'Last knight of the princess guard. Blames himself for the night she fell.', [8, 7, 10, 5],
     'Shield of Dawn', 'Raises a radiant barrier that blocks attacks for the whole party.', 'Victory', STYLE.knight),
-  // an MPFB base body on Eve's Mixamo skeleton, dressed from her outfit kit (tools/build_eve_kit.sh)
-  { ...hero('eve', 'wanderers', 'Eve', 'eve_base', 1.7, '#c8643c',
+  // ?kits=1: an MPFB base body on Eve's Mixamo skeleton, dressed from the female wardrobe (kitFlag.ts)
+  withKit('eve', { ...hero('eve', 'wanderers', 'Eve', 'eve', 1.7, '#c8643c',
     'A wanderer from beyond the mountains, light on her feet and quieter than any hunter in Frostfall.', [7, 7, 6, 9],
     'Shadow Step', 'Slips out of sight for a moment and reappears behind the nearest foe.', 'Salsa', STYLE.eve),
-    voice: 'f', contactShadow: true, outfit: '/models/outfits/eve/outfit.json', skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#c8643c', '#ffffff'] }] },
+    voice: 'f', contactShadow: true, skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#c8643c', '#ffffff'] }] }),
   hero('goblin-tinker', 'goblins', 'Grix', 'goblin', 1.55, '#5ad2ff',
     'Sly goblin tinkerer. Knows every tunnel in Lophidonia and sells maps to all sides.', [6, 7, 5, 10],
     'Bomb Toss', 'Lobs a sputtering bomb that knocks enemies off their feet.', 'Breakdance', STYLE.rogue),
+  // ?kits=1 only: the male base body, dressed from the male wardrobe
+  ...(kitsOn()
+    ? [{ ...hero('drifter', 'wanderers', 'Drifter', 'exo_base', 1.8, '#5b7a99',
+        'A drifter from the far passes who trades for whatever he can wear.', [7, 7, 7, 8],
+        'Second Wind', 'Shrugs off the last blow and is back on his feet.', 'Victory', STYLE.eve),
+      voice: 'm' as const, contactShadow: true, outfit: '/models/outfits/wardrobe/male/outfit.json', skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#5b7a99', '#ffffff'] as [string, string] }] }]
+    : []),
 ];
 
 export const COMPANIONS: Species[] = ([
@@ -165,6 +172,6 @@ export const COMPANIONS: Species[] = ([
 ] as Species[]).map((c) => withKit(c.id, c));
 
 /** Shown in the menu and the game for now; the rest are hidden, not deleted. */
-const SHOWN = new Set(['lofi', 'eve']);
+const SHOWN = new Set(['lofi', 'eve', 'drifter']);
 export const PLAYABLE_HEROES = HEROES.filter((h) => SHOWN.has(h.id));
 export const PARTY_COMPANIONS = COMPANIONS.filter((c) => SHOWN.has(c.id));

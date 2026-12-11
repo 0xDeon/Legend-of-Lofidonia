@@ -13,6 +13,7 @@ await renderer.init();
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
+(window as unknown as { __renderer: unknown }).__renderer = renderer;
 const scene = new THREE.Scene();
 if (!clear) scene.background = new THREE.Color('#2a3050');
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
