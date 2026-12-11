@@ -31,6 +31,7 @@ export class OutfitManager {
   private seq = 0;
   private disposed = false;
   private readonly listeners = new Set<() => void>();
+  private bodyColor: THREE.Color | null = null;
 
   constructor(
     readonly body: BodyMask,
@@ -140,7 +141,13 @@ export class OutfitManager {
   private refresh() {
     const ids = [...this.worn.values()].map((w) => w.piece.id);
     this.body.setHidden(expandRegions([...this.worn.values()].flatMap((w) => w.piece.hides)));
+    this.body.setInset(expandRegions([...this.worn.values()].flatMap((w) => w.piece.covers ?? [])));
     this.body.setFit(ids);
+    const color = (this.body.mesh.material as THREE.MeshStandardMaterial).color;
+    this.bodyColor ??= color.clone();
+    const skin = [...this.worn.values()].find((w) => w.piece.skin)?.piece.skin;
+    if (skin) color.set(skin);
+    else color.copy(this.bodyColor);
     for (const fn of this.listeners) fn();
   }
 }

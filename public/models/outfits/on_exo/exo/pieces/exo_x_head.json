@@ -1,0 +1,12 @@
+{
+  "id": "exo_x_head",
+  "slot": "head",
+  "glb": "exo_x_head.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [
+    "head"
+  ],
+  "tris": 8328,
+  "skin": "#d5a684"
+}

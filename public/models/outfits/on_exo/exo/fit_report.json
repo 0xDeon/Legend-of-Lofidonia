@@ -60,34 +60,6 @@
    ],
    "texture_bytes": 33554430
   },
-  "exo_x_hair": {
-   "id": "exo_x_hair",
-   "slot": "hair",
-   "glb": "exo_x_hair.glb",
-   "skeleton": "mixamo",
-   "base": "/models/chars/exo_base.glb",
-   "hides": [],
-   "tris": 24,
-   "source_tris": 24,
-   "coverage": {
-    "arms_lower": 0.0,
-    "arms_upper": 0.0,
-    "feet": 0.0,
-    "hands": 0.0,
-    "head": 0.001,
-    "hips": 0.0,
-    "legs_lower": 0.0,
-    "legs_upper": 0.0,
-    "neck": 0.0,
-    "torso": 0.0
-   },
-   "images": [
-    "textures/BODY_specular.jpg",
-    "textures/BODY_normal.jpg",
-    "textures/BROW_diffuse.png"
-   ],
-   "texture_bytes": 22369620
-  },
   "exo_x_hands": {
    "id": "exo_x_hands",
    "slot": "hands",
@@ -168,6 +140,9 @@
     "neck"
    ],
    "tris": 14374,
+   "covers": [
+    "torso"
+   ],
    "source_tris": 10076,
    "coverage": {
     "arms_lower": 0.222,
@@ -190,6 +165,38 @@
     "textures/EXO_diffuse.jpg"
    ],
    "texture_bytes": 33554430
+  },
+  "exo_x_head": {
+   "id": "exo_x_head",
+   "slot": "head",
+   "glb": "exo_x_head.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "head"
+   ],
+   "tris": 8328,
+   "skin": "#d5a684",
+   "source_tris": 8328,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.935,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.261,
+    "torso": 0.012
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BODY_diffuse.jpg",
+    "textures/BROW_diffuse.png"
+   ],
+   "texture_bytes": 27962025
   }
  },
  "warnings": [

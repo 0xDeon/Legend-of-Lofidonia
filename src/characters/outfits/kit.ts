@@ -11,8 +11,12 @@ export type OutfitPiece = {
   skeleton: string;
   /** base-body regions it covers fully; the body hides them while it is worn */
   hides: string[];
+  /** regions it covers in part: the body sinks them a little under it (BodyMask.setInset) */
+  covers?: string[];
   /** optional colour multiplied into its materials: one for all, or by material name */
   tint?: string | Record<string, string>;
+  /** a head's skin colour: the body takes it while the piece is worn */
+  skin?: string;
   tris?: number;
   /** the base body it was fitted to, when it fits no other (resolved to a URL on load) */
   base?: string;

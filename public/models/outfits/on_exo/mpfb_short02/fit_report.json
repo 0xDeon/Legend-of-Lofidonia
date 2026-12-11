@@ -1,0 +1,37 @@
+{
+ "source": "short02.glb",
+ "base": "/models/chars/exo_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 3344,
+ "materials": {},
+ "pieces": {
+  "mpfb_short02_hair": {
+   "id": "mpfb_short02_hair",
+   "slot": "hair",
+   "glb": "mpfb_short02_hair.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [],
+   "tris": 3475,
+   "source_tris": 3344,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.139,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.012,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/short02_diffuse.png"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

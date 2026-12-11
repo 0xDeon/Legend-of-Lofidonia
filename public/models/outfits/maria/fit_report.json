@@ -79,6 +79,9 @@
     "hands"
    ],
    "tris": 5654,
+   "covers": [
+    "arms_lower"
+   ],
    "source_tris": 2708,
    "coverage": {
     "arms_lower": 0.763,
@@ -109,6 +112,10 @@
     "legs_lower"
    ],
    "tris": 4557,
+   "covers": [
+    "hips",
+    "legs_upper"
+   ],
    "source_tris": 1930,
    "coverage": {
     "arms_lower": 0.0,
@@ -137,6 +144,11 @@
    "base": "/models/chars/eve_base.glb",
    "hides": [],
    "tris": 8265,
+   "covers": [
+    "arms_upper",
+    "neck",
+    "torso"
+   ],
    "source_tris": 5258,
    "coverage": {
     "arms_lower": 0.0,

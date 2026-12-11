@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createBodyMask } from './bodyMask';
+import { createBodyMask, INSET } from './bodyMask';
 import { bindToBody, boneIndex, OutfitManager } from './outfitManager';
 import type { OutfitKit, OutfitPiece } from './kit';
 import { canonicalBone, expandRegions } from './skeletonMap';
@@ -130,4 +130,30 @@ test('a piece made for another base body is not offered', () => {
   const piece = (id: string, base?: string): OutfitPiece => ({ id, slot: 'torso', glb: '', skeleton: 'ue', hides: [], url: '', ...(base ? { base } : {}) });
   const kit: OutfitKit = { skeleton: 'ue', base: 'http://x/male.glb', pieces: [piece('m', 'http://x/male.glb'), piece('f', 'http://x/female.glb'), piece('any')], default: [] };
   expect(new OutfitManager(createBodyMask(model)!, kit).pieces.map((p) => p.id)).toEqual(['m', 'any']);
+});
+
+test('a head with a skin colour colours the body while worn, and the body gets its own back after', () => {
+  const { model } = body();
+  const mask = createBodyMask(model)!;
+  const color = (mask.mesh.material as THREE.MeshStandardMaterial).color;
+  color.set('#804020');
+  const m = new OutfitManager(mask, { skeleton: 'ue', base: '', pieces: [], default: [] });
+  const head = { id: 'h', slot: 'head', glb: '', skeleton: 'ue', hides: [], url: '', skin: '#e0b090' } as OutfitPiece;
+  m.worn.set('head', { piece: head, meshes: [], textures: [] });
+  (m as unknown as { refresh(): void }).refresh();
+  expect(color.getHexString()).toBe('e0b090');
+  m.unequip('head');
+  expect(color.getHexString()).toBe('804020');
+});
+
+test('regions under clothing sink into the body, away from bare skin, and come back when taken off', () => {
+  const { model } = body();
+  const mask = createBodyMask(model)!;
+  const pos = mask.mesh.geometry.getAttribute('position');
+  const z = () => [...Array(pos.count).keys()].map((i) => +pos.getZ(i).toFixed(4));
+  mask.setInset(new Set(['torso']));
+  // hips (first three) stay; the torso triangle, a metre from any bare skin, goes in by the full depth
+  expect(z()).toEqual([0, 0, 0, -INSET, -INSET, -INSET]);
+  mask.setInset(new Set());
+  expect(z()).toEqual([0, 0, 0, 0, 0, 0]);
 });

@@ -1,9 +1,9 @@
 {
-  "id": "exo_x_hair",
+  "id": "mpfb_short02_hair",
   "slot": "hair",
-  "glb": "exo_x_hair.glb",
+  "glb": "mpfb_short02_hair.glb",
   "skeleton": "mixamo",
   "base": "/models/chars/exo_base.glb",
   "hides": [],
-  "tris": 24
+  "tris": 3475
 }

@@ -18,6 +18,16 @@ blender -b -P tools/fit_outfit.py -- SOURCE BASE.glb OUT_DIR NAME [options]
   --max-px N         textures scaled down to N px (default 1024)
   --skin m1,m2       source materials that are always skin
   --cloth m1,m2      source materials that are always clothing
+  --head             also export the source's own head (face, eyes, mouth, neck skin, brows) as a head piece that
+                     hides the base head; its JSON carries the skin colour the body takes while it is worn
+
+Garment-only sources (a Tripo garment: jacket, trousers, boots; no body, no rig), docs/tripo-outfit-guide.md:
+  --garment SLOT     SOURCE is one garment for SLOT (torso, legs, feet, hands, head, hair): placed on the base body
+                     from anchors (see place_garment), then fitted as below
+  --no-align         SOURCE is already in place on the base body (an MPFB asset baked by mpfb_asset.py)
+  --turn DEG         turn it about the vertical first (a garment facing the wrong way)
+  --scale S          multiply the anchored scale; --offset X,Y,Z move it after (metres, Z up, -Y forward)
+  --ease E           torso: chest width over the body's (default 1.06); --hem knee: trousers end at the knee
 
 Steps: (1) align: every source bone posed onto the same bone of the base skeleton (swing + stretch), mesh baked, so the
 source takes the base body's proportions; (2) separate: a face is skin when it lies near the base body and has the skin
@@ -55,6 +65,7 @@ Where it fails (detectable cases are written to fit_report.json as warnings):
     only where the source's clothing was tighter than the base body.
 """
 import json
+import math
 import os
 import sys
 from collections import Counter, defaultdict
@@ -80,6 +91,8 @@ MIN_FACES = 8
 ISLAND = 60
 # shrinkwrap and split the faces that still dip into the body, at most this many times
 SAG_PASSES = 4
+# regions a piece covers this much of (and does not hide) sink a little under it in the game
+COVER_AT = 0.5
 # faces with no edge this long are left as they are
 SAG_EDGE = 0.01
 # nor once the piece has grown this many times over
@@ -106,12 +119,17 @@ HAIR_OFF = 0.005
 
 def opts(argv):
     pos, kw = [], {}
-    it = iter(argv)
-    for a in it:
+    i = 0
+    while i < len(argv):
+        a = argv[i]
         if a.startswith("--"):
-            kw[a[2:].replace("-", "_")] = next(it)
+            # a flag with no value (--head, --no-align) is "1"
+            has = i + 1 < len(argv) and not argv[i + 1].startswith("--")
+            kw[a[2:].replace("-", "_")] = argv[i + 1] if has else "1"
+            i += 2 if has else 1
         else:
             pos.append(a)
+            i += 1
     return pos, kw
 
 
@@ -444,7 +462,7 @@ def apply_mod(o, m):
     bpy.ops.object.modifier_apply(modifier=m.name)
 
 
-def fit(piece, body, arm, max_tris, clearance):
+def fit(piece, body, arm, max_tris, clearance, wrap=True):
     for m in list(piece.modifiers):
         piece.modifiers.remove(m)
     piece.parent = None
@@ -456,7 +474,7 @@ def fit(piece, body, arm, max_tris, clearance):
         apply_mod(piece, m)
     tree = fitlib.tree_of(body)
     cap = min(max_tris, SAG_GROWTH * eve_kit.tris(piece))
-    for i in range(SAG_PASSES + 1):
+    for i in range(SAG_PASSES + 1 if wrap else 0):
         m = piece.modifiers.new("Shrinkwrap", "SHRINKWRAP")
         m.target = body
         m.wrap_method = "NEAREST_SURFACEPOINT"
@@ -519,6 +537,138 @@ def images_of(o):
     return out
 
 
+# ---------------------------------------------------------------- garment-only sources (Tripo)
+
+# material names of see-through layers over a head
+OVERLAYS = ("spec", "cornea", "tear", "occlusion")
+SLOTS = ("head", "hair", "torso", "legs", "feet", "hands", "accessory")
+# a jacket stands this much wider than the chest under it
+EASE = 1.06
+
+
+def import_garment(path):
+    """A garment-only model (no body, no rig): its meshes joined into one, transforms applied."""
+    before = set(bpy.context.scene.objects)
+    ext = path.lower().rsplit(".", 1)[-1]
+    if ext == "fbx":
+        bpy.ops.import_scene.fbx(filepath=path)
+    elif ext == "obj":
+        bpy.ops.wm.obj_import(filepath=path)
+    else:
+        bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.context.scene.objects if o not in before]
+    meshes = [o for o in new if o.type == "MESH"]
+    if not meshes:
+        raise SystemExit(f"{path}: no mesh")
+    for o in meshes:
+        o.parent = None
+        o.modifiers.clear()
+        o.vertex_groups.clear()
+        if o.data.shape_keys:
+            o.shape_key_clear()
+    for o in new:
+        if o not in meshes:
+            bpy.data.objects.remove(o, do_unlink=True)
+    select(meshes)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    return meshes[0]
+
+
+def place_garment(o, slot, body, arm, skel, kw, warn):
+    """Scale (uniformly) and move a T-pose garment onto the base body from simple anchors:
+    torso   top at the shoulders, width of the chest band at the chest (Spine2) height, times --ease (1.06)
+    legs    waistband at the hips (+6 cm), hem halfway from the ankles to the ground (--hem knee for shorts)
+    feet    soles on the ground, length of the base feet
+    hands   span of the base hands, centred on them
+    head/hair  width of the base head, top on top of the head
+    --turn DEG first turns it about the vertical; --scale S and --offset X,Y,Z adjust the result."""
+    if "turn" in kw:
+        o.rotation_euler.z = math.radians(float(kw["turn"]))
+        select([o])
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
+    aw = arm.matrix_world
+    joint = {body_regions.canonical(b.name, skel): aw @ b.head_local for b in arm.data.bones}
+    names = {g.index: g.name.removeprefix("region_") for g in body.vertex_groups if g.name.startswith("region_")}
+    bw = body.matrix_world
+    reg = defaultdict(list)
+    for v in body.data.vertices:
+        for g in v.groups:
+            if g.group in names:
+                reg[names[g.group]].append(tuple(bw @ v.co))
+    reg = {k: np.array(v) for k, v in reg.items()}
+    g = np.array([tuple(o.matrix_world @ v.co) for v in o.data.vertices])
+    lo, hi = g.min(0), g.max(0)
+
+    def band(pts, z, half=0.03):
+        sel = pts[np.abs(pts[:, 2] - z) < half]
+        return sel if len(sel) else pts
+
+    if slot == "torso":
+        top = max(joint["LeftArm"].z, joint["RightArm"].z) + 0.05
+        zc = joint["Spine2"].z
+        chest = band(reg["torso"], zc)
+        want = (chest[:, 0].max() - chest[:, 0].min()) * float(kw.get("ease", EASE))
+        # the chest band lies (top - chest) below the garment's top once scaled: guess the scale from a jacket reaching
+        # the hips, then settle it on the band's width. The band stays inside the garment's upper part
+        def chest_band(s):
+            gz = max(hi[2] - (top - zc) / s, hi[2] - 0.6 * (hi[2] - lo[2]))
+            return band(g, gz, 0.03 / s)
+
+        s = (top - joint["Hips"].z) / max(hi[2] - lo[2], 1e-6)
+        for _ in range(8):
+            gb = chest_band(s)
+            s = want / max(gb[:, 0].max() - gb[:, 0].min(), 1e-6)
+        gb = chest_band(s)
+        anchor = np.array([(gb[:, 0].max() + gb[:, 0].min()) / 2, (gb[:, 1].max() + gb[:, 1].min()) / 2, hi[2]])
+        dest = np.array([0.0, (chest[:, 1].max() + chest[:, 1].min()) / 2, top])
+    elif slot == "legs":
+        waist = joint["Hips"].z + 0.06
+        # full-length trousers end between the ankle and the ground
+        hem = joint["LeftLeg"].z if kw.get("hem") == "knee" else joint["LeftFoot"].z / 2
+        s = (waist - hem) / max(hi[2] - lo[2], 1e-6)
+        hips = band(reg["hips"], joint["Hips"].z, 0.05)
+        anchor = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2]])
+        dest = np.array([0.0, (hips[:, 1].max() + hips[:, 1].min()) / 2, waist])
+    elif slot == "feet":
+        f = reg["feet"]
+        s = (f[:, 1].max() - f[:, 1].min()) * 1.1 / max(hi[1] - lo[1], 1e-6)
+        anchor = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+        dest = np.array([(f[:, 0].max() + f[:, 0].min()) / 2, (f[:, 1].max() + f[:, 1].min()) / 2, f[:, 2].min() - 0.005])
+    elif slot == "hands":
+        h = reg["hands"]
+        s = (h[:, 0].max() - h[:, 0].min()) * 1.02 / max(hi[0] - lo[0], 1e-6)
+        anchor = (lo + hi) / 2
+        dest = (h.min(0) + h.max(0)) / 2
+    elif slot in ("head", "hair"):
+        h = reg["head"]
+        s = (h[:, 0].max() - h[:, 0].min()) * (1.15 if slot == "hair" else 1.0) / max(hi[0] - lo[0], 1e-6)
+        anchor = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2]])
+        dest = np.array([(h[:, 0].max() + h[:, 0].min()) / 2, (h[:, 1].max() + h[:, 1].min()) / 2, h[:, 2].max() + 0.02])
+    else:
+        raise SystemExit(f"--garment {slot}: no anchors for this slot; place it with --no-align, or --scale/--offset")
+    s *= float(kw.get("scale", 1))
+    off = np.array([float(x) for x in kw["offset"].split(",")]) if "offset" in kw else np.zeros(3)
+    t = dest - s * anchor + off
+    o.data.transform(Matrix.Translation(Vector(t.tolist())) @ Matrix.Scale(s, 4))
+    if not 0.2 < s < 5:
+        warn.append(f"garment scaled by {s:.3g}: check its units and that it is the {slot}")
+    print("PLACE", slot, "scale", round(s, 4), "move", [round(x, 3) for x in t])
+    return s
+
+
+def head_color(me, faces):
+    """The source's skin colour (sRGB hex): the median texture colour over its head skin, eyes left out."""
+    mats = [m.name if m else "" for m in me.materials]
+    col = fitlib.face_colors(me)
+    cs = [col[f] for f in faces if col[f] is not None and "eye" not in mats[me.polygons[f].material_index].lower()]
+    if not cs:
+        return None
+    c = np.median(np.array(cs), axis=0)
+    return "#" + "".join(f"{int(round(min(max(x, 0), 1) * 255)):02x}" for x in c)
+
+
 def main():
     (src_path, base_path, out_dir, name), kw = opts(sys.argv[sys.argv.index("--") + 1:])
     src_skel = kw.get("src_skeleton", "mixamo")
@@ -545,6 +695,26 @@ def main():
         g = body.vertex_groups.new(name=m.name)
         g.add(sorted({v for p in body.data.polygons if p.material_index == i for v in p.vertices}), 1.0, "REPLACE")
 
+    garment = kw.get("garment")
+    skin_hex = None
+    if garment:
+        if garment not in SLOTS:
+            raise SystemExit(f"--garment: one of {SLOTS}")
+        o = import_garment(src_path)
+        o.name = o.data.name = f"{name}_{garment}"
+        if "no_align" not in kw:
+            place_garment(o, garment, body, arm, skel, kw, warn)
+        cloth, by_mat = [True] * len(o.data.polygons), {}
+        pieces = {garment: (o, fit(o, body, arm, max_tris, clearance))}
+        os.makedirs(os.path.join(out_dir, "pieces"), exist_ok=True)
+    else:
+        pieces, cloth, by_mat, skin_hex = from_character(src_path, body, arm, src_skel, skel, name, out_dir, only, tol,
+                                                         skin_mats, cloth_mats, max_tris, clearance, kw, warn)
+    export_kit(pieces, body, arm, skel, base_url, src_path, out_dir, tol, cloth, by_mat, skin_hex, max_px, warn)
+
+
+def from_character(src_path, body, arm, src_skel, skel, name, out_dir, only, tol, skin_mats, cloth_mats, max_tris,
+                   clearance, kw, warn):
     src, meshes = import_any(src_path)
     src.animation_data_clear()
     select([src, *meshes], src)
@@ -574,10 +744,29 @@ def main():
 
     os.makedirs(os.path.join(out_dir, "pieces"), exist_ok=True)
     pieces = {}
+    # brows and lashes found as "hair" belong to the face when the head is taken too
+    brows = slots.pop("hair") if "head" in kw and len(slots.get("hair", ())) < HAIR_FACES else []
     for slot, faces in sorted(slots.items()):
         o = cut(fitted, faces, f"{name}_{slot}")
         pieces[slot] = (o, fit(o, body, arm, max_tris, clearance))
+    skin_hex = None
+    if "head" in kw:
+        # the source's own head (face, eyes, mouth, neck skin) as the head piece, kept as it is: not wrapped
+        mats = [m.name.lower() if m else "" for m in fitted.data.materials]
+        # transparent overlays (eye gloss, corneas, tear lines) export opaque: left out
+        faces = [i for i, c in enumerate(cloth) if not c and face_region[i] in ("head", "neck")
+                 and not any(w in mats[fitted.data.polygons[i].material_index] for w in OVERLAYS)] + list(brows)
+        if faces:
+            skin_hex = head_color(fitted.data, faces)
+            o = cut(fitted, faces, f"{name}_head")
+            pieces["head"] = (o, fit(o, body, arm, max_tris, clearance, wrap=False))
+        else:
+            warn.append("--head: no head skin found")
     bpy.data.objects.remove(fitted, do_unlink=True)
+    return pieces, cloth, by_mat, skin_hex
+
+
+def export_kit(pieces, body, arm, skel, base_url, src_path, out_dir, tol, cloth, by_mat, skin_hex, max_px, warn):
 
     for img in bpy.data.images:
         w, h = img.size
@@ -590,12 +779,20 @@ def main():
     for slot, (o, before) in pieces.items():
         cover = fitlib.coverage(body, arm, o)
         hides = sorted(r for r, c in cover.items() if c >= (FEET_AT if (slot, r) == ("feet", "feet") else HIDE_AT))
+        if slot == "head" and skin_hex:
+            # a whole head replaces the base head
+            hides = sorted({*hides, "head"})
         if slot not in ("hair", "accessory") and not hides and max(cover.values(), default=0) < 0.3:
             warn.append(f"{o.name}: covers little of the body; bare skin taken for clothing? (try --tol or --skin)")
         gl = os.path.join(out_dir, "pieces", o.name + ".gltf")
         eve_kit.export([arm, o], gl, "GLTF_SEPARATE", False, export_texture_dir="textures")
         j = eve_kit.pack_glb(gl, os.path.join(out_dir, "pieces", o.name + ".glb"))
         data = {"id": o.name, "slot": slot, "glb": o.name + ".glb", "skeleton": skel, "base": base_url, "hides": hides, "tris": eve_kit.tris(o)}
+        if slot == "head" and skin_hex:
+            data["skin"] = skin_hex
+        covers = sorted(r for r, c in cover.items() if c >= COVER_AT and r not in hides)
+        if covers:
+            data["covers"] = covers
         with open(os.path.join(out_dir, "pieces", o.name + ".json"), "w") as f:
             json.dump(data, f, indent=2)
         imgs = images_of(o)

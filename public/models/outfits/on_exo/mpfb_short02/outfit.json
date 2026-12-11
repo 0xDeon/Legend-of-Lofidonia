@@ -1,0 +1,10 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "pieces": [
+    "pieces/mpfb_short02_hair.json"
+  ],
+  "default": [
+    "mpfb_short02_hair"
+  ]
+}

@@ -5,5 +5,10 @@
   "skeleton": "mixamo",
   "base": "/models/chars/eve_base.glb",
   "hides": [],
-  "tris": 8265
+  "tris": 8265,
+  "covers": [
+    "arms_upper",
+    "neck",
+    "torso"
+  ]
 }

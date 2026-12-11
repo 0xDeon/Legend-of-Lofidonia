@@ -7,5 +7,8 @@
   "hides": [
     "hips"
   ],
-  "tris": 4321
+  "tris": 4321,
+  "covers": [
+    "legs_upper"
+  ]
 }

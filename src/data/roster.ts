@@ -1,4 +1,5 @@
 import type { Species } from './types';
+import { withKit } from './kitFlag';
 
 export const MAX_COMPANIONS = 2;
 
@@ -83,7 +84,7 @@ export const HEROES: Species[] = [
     'Bomb Toss', 'Lobs a sputtering bomb that knocks enemies off their feet.', 'Breakdance', STYLE.rogue),
 ];
 
-export const COMPANIONS: Species[] = [
+export const COMPANIONS: Species[] = ([
   // story companions, built from scratch on the game skeleton (tools/blender/build_char.py)
   {
     id: 'rhea',
@@ -161,7 +162,7 @@ export const COMPANIONS: Species[] = [
       { id: 'steel', name: 'Steel', tint: '#b9c6e0', swatch: ['#b9c6e0', '#4c5670'] },
     ],
   },
-];
+] as Species[]).map((c) => withKit(c.id, c));
 
 /** Shown in the menu and the game for now; the rest are hidden, not deleted. */
 const SHOWN = new Set(['lofi', 'eve']);

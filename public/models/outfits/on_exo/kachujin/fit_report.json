@@ -25,6 +25,9 @@
     "feet"
    ],
    "tris": 4053,
+   "covers": [
+    "legs_lower"
+   ],
    "source_tris": 2476,
    "coverage": {
     "arms_lower": 0.0,
@@ -83,6 +86,9 @@
     "arms_lower"
    ],
    "tris": 4395,
+   "covers": [
+    "hands"
+   ],
    "source_tris": 1874,
    "coverage": {
     "arms_lower": 0.925,
@@ -114,6 +120,9 @@
     "hips"
    ],
    "tris": 1942,
+   "covers": [
+    "legs_upper"
+   ],
    "source_tris": 1416,
    "coverage": {
     "arms_lower": 0.0,
@@ -145,6 +154,10 @@
     "arms_upper"
    ],
    "tris": 3155,
+   "covers": [
+    "neck",
+    "torso"
+   ],
    "source_tris": 1490,
    "coverage": {
     "arms_lower": 0.079,

@@ -8,5 +8,8 @@
     "arms_upper",
     "torso"
   ],
-  "tris": 3041
+  "tris": 3041,
+  "covers": [
+    "neck"
+  ]
 }

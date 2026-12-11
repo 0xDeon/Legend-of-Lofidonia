@@ -168,6 +168,9 @@
     "torso"
    ],
    "tris": 12617,
+   "covers": [
+    "neck"
+   ],
    "source_tris": 10630,
    "coverage": {
     "arms_lower": 0.234,

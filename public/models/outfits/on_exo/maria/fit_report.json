@@ -49,6 +49,9 @@
    "base": "/models/chars/exo_base.glb",
    "hides": [],
    "tris": 1514,
+   "covers": [
+    "head"
+   ],
    "source_tris": 599,
    "coverage": {
     "arms_lower": 0.0,
@@ -79,6 +82,9 @@
     "hands"
    ],
    "tris": 5827,
+   "covers": [
+    "arms_lower"
+   ],
    "source_tris": 2700,
    "coverage": {
     "arms_lower": 0.787,
@@ -109,6 +115,10 @@
     "legs_lower"
    ],
    "tris": 2927,
+   "covers": [
+    "hips",
+    "legs_upper"
+   ],
    "source_tris": 1880,
    "coverage": {
     "arms_lower": 0.0,
@@ -137,6 +147,11 @@
    "base": "/models/chars/exo_base.glb",
    "hides": [],
    "tris": 6521,
+   "covers": [
+    "arms_upper",
+    "neck",
+    "torso"
+   ],
    "source_tris": 4929,
    "coverage": {
     "arms_lower": 0.0,

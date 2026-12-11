@@ -2,6 +2,9 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const REGION_PREFIX = 'region_';
+/** How far regions under clothing sink into the body, and over what distance from bare skin they ease in (m). */
+export const INSET = 0.012;
+const INSET_EASE = 0.03;
 
 /**
  * The base body as one skinned mesh (one draw) whose regions can be left out of the draw. The kit exports the body
@@ -16,6 +19,9 @@ export type BodyMask = {
   setFit(pieceIds: Iterable<string>): void;
   /** Weights of the body's shape morphs (any morph but fit_*), by name. */
   setMorphs(weights: Record<string, number>): void;
+  /** Sink these regions INSET into the body, easing to nothing toward regions that are neither inset nor hidden.
+   * Bodies with morph targets are left as they are. */
+  setInset(regions: Set<string>): void;
   dispose(): void;
 };
 
@@ -65,6 +71,8 @@ export function createBodyMask(model: THREE.Object3D): BodyMask | null {
   }
 
   let hidden = new Set<string>();
+  let inset = new Set<string>();
+  let graph: InsetGraph | null = null;
   return {
     mesh,
     regions: [...ranges.keys()],
@@ -81,6 +89,7 @@ export function createBodyMask(model: THREE.Object3D): BodyMask | null {
       }
       geo.setIndex(new THREE.BufferAttribute(out, 1));
       mesh.visible = n > 0;
+      if (graph && inset.size) sink(geo, graph, inset, hidden);
     },
     setFit(ids) {
       const on = new Set([...ids].map((id) => `fit_${id}`));
@@ -89,9 +98,104 @@ export function createBodyMask(model: THREE.Object3D): BodyMask | null {
     setMorphs(weights) {
       setMorphs(mesh, weights);
     },
+    setInset(next) {
+      // a body with morphs (fit_*, bulk) is pulled in by its fit morphs; moving its rest positions under them warps it
+      if (geo.morphAttributes.position?.length) return;
+      if (next.size === inset.size && [...next].every((r) => inset.has(r))) return;
+      inset = new Set(next);
+      graph ??= insetGraph(geo, all, ranges);
+      sink(geo, graph, inset, hidden);
+    },
     dispose() {
       geo.dispose();
       material.dispose();
     },
   };
+}
+
+type InsetGraph = {
+  rest: Float32Array;
+  /** per vertex: its welded id (vertices at one spot share one) */
+  weld: Uint32Array;
+  /** per welded id: the regions its vertices belong to */
+  regions: Set<string>[];
+  /** per welded id: neighbours and edge lengths */
+  next: [number, number][][];
+};
+
+function insetGraph(geo: THREE.BufferGeometry, index: ArrayLike<number>, ranges: Map<string, [number, number]>): InsetGraph {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const ids = new Map<string, number>();
+  const weld = new Uint32Array(pos.count);
+  const at: THREE.Vector3[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`;
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = at.length;
+      ids.set(key, id);
+      at.push(new THREE.Vector3().fromBufferAttribute(pos, i));
+    }
+    weld[i] = id;
+  }
+  const regions = at.map(() => new Set<string>());
+  const next: [number, number][][] = at.map(() => []);
+  for (const [r, [start, count]] of ranges) {
+    for (let k = start; k < start + count; k += 3) {
+      const t = [weld[index[k]], weld[index[k + 1]], weld[index[k + 2]]];
+      for (let j = 0; j < 3; j++) {
+        regions[t[j]].add(r);
+        const a = t[j];
+        const b = t[(j + 1) % 3];
+        const d = at[a].distanceTo(at[b]);
+        next[a].push([b, d]);
+        next[b].push([a, d]);
+      }
+    }
+  }
+  return { rest: (pos.array as Float32Array).slice(), weld, regions, next };
+}
+
+/** Rewrite the body's rest positions: inset regions moved in along their normals, eased by distance to bare skin. */
+function sink(geo: THREE.BufferGeometry, g: InsetGraph, inset: Set<string>, hidden: Set<string>) {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const nor = geo.getAttribute('normal') as THREE.BufferAttribute;
+  const arr = pos.array as Float32Array;
+  arr.set(g.rest);
+  if (inset.size) {
+    const n = g.regions.length;
+    const dist = new Float32Array(n).fill(Infinity);
+    // bare skin: a spot on a region neither inset nor hidden
+    const queue: number[] = [];
+    for (let v = 0; v < n; v++) {
+      for (const r of g.regions[v]) {
+        if (!inset.has(r) && !hidden.has(r)) {
+          dist[v] = 0;
+          queue.push(v);
+          break;
+        }
+      }
+    }
+    // shortest paths over the edges, only as far as the ease reaches (a plain queue relaxed until nothing changes)
+    for (let qi = 0; qi < queue.length; qi++) {
+      const v = queue[qi];
+      for (const [w, d] of g.next[v]) {
+        const nd = dist[v] + d;
+        if (nd < dist[w] && nd < INSET_EASE) {
+          dist[w] = nd;
+          queue.push(w);
+        }
+      }
+    }
+    for (let i = 0; i < pos.count; i++) {
+      const v = g.weld[i];
+      if (![...g.regions[v]].some((r) => inset.has(r))) continue;
+      const t = Math.min(1, dist[v] / INSET_EASE);
+      const k = INSET * t * t * (3 - 2 * t);
+      arr[i * 3] -= nor.getX(i) * k;
+      arr[i * 3 + 1] -= nor.getY(i) * k;
+      arr[i * 3 + 2] -= nor.getZ(i) * k;
+    }
+  }
+  pos.needsUpdate = true;
 }

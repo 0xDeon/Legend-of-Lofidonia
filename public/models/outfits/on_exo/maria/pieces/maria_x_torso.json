@@ -5,5 +5,10 @@
   "skeleton": "mixamo",
   "base": "/models/chars/exo_base.glb",
   "hides": [],
-  "tris": 6521
+  "tris": 6521,
+  "covers": [
+    "arms_upper",
+    "neck",
+    "torso"
+  ]
 }
