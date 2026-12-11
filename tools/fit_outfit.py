@@ -25,6 +25,8 @@ Garment-only sources (a Tripo garment: jacket, trousers, boots; no body, no rig)
   --garment SLOT     SOURCE is one garment for SLOT (torso, legs, feet, hands, head, hair): placed on the base body
                      from anchors (see place_garment), then fitted as below
   --no-align         SOURCE is already in place on the base body (an MPFB asset baked by mpfb_asset.py)
+  --garment auto     with --no-align: SOURCE holds several garments in place (an MPFB suit: shirt and trousers); each
+                     loose part goes to the slot of the body regions under most of it, as for a whole character
   --turn DEG         turn it about the vertical first (a garment facing the wrong way)
   --scale S          multiply the anchored scale; --offset X,Y,Z move it after (metres, Z up, -Y forward)
   --ease E           torso: chest width over the body's (default 1.06); --hem knee: trousers end at the knee
@@ -87,6 +89,8 @@ HIDE_AT = 0.9
 FEET_AT = 0.25
 SLOT_OF_REGION = {"head": "hair", "neck": "accessory", "torso": "torso", "arms_upper": "torso", "arms_lower": "hands",
                   "hands": "hands", "hips": "legs", "legs_upper": "legs", "legs_lower": "legs", "feet": "feet"}
+# a garment-only source has no gloves or headwear among its parts: sleeves, cuffs, collars and ties go with the top
+GARMENT_SLOT_OF_REGION = {**SLOT_OF_REGION, "arms_lower": "torso", "hands": "torso", "neck": "torso", "head": "torso"}
 MIN_FACES = 8
 ISLAND = 60
 # shrinkwrap and split the faces that still dip into the body, at most this many times
@@ -414,20 +418,20 @@ def separate(src, body, tol, skin_mats, cloth_mats, warn):
     return cloth, face_region, {m: {"skin": s, "cloth": c} for m, (s, c) in by_mat.items()}
 
 
-def slots_of(me, cloth, face_region):
+def slots_of(me, cloth, face_region, slot_of=SLOT_OF_REGION):
     """Clothing faces by slot: each connected garment goes whole to the slot most of it lies over."""
     out = defaultdict(list)
     for comp in fitlib.face_components(me, [i for i, c in enumerate(cloth) if c]):
         regs = Counter(face_region[f] for f in comp)
         by_slot = Counter()
         for r, n in regs.items():
-            by_slot[SLOT_OF_REGION.get(r, "torso")] += n
+            by_slot[slot_of.get(r, "torso")] += n
         slot, n = by_slot.most_common(1)[0]
         if n < SPLIT_AT * len(comp):
             # a suit: cut along the base body's region seams, its collar and hood with the torso
             for f in comp:
                 r = face_region[f]
-                out["torso" if r in ("head", "neck") else SLOT_OF_REGION.get(r, "torso")].append(f)
+                out["torso" if r in ("head", "neck") else slot_of.get(r, "torso")].append(f)
             continue
         if slot == "legs" and regs["feet"] >= 0.25 * len(comp):
             slot = "feet"
@@ -545,6 +549,10 @@ OVERLAYS = ("spec", "cornea", "tear", "occlusion")
 SCALP_FROM = 0.62
 SCALP_TONE = 0.18
 SCALP_LIFT = 0.003
+# below the brows, a face this much darker than the skin is a strap
+STRAP_DARK = 0.6
+# the chin strap rule stops this far up the base head (the mouth)
+STRAP_CHIN = 0.45
 SLOTS = ("head", "hair", "torso", "legs", "feet", "hands", "accessory")
 # a jacket stands this much wider than the chest under it
 EASE = 1.06
@@ -662,6 +670,15 @@ def place_garment(o, slot, body, arm, skel, kw, warn):
     return s
 
 
+def regions_under(o, body):
+    """Per face of `o`: the base body region nearest it (most of its vertices)."""
+    tree = fitlib.tree_of(body)
+    region = [body.data.materials[p.material_index].name.removeprefix("region_") for p in body.data.polygons]
+    mw = o.matrix_world
+    reg = [region[tree.find_nearest(mw @ v.co)[2]] for v in o.data.vertices]
+    return [Counter(reg[v] for v in p.vertices).most_common(1)[0][0] for p in o.data.polygons]
+
+
 def head_color(me, faces):
     """The source's skin colour (sRGB hex): the median texture colour over its head skin, eyes left out."""
     mats = [m.name if m else "" for m in me.materials]
@@ -699,52 +716,85 @@ def uv_islands(me, faces):
 
 
 def scalp_clear(me, faces, keep, body, skin_hex):
-    """Headwear modelled as its own UV island over the scalp (a cap, a plate) shows under worn hair: such an island,
-    above the brows and not the skin tone, takes the colour of the scalp and is laid down onto the base head."""
+    """Headwear modelled on a head piece shows once other hair is worn, or under an open collar. A UV island above the
+    brows not of the skin tone (a cap, a plate) takes the colour of the scalp; a dark island below them at the back of
+    the head (a headset strap, a neck band), or dark faces of the face's own island under the mouth (a chin strap),
+    take the skin's.
+    Both are laid down onto the base head; loose straps are dropped instead. Returns the faces dropped."""
     if not skin_hex:
-        return
+        return set()
     g = next((g.index for g in body.vertex_groups if g.name == "region_head"), None)
     zs = [(body.matrix_world @ v.co).z for v in body.data.vertices if any(e.group == g for e in v.groups)]
     if not zs:
-        return
+        return set()
     brow = min(zs) + SCALP_FROM * (max(zs) - min(zs))
+    # the middle of the head, front to back (the body faces -Y)
+    back = float(np.mean([(body.matrix_world @ v.co).y for v in body.data.vertices if any(e.group == g for e in v.groups)]))
     ref = np.array([int(skin_hex[i:i + 2], 16) / 255 for i in (1, 3, 5)])
     col = fitlib.face_colors(me)
     mats = [m.name.lower() if m else "" for m in me.materials]
     cand = [f for f in faces if f not in keep and col[f] is not None and "eye" not in mats[me.polygons[f].material_index]]
     if not cand:
-        return
-    near = lambda f: np.linalg.norm(col[f] - ref)
-    best = min(cand, key=near)
-    off = []
-    for isl in uv_islands(me, cand):
-        if np.median([me.polygons[f].center.z for f in isl]) > brow and np.median([near(f) for f in isl]) > SCALP_TONE:
-            off += isl
-    if not off:
-        return
-    # the rest of the scalp, darkest quarter (hair painted on it, else shaded skin): the patch reads as a close crop
-    ring = [f for f in set(cand) - set(off) if me.polygons[f].center.z > brow] or [best]
-    ring = sorted(ring, key=lambda f: col[f].sum())[:max(1, len(ring) // 4)]
-    mid = np.median([col[f] for f in ring], axis=0)
-    best = min(ring, key=lambda f: np.linalg.norm(col[f] - mid))
-    uv = me.uv_layers.active.data
-    spot = sum((uv[i].uv for i in me.polygons[best].loop_indices), Vector((0, 0))) / me.polygons[best].loop_total
-    for f in off:
-        p = me.polygons[f]
-        p.material_index = me.polygons[best].material_index
-        for i in p.loop_indices:
-            uv[i].uv = spot
-    # the headwear stands off the scalp: its inner vertices laid down onto the base head, its rim kept on the face
-    rest = {v for f in set(range(len(me.polygons))) - set(off) for v in me.polygons[f].vertices}
+        return set()
     bw = body.matrix_world
     tree = BVHTree.FromPolygons([bw @ v.co for v in body.data.vertices], [p.vertices for p in body.data.polygons])
-    for v in {v for f in off for v in me.polygons[f].vertices} - rest:
+
+    own = BVHTree.FromPolygons([v.co for v in me.vertices], [p.vertices for p in me.polygons])
+
+    def enclosed(f):
+        p = me.polygons[f]
+        hit = own.ray_cast(p.center + p.normal * 0.001, p.normal, 0.05)[0]
+        return hit is not None
+
+    near = lambda f: np.linalg.norm(col[f] - ref)  # noqa: E731
+    dark = lambda f: col[f].sum() < STRAP_DARK * ref.sum()  # noqa: E731
+    z = lambda f: me.polygons[f].center.z  # noqa: E731
+    islands = uv_islands(me, cand)
+    main = max(islands, key=len)
+    # on the face's own island only under the mouth (painted brows and lash lines are dark too)
+    chin = min(zs) + STRAP_CHIN * (max(zs) - min(zs))
+    cap, straps = [], [f for f in main if z(f) < chin and dark(f)]
+    for isl in islands:
+        if isl is main:
+            continue
+        if np.median([z(f) for f in isl]) > brow and np.median([near(f) for f in isl]) > SCALP_TONE:
+            cap += isl
+        # behind the head, or under the mouth and open to the outside: the mouth inside, lashes and lid lines are
+        # dark islands too
+        elif np.median([z(f) for f in isl]) < brow and np.mean([dark(f) for f in isl]) > 0.5 and (
+                np.median([me.polygons[f].center.y for f in isl]) > back
+                or (np.median([z(f) for f in isl]) < chin and np.mean([enclosed(f) for f in isl]) < 0.5)):
+            straps += isl
+    uv = me.uv_layers.active.data
+
+    def paint(fs, src):
+        at = sum((uv[i].uv for i in me.polygons[src].loop_indices), Vector((0, 0))) / me.polygons[src].loop_total
+        for f in fs:
+            me.polygons[f].material_index = me.polygons[src].material_index
+            for i in me.polygons[f].loop_indices:
+                uv[i].uv = at
+
+    # the scalp around a cap, darkest quarter (hair painted on it, else shaded skin): the patch reads as a close crop
+    ring = [f for f in set(cand) - set(cap) if z(f) > brow] or cand
+    ring = sorted(ring, key=lambda f: col[f].sum())[:max(1, len(ring) // 4)]
+    mid = np.median([col[f] for f in ring], axis=0)
+    paint(cap, min(ring, key=lambda f: np.linalg.norm(col[f] - mid)))
+    paint(straps, min(cand, key=near))
+    # loose straps (sharing no vertex with the rest) are dropped; what else stands off the scalp is laid down onto
+    # the base head, vertices shared with the rest staying where they are
+    moved = set(cap) | set(straps)
+    rest = {v for f in set(range(len(me.polygons))) - moved for v in me.polygons[f].vertices}
+    loose = set()
+    for isl in islands:
+        if set(isl) <= set(straps) and not rest & {v for f in isl for v in me.polygons[f].vertices}:
+            loose |= set(isl)
+    for v in {v for f in moved for v in me.polygons[f].vertices} - rest:
         co = me.vertices[v].co
-        hit, n, _, d = tree.find_nearest(co)
+        hit, n, _, _ = tree.find_nearest(co)
         if hit is not None and (co - hit).dot(n) > SCALP_LIFT:
             me.vertices[v].co = hit + n * SCALP_LIFT
-    print("SCALP faces repainted", len(off), "colour", np.round(col[best], 2))
-
+    print("SCALP cap faces", len(cap), "strap faces", len(straps), "dropped", len(loose))
+    return loose
 
 def main():
     (src_path, base_path, out_dir, name), kw = opts(sys.argv[sys.argv.index("--") + 1:])
@@ -775,14 +825,25 @@ def main():
     garment = kw.get("garment")
     skin_hex = None
     if garment:
-        if garment not in SLOTS:
-            raise SystemExit(f"--garment: one of {SLOTS}")
+        if garment not in (*SLOTS, "auto"):
+            raise SystemExit(f"--garment: one of {SLOTS} or auto")
         o = import_garment(src_path)
-        o.name = o.data.name = f"{name}_{garment}"
-        if "no_align" not in kw:
-            place_garment(o, garment, body, arm, skel, kw, warn)
         cloth, by_mat = [True] * len(o.data.polygons), {}
-        pieces = {garment: (o, fit(o, body, arm, max_tris, clearance))}
+        if garment == "auto":
+            if "no_align" not in kw:
+                raise SystemExit("--garment auto: the garment must already be in place (--no-align)")
+            slots = slots_of(o.data, cloth, regions_under(o, body), GARMENT_SLOT_OF_REGION)
+            if only:
+                slots = {k: f for k, f in slots.items() if k in only}
+            print("AUTO slots", {k: len(f) for k, f in slots.items()})
+            parts = {k: cut(o, f, f"{name}_{k}") for k, f in slots.items()}
+            bpy.data.objects.remove(o, do_unlink=True)
+        else:
+            o.name = o.data.name = f"{name}_{garment}"
+            if "no_align" not in kw:
+                place_garment(o, garment, body, arm, skel, kw, warn)
+            parts = {garment: o}
+        pieces = {k: (p, fit(p, body, arm, max_tris, clearance)) for k, p in parts.items()}
         os.makedirs(os.path.join(out_dir, "pieces"), exist_ok=True)
     else:
         pieces, cloth, by_mat, skin_hex = from_character(src_path, body, arm, src_skel, skel, name, out_dir, only, tol,
@@ -821,8 +882,14 @@ def from_character(src_path, body, arm, src_skel, skel, name, out_dir, only, tol
 
     os.makedirs(os.path.join(out_dir, "pieces"), exist_ok=True)
     pieces = {}
-    # brows and lashes found as "hair" belong to the face when the head is taken too
-    brows = slots.pop("hair") if "head" in kw and len(slots.get("hair", ())) < HAIR_FACES else []
+    # brows and lashes found as "hair" belong to the face when the head is taken too: by material when the source
+    # names them (the rest, a headset strap or a hair tie, is dropped), else small "hair" is taken for them
+    brows = []
+    if "head" in kw and 0 < len(slots.get("hair", ())) < HAIR_FACES:
+        hair = slots.pop("hair")
+        mats = [m.name.lower() if m else "" for m in fitted.data.materials]
+        named = [f for f in hair if any(w in mats[fitted.data.polygons[f].material_index] for w in ("brow", "lash"))]
+        brows = named or hair
     for slot, faces in sorted(slots.items()):
         o = cut(fitted, faces, f"{name}_{slot}")
         pieces[slot] = (o, fit(o, body, arm, max_tris, clearance))
@@ -835,7 +902,8 @@ def from_character(src_path, body, arm, src_skel, skel, name, out_dir, only, tol
                  and not any(w in mats[fitted.data.polygons[i].material_index] for w in OVERLAYS)] + list(brows)
         if faces:
             skin_hex = head_color(fitted.data, faces)
-            scalp_clear(fitted.data, faces, set(brows), body, skin_hex)
+            drop = scalp_clear(fitted.data, faces, set(brows), body, skin_hex)
+            faces = [f for f in faces if f not in drop]
             o = cut(fitted, faces, f"{name}_head")
             pieces["head"] = (o, fit(o, body, arm, max_tris, clearance, wrap=False))
         else:

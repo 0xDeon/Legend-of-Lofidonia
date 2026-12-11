@@ -2,10 +2,12 @@
 wearing the asset, posed the same way, the asset baked and written as a plain mesh GLB (no rig) for
 fit_outfit.py --garment SLOT --no-align.
 
-blender -b -P tools/blender/mpfb_asset.py -- BASE.glb male|female ASSET.mhclo OUT.glb [Hair|Clothes]
+blender -b -P tools/blender/mpfb_asset.py -- BASE.glb male|female ASSET.mhclo OUT.glb [Hair|Clothes] [own|target]
 
 ASSET.mhclo: an asset of the MakeHuman system assets (CC0), its .obj, .mhmat and textures beside it. Needs the
 MPFB extension. Prints how far the rebuilt body lies from BASE's body: it should be ~0.
+own (default): BASE's joints are the human's own (rebase_body.py --body, exo_base); target: the human was scaled and
+posed onto BASE's skeleton (eve_kit.make_body, eve_base).
 """
 import os
 import sys
@@ -21,6 +23,7 @@ import eve_kit  # noqa: E402
 args = sys.argv[sys.argv.index("--") + 1:]
 base, sex, mhclo, out = args[:4]
 kind = args[4] if len(args) > 4 else "Hair"
+joints = args[5] if len(args) > 5 else "own"
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=base)
@@ -40,8 +43,8 @@ for o in (human, asset):
     for m in o.modifiers:
         if m.type == "ARMATURE":
             m.use_deform_preserve_volume = False
-# BASE's joints are this human's own (rebase_body --body): posing onto them repeats the pose the body was baked in
-eve_kit.pose_to(rig, arm, own_joints=True)
+# posed as BASE's body was baked: onto its own joints (rebase_body --body) or onto BASE's skeleton (eve_kit)
+eve_kit.pose_to(rig, arm, own_joints=joints == "own")
 
 body = eve_kit.baked_copy(human, "check")
 body.data.transform(body.matrix_world)
@@ -68,9 +71,14 @@ bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
 img = nt.nodes.new("ShaderNodeTexImage")
 img.image = bpy.data.images.load(os.path.join(folder, tex))
 nt.links.new(img.outputs["Color"], bsdf.inputs["Base Color"])
-nt.links.new(img.outputs["Alpha"], bsdf.inputs["Alpha"])
 bsdf.inputs["Roughness"].default_value = 0.7
-mat.surface_render_method = "DITHERED"
+# alpha only where the texture has some (hair cards): an opaque garment exported as blended sorts its inner layers
+# (a shirt under a jacket, pocket linings) over its outer ones, and costs a transparent pass
+px = np.empty(img.image.size[0] * img.image.size[1] * 4, np.float32)
+img.image.pixels.foreach_get(px)
+if img.image.channels == 4 and float((px[3::4] < 0.5).mean()) > 0.001:
+    nt.links.new(img.outputs["Alpha"], bsdf.inputs["Alpha"])
+    mat.surface_render_method = "DITHERED"
 baked.data.materials.clear()
 baked.data.materials.append(mat)
 
