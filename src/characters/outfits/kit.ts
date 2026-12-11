@@ -26,8 +26,25 @@ export type OutfitPiece = {
 /** How a kit dresses its base body: a skin colour multiplied in, morph weights (body and pieces), eye glow. */
 export type BodyLook = { tint?: string; morphs?: Record<string, number>; eyes?: string };
 
-/** A set of pieces made for one base body: public/models/outfits/<kit>/outfit.json. */
-export type OutfitKit = { skeleton: string; base: string; body?: BodyLook; pieces: OutfitPiece[]; default: string[] };
+/** A named outfit: the clothing pieces worn together (head and hair stay as they are). */
+export type NamedOutfit = { id: string; name: string; pieces: string[] };
+
+/**
+ * A set of pieces made for one base body: public/models/outfits/<kit>/outfit.json. A wardrobe kit also names its
+ * outfits and pieces for the in-game wardrobe.
+ */
+export type OutfitKit = {
+  skeleton: string;
+  base: string;
+  body?: BodyLook;
+  pieces: OutfitPiece[];
+  default: string[];
+  outfits?: NamedOutfit[];
+  names?: Record<string, string>;
+};
+
+/** Slots a named outfit dresses: putting one on clears these, whatever it leaves out. */
+export const CLOTHING: readonly Slot[] = ['torso', 'legs', 'feet', 'hands', 'accessory'];
 
 const kits = new Map<string, Promise<OutfitKit>>();
 

@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gltfLoader } from '../../engine/gltf';
 import { createBodyMask, setMorphs, type BodyMask } from './bodyMask';
-import { loadKit, type OutfitKit, type OutfitPiece, type Slot } from './kit';
+import { CLOTHING, loadKit, SLOTS, type OutfitKit, type OutfitPiece, type Slot } from './kit';
 import { isShared, release, retain, sharedTexturesPlugin } from './sharedTextures';
 import { canonicalBone, expandRegions } from './skeletonMap';
 
@@ -100,6 +100,41 @@ export class OutfitManager {
   /** Same as equip: swapping is equipping into an occupied slot. */
   swap(piece: OutfitPiece | string) {
     return this.equip(piece);
+  }
+
+  /** Ids of the pieces worn, in slot order. */
+  loadout(): string[] {
+    return SLOTS.flatMap((s) => this.worn.get(s)?.piece.id ?? []);
+  }
+
+  /**
+   * Wear exactly these pieces (ids this character can wear; others are skipped): each slot takes its piece, slots
+   * none of them fill come off. Resolves once all show.
+   */
+  async wearAll(ids: Iterable<string>): Promise<void> {
+    const can = new Map(this.pieces.map((p) => [p.id, p]));
+    const bySlot = new Map<Slot, OutfitPiece>();
+    for (const id of ids) {
+      const p = can.get(id);
+      if (p) bySlot.set(p.slot, p);
+    }
+    for (const s of SLOTS) if (!bySlot.has(s)) this.unequip(s);
+    await Promise.all([...bySlot.values()].filter((p) => this.worn.get(p.slot)?.piece.id !== p.id || this.pending.has(p.slot)).map((p) => this.equip(p)));
+  }
+
+  /** Put on one of the kit's named outfits: its clothing replaces what is worn; head and hair stay. */
+  wearOutfit(id: string): Promise<void> {
+    const o = this.kit.outfits?.find((x) => x.id === id);
+    if (!o) return Promise.reject(new Error(`outfit: no outfit ${id}`));
+    const keep = this.loadout().filter((p) => !CLOTHING.includes(this.catalog.get(p)!.slot));
+    return this.wearAll([...keep, ...o.pieces]);
+  }
+
+  /** The named outfit worn now, if what is worn is exactly one (head and hair aside). */
+  outfitWorn(): string | null {
+    const clothes = this.loadout().filter((p) => CLOTHING.includes(this.catalog.get(p)!.slot)).sort();
+    const o = this.kit.outfits?.find((x) => [...x.pieces].sort().join() === clothes.join());
+    return o?.id ?? null;
   }
 
   dispose() {
