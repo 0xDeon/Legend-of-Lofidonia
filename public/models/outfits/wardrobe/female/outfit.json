@@ -1,0 +1,156 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "pieces": [
+    "../../eve/pieces/eve_belt.json",
+    "../../eve/pieces/eve_boots.json",
+    "../../eve/pieces/eve_hair.json",
+    "../../eve/pieces/eve_gloves.json",
+    "../../eve/pieces/eve_head.json",
+    "../../eve/pieces/eve_skirt_tights.json",
+    "../../eve/pieces/eve_jacket.json",
+    "../../maria/pieces/maria_feet.json",
+    "../../maria/pieces/maria_hair.json",
+    "../../maria/pieces/maria_hands.json",
+    "../../maria/pieces/maria_legs.json",
+    "../../maria/pieces/maria_torso.json",
+    "../../kachujin/pieces/kachujin_feet.json",
+    "../../kachujin/pieces/kachujin_hair.json",
+    "../../kachujin/pieces/kachujin_hands.json",
+    "../../kachujin/pieces/kachujin_legs.json",
+    "../../kachujin/pieces/kachujin_torso.json",
+    "../../exo/pieces/exo_feet.json",
+    "../../exo/pieces/exo_hair.json",
+    "../../exo/pieces/exo_hands.json",
+    "../../exo/pieces/exo_legs.json",
+    "../../exo/pieces/exo_torso.json",
+    "../../mh/female/denim/pieces/mh_denim_f_torso.json",
+    "../../mh/female/denim/pieces/mh_denim_f_legs.json",
+    "../../mh/female/parka/pieces/mh_parka_f_torso.json",
+    "../../mh/female/suit/pieces/mh_suit_f_legs.json",
+    "../../mh/female/suit/pieces/mh_suit_f_torso.json",
+    "../../mh/female/skirt/pieces/mh_skirt_f_legs.json",
+    "../../mh/female/boots/pieces/mh_boots_f_feet.json",
+    "../../mh/female/oxfords/pieces/mh_oxfords_f_feet.json"
+  ],
+  "default": [
+    "eve_belt",
+    "eve_boots",
+    "eve_hair",
+    "eve_gloves",
+    "eve_head",
+    "eve_skirt_tights",
+    "eve_jacket"
+  ],
+  "outfits": [
+    {
+      "id": "wanderer",
+      "name": "Wanderer",
+      "pieces": [
+        "eve_belt",
+        "eve_boots",
+        "eve_gloves",
+        "eve_skirt_tights",
+        "eve_jacket"
+      ]
+    },
+    {
+      "id": "exo",
+      "name": "Exo Suit",
+      "pieces": [
+        "exo_feet",
+        "exo_hands",
+        "exo_legs",
+        "exo_torso"
+      ]
+    },
+    {
+      "id": "maria",
+      "name": "Mercenary",
+      "pieces": [
+        "maria_feet",
+        "maria_hands",
+        "maria_legs",
+        "maria_torso"
+      ]
+    },
+    {
+      "id": "kachujin",
+      "name": "Samurai",
+      "pieces": [
+        "kachujin_feet",
+        "kachujin_hands",
+        "kachujin_legs",
+        "kachujin_torso"
+      ]
+    },
+    {
+      "id": "casual",
+      "name": "Casual",
+      "pieces": [
+        "mh_denim_f_torso",
+        "mh_denim_f_legs",
+        "mh_boots_f_feet"
+      ]
+    },
+    {
+      "id": "rugged",
+      "name": "Rugged",
+      "pieces": [
+        "mh_parka_f_torso",
+        "mh_denim_f_legs",
+        "mh_boots_f_feet"
+      ]
+    },
+    {
+      "id": "formal",
+      "name": "Formal",
+      "pieces": [
+        "mh_suit_f_torso",
+        "mh_suit_f_legs",
+        "mh_oxfords_f_feet"
+      ]
+    },
+    {
+      "id": "town",
+      "name": "Town",
+      "pieces": [
+        "mh_denim_f_torso",
+        "mh_skirt_f_legs",
+        "mh_oxfords_f_feet"
+      ]
+    }
+  ],
+  "names": {
+    "mh_denim_f_torso": "Denim shirt",
+    "mh_denim_f_legs": "Jeans",
+    "mh_parka_f_torso": "Parka",
+    "mh_suit_f_torso": "Suit jacket",
+    "mh_suit_f_legs": "Suit trousers",
+    "mh_skirt_f_legs": "Pencil skirt",
+    "mh_boots_f_feet": "Work boots",
+    "mh_oxfords_f_feet": "Oxford shoes",
+    "eve_jacket": "Wanderer jacket",
+    "eve_skirt_tights": "Skirt and tights",
+    "eve_boots": "Wanderer boots",
+    "eve_gloves": "Wanderer gloves",
+    "eve_belt": "Belt",
+    "eve_head": "Eve",
+    "eve_hair": "Eve's hair",
+    "exo_feet": "Exo Suit boots",
+    "exo_hair": "Exo Suit hair",
+    "exo_hands": "Exo Suit gloves",
+    "exo_legs": "Exo Suit trousers",
+    "exo_torso": "Exo Suit top",
+    "maria_feet": "Mercenary boots",
+    "maria_hair": "Mercenary hair",
+    "maria_hands": "Mercenary gloves",
+    "maria_legs": "Mercenary trousers",
+    "maria_torso": "Mercenary top",
+    "kachujin_feet": "Samurai boots",
+    "kachujin_hair": "Samurai hair",
+    "kachujin_hands": "Samurai gloves",
+    "kachujin_legs": "Samurai trousers",
+    "kachujin_torso": "Samurai top"
+  }
+}

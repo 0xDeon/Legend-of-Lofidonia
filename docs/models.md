@@ -15,6 +15,15 @@ Clip names containing `idle`, `walk`, `run`, `attack` (or punch/slash/swipe/stri
 | Embertail | embertail.glb | Khronos glTF Sample Assets "Fox": model by PixelMannen (CC0), rigging and animation by @tomkranis (CC-BY 4.0), conversion by @AsoboStudio and @scurest | CC0 + CC-BY 4.0 |
 | Cogling | cogling.glb, placeholder.glb | three.js "RobotExpressive" by Tomás Laulhé (CC0), modifications by Don McCurdy | CC0 |
 | Outfit hair | outfits/on_exo/mpfb_short02, mpfb_short04 | MakeHuman system assets "short02", "short04", fitted by `tools/blender/mpfb_asset.py` | CC0 |
+| Outfit clothing | outfits/mh/{female,male}/{denim,parka,suit,skirt,boots,oxfords} | MakeHuman system assets "male_casualsuit01", "male_casualsuit05", "male_elegantsuit01", "female_elegantsuit01", "shoes03", "shoes04", fitted by `tools/build_mh_outfits.sh` | CC0 |
+
+## MakeHuman outfits
+
+Clothing and hair come only from the MakeHuman system asset pack (CC0), fetched by `tools/fetch_mh_assets.py`; community
+assets carry other licenses and are not used. `tools/build_mh_outfits.sh` fits each asset on the MPFB human of each base
+body (`tools/blender/mpfb_asset.py`), then splits it into slot pieces with `tools/fit_outfit.py --garment auto|feet
+--no-align`. `tools/build_wardrobes.py` lists every piece fitted to a body, its named outfits and piece names in
+`public/models/outfits/wardrobe/{female,male}/outfit.json` (the in-game wardrobe, `?kits=1`).
 
 ## Regenerating the Blender creatures
 
