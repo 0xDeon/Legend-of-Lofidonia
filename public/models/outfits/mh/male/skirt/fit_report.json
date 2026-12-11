@@ -1,0 +1,40 @@
+{
+ "source": "female_elegantsuit01_male.glb",
+ "base": "/models/chars/exo_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 4192,
+ "materials": {},
+ "pieces": {
+  "mh_skirt_m_legs": {
+   "id": "mh_skirt_m_legs",
+   "slot": "legs",
+   "glb": "mh_skirt_m_legs.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [],
+   "tris": 728,
+   "covers": [
+    "hips"
+   ],
+   "source_tris": 728,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.576,
+    "legs_lower": 0.0,
+    "legs_upper": 0.454,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/female_elegantsuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

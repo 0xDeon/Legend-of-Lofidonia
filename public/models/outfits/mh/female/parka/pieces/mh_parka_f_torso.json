@@ -1,0 +1,16 @@
+{
+  "id": "mh_parka_f_torso",
+  "slot": "torso",
+  "glb": "mh_parka_f_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "arms_lower",
+    "arms_upper"
+  ],
+  "tris": 5761,
+  "covers": [
+    "hips",
+    "torso"
+  ]
+}

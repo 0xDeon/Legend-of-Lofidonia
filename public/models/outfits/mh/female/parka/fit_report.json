@@ -1,0 +1,44 @@
+{
+ "source": "male_casualsuit05_female.glb",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 5996,
+ "materials": {},
+ "pieces": {
+  "mh_parka_f_torso": {
+   "id": "mh_parka_f_torso",
+   "slot": "torso",
+   "glb": "mh_parka_f_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "arms_lower",
+    "arms_upper"
+   ],
+   "tris": 5761,
+   "covers": [
+    "hips",
+    "torso"
+   ],
+   "source_tris": 4052,
+   "coverage": {
+    "arms_lower": 0.955,
+    "arms_upper": 0.988,
+    "feet": 0.0,
+    "hands": 0.012,
+    "head": 0.001,
+    "hips": 0.72,
+    "legs_lower": 0.0,
+    "legs_upper": 0.128,
+    "neck": 0.402,
+    "torso": 0.891
+   },
+   "images": [
+    "textures/male_casualsuit05_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

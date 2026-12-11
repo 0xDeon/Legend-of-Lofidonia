@@ -1,0 +1,75 @@
+{
+ "source": "male_casualsuit01_male.glb",
+ "base": "/models/chars/exo_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 16672,
+ "materials": {},
+ "pieces": {
+  "mh_denim_m_torso": {
+   "id": "mh_denim_m_torso",
+   "slot": "torso",
+   "glb": "mh_denim_m_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "arms_lower",
+    "arms_upper"
+   ],
+   "tris": 8352,
+   "covers": [
+    "torso"
+   ],
+   "source_tris": 8012,
+   "coverage": {
+    "arms_lower": 0.934,
+    "arms_upper": 0.995,
+    "feet": 0.0,
+    "hands": 0.004,
+    "head": 0.002,
+    "hips": 0.396,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.364,
+    "torso": 0.856
+   },
+   "images": [
+    "textures/male_casualsuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  },
+  "mh_denim_m_legs": {
+   "id": "mh_denim_m_legs",
+   "slot": "legs",
+   "glb": "mh_denim_m_legs.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "legs_lower",
+    "legs_upper"
+   ],
+   "tris": 8660,
+   "covers": [
+    "hips"
+   ],
+   "source_tris": 8660,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.005,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.576,
+    "legs_lower": 0.919,
+    "legs_upper": 0.955,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/male_casualsuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

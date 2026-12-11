@@ -1,0 +1,15 @@
+{
+  "id": "mh_denim_m_legs",
+  "slot": "legs",
+  "glb": "mh_denim_m_legs.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [
+    "legs_lower",
+    "legs_upper"
+  ],
+  "tris": 8660,
+  "covers": [
+    "hips"
+  ]
+}

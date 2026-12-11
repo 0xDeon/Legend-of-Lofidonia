@@ -1,0 +1,44 @@
+{
+ "source": "male_casualsuit05_male.glb",
+ "base": "/models/chars/exo_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 5996,
+ "materials": {},
+ "pieces": {
+  "mh_parka_m_torso": {
+   "id": "mh_parka_m_torso",
+   "slot": "torso",
+   "glb": "mh_parka_m_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "arms_lower",
+    "arms_upper"
+   ],
+   "tris": 4250,
+   "covers": [
+    "hips",
+    "torso"
+   ],
+   "source_tris": 4052,
+   "coverage": {
+    "arms_lower": 0.961,
+    "arms_upper": 0.995,
+    "feet": 0.0,
+    "hands": 0.011,
+    "head": 0.003,
+    "hips": 0.648,
+    "legs_lower": 0.0,
+    "legs_upper": 0.101,
+    "neck": 0.388,
+    "torso": 0.796
+   },
+   "images": [
+    "textures/male_casualsuit05_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

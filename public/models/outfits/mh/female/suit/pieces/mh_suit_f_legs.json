@@ -1,0 +1,15 @@
+{
+  "id": "mh_suit_f_legs",
+  "slot": "legs",
+  "glb": "mh_suit_f_legs.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "legs_lower",
+    "legs_upper"
+  ],
+  "tris": 3238,
+  "covers": [
+    "hips"
+  ]
+}

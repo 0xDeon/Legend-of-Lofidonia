@@ -1,0 +1,12 @@
+{
+  "id": "mh_skirt_m_legs",
+  "slot": "legs",
+  "glb": "mh_skirt_m_legs.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [],
+  "tris": 728,
+  "covers": [
+    "hips"
+  ]
+}

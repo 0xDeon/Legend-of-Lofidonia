@@ -1,0 +1,17 @@
+{
+  "id": "mh_suit_f_torso",
+  "slot": "torso",
+  "glb": "mh_suit_f_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "arms_lower",
+    "arms_upper",
+    "torso"
+  ],
+  "tris": 13963,
+  "covers": [
+    "hips",
+    "neck"
+  ]
+}
