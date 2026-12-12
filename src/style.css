@@ -1129,3 +1129,67 @@ button.wallet:focus-visible { outline: 2px solid var(--gold); outline-offset: 4p
 @media (prefers-reduced-motion: reduce) {
   .spell-slot.is-active { animation: none; box-shadow: 0 0 12px 3px var(--c); }
 }
+
+/* ---- menu polish: a shade behind the tab bar, a gold underline on the open tab, a lift on hover */
+.menu::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 120px;
+  background: linear-gradient(180deg, rgba(8, 11, 30, 0.55), rgba(8, 11, 30, 0));
+  pointer-events: none;
+}
+.tab { transition: transform 0.12s ease, color 0.12s ease; }
+.tab:hover:not(:disabled):not([aria-current='true']) { transform: translateY(2px); }
+.tab::after {
+  content: '';
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  bottom: 9px;
+  height: 2px;
+  background: var(--gold);
+  transform: scaleX(0);
+  transition: transform 0.15s ease;
+}
+.tab:hover:not(:disabled):not([aria-current='true'])::after { transform: scaleX(1); }
+.home-name { font-size: clamp(2.5rem, 5vw, 4rem); text-shadow: 0 0 24px color-mix(in srgb, var(--theme) 60%, transparent), 0 4px 18px rgba(0, 0, 0, 0.45); }
+
+/* Locker: the hero card scrolls, with Info / Outfit / Gear tabs in the tab bar's slant */
+.hero-detail { top: 104px; bottom: 56px; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; }
+.hd-tabs { display: flex; gap: 0.25rem; margin: 0.875rem 0 1rem; }
+.hd-tabs button {
+  position: relative;
+  flex: 1;
+  padding: 0.45rem 0;
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  isolation: isolate;
+}
+.hd-tabs button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--steel);
+  transform: skewX(-20deg);
+}
+.hd-tabs button:hover::before { background: var(--steel-hi); }
+.hd-tabs button[aria-selected='true'] { color: var(--gold-ink); }
+.hd-tabs button[aria-selected='true']::before { background: var(--gold); }
+.hd-tabs button[hidden] { display: none; }
+.hd-sub[hidden] { display: none; }
+.hd-sub .sp-lore:first-child { margin-top: 0; }
+.hd-sub .emote-btn { margin-top: 0; }
+.hero-detail .emote-grid { max-height: none; }
+
+/* the outfit picker (the in-game wardrobe) set into the Locker card */
+.hd-outfit .wardrobe { position: static; transform: none; width: auto; padding: 0; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; clip-path: none; }
+.hd-outfit .wardrobe > p,
+.hd-outfit .wardrobe small { display: none; }
+.hd-outfit .wardrobe h3 { color: var(--text-soft); opacity: 1; }
+.hd-outfit .wardrobe-outfits button { clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); padding-left: 1rem; }
+.hd-outfit .wardrobe.is-busy { opacity: 0.75; }

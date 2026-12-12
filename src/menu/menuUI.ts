@@ -1,11 +1,12 @@
-import { WEAPONS, WEAPON_INFO } from '../game/weapons';
-import { EMOTES } from '../data/roster';
-import { gamepad } from '../game/gamepad';
-import type { Skin, Species, Stats } from '../data/types';
-import { CHAPTERS } from '../data/chapters';
-import { graphicsPanel } from './graphicsPanel';
+import { WEAPONS, WEAPON_INFO } from "../game/weapons";
+import { EMOTES } from "../data/roster";
+import { gamepad } from "../game/gamepad";
+import type { Skin, Species, Stats } from "../data/types";
+import { CHAPTERS } from "../data/chapters";
+import { graphicsPanel } from "./graphicsPanel";
 
-export type Tab = 'home' | 'chapters' | 'character' | 'party' | 'store' | 'online' | 'options';
+export type Tab =
+  "home" | "chapters" | "character" | "party" | "store" | "online" | "options";
 
 export type MenuHandlers = {
   tab(t: Tab): void;
@@ -21,13 +22,17 @@ export type MenuHandlers = {
 };
 
 const STAT_LABELS: [keyof Stats, string][] = [
-  ['hp', 'Stamina'],
-  ['atk', 'Power'],
-  ['def', 'Guard'],
-  ['spd', 'Speed'],
+  ["hp", "Stamina"],
+  ["atk", "Power"],
+  ["def", "Guard"],
+  ["spd", "Speed"],
 ];
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!,
+  );
 
 const EMBLEM = `<svg viewBox="0 0 64 64" aria-hidden="true">
   <path d="M32 6 L41 28 L32 60 L23 28 Z" fill="currentColor" opacity=".9"/>
@@ -49,19 +54,19 @@ export function createMenuUI(
   canContinue: boolean,
   h: MenuHandlers,
 ) {
-  const el = document.createElement('div');
-  el.className = 'menu';
+  const el = document.createElement("div");
+  el.className = "menu";
   el.innerHTML = `
     <nav class="topbar" aria-label="Main menu">
       <div class="tabs tabs-left">
         <button class="tab" data-tab="home" type="button">New game</button>
-        <button class="tab" data-act="continue" type="button" ${canContinue ? '' : 'disabled'}>Continue</button>
+        <button class="tab" data-act="continue" type="button" ${canContinue ? "" : "disabled"}>Continue</button>
         <button class="tab" data-tab="chapters" type="button">Chapters</button>
       </div>
       <div class="emblem">${EMBLEM}</div>
       <div class="tabs tabs-right">
-        <button class="tab" data-tab="character" type="button">Hero</button>
-        <button class="tab" data-tab="party" type="button"${companions.length ? '' : ' hidden'}>Party</button>
+        <button class="tab" data-tab="character" type="button">Locker</button>
+        <button class="tab" data-tab="party" type="button"${companions.length ? "" : " hidden"}>Party</button>
         <button class="tab" data-tab="store" type="button">Store</button>
         <button class="tab" data-tab="online" type="button">Multiplayer<span class="tab-badge" hidden></span></button>
       </div>
@@ -95,32 +100,44 @@ export function createMenuUI(
           (s, i) => `${
             s.family && s.family !== roster[i - 1]?.family
               ? `<li class="family-head" style="--theme:${s.theme}">${esc(s.family)}</li>`
-              : ''
+              : ""
           }<li><button class="hero-card" type="button" data-i="${i}" style="--theme:${s.theme}" aria-label="${esc(s.name)}">
             <img src="/portraits/${s.id}.png" alt="" loading="lazy" onerror="this.remove()" />
             <span class="hc-name">${esc(s.name)}</span>
           </button></li>`,
         )
-        .join('')}</ol>
+        .join("")}</ol>
     </aside>
 
     <aside class="hero-detail" aria-live="polite">
       <p class="hd-family"></p>
       <h2 class="hd-name"></h2>
-      <p class="sp-lore"></p>
-      <dl class="sp-stats"></dl>
-      <div class="sp-ability-box"><h3></h3><p></p></div>
-      <button class="emote-btn" type="button">Emote <span class="emote-name"></span></button>
-      <div class="weapon-grid" role="radiogroup" aria-label="Weapon">${WEAPONS.map(
-        (w) => `<button type="button" role="radio" data-weapon="${w}" aria-checked="false">${WEAPON_INFO[w].label}</button>`,
-      ).join('')}</div>
-      <div class="emote-grid" aria-label="Emotes">${EMOTES.map(
-        (e) => `<button type="button" data-emote="${e}">${e.replace(/([a-z])([A-Z])/g, '$1 $2')}</button>`,
-      ).join('')}</div>
-      <div class="sp-skins">
-        <span class="sp-skins-label">Skin <strong></strong></span>
-        <div class="swatches" role="radiogroup" aria-label="Skin"></div>
+      <div class="hd-tabs" role="tablist" aria-label="Hero">
+        <button type="button" role="tab" data-sub="info">Info</button>
+        <button type="button" role="tab" data-sub="outfit">Outfit</button>
+        <button type="button" role="tab" data-sub="gear">Gear</button>
       </div>
+      <section class="hd-sub" data-sub="info">
+        <p class="sp-lore"></p>
+        <dl class="sp-stats"></dl>
+        <div class="sp-ability-box"><h3></h3><p></p></div>
+        <div class="sp-skins">
+          <span class="sp-skins-label">Skin <strong></strong></span>
+          <div class="swatches" role="radiogroup" aria-label="Skin"></div>
+        </div>
+      </section>
+      <section class="hd-sub hd-outfit" data-sub="outfit"></section>
+      <section class="hd-sub" data-sub="gear">
+        <button class="emote-btn" type="button">Emote <span class="emote-name"></span></button>
+        <div class="weapon-grid" role="radiogroup" aria-label="Weapon">${WEAPONS.map(
+          (w) =>
+            `<button type="button" role="radio" data-weapon="${w}" aria-checked="false">${WEAPON_INFO[w].label}</button>`,
+        ).join("")}</div>
+        <div class="emote-grid" aria-label="Emotes">${EMOTES.map(
+          (e) =>
+            `<button type="button" data-emote="${e}">${e.replace(/([a-z])([A-Z])/g, "$1 $2")}</button>`,
+        ).join("")}</div>
+      </section>
     </aside>
 
     <aside class="panel" data-panel="party" aria-label="Party">
@@ -135,7 +152,7 @@ export function createMenuUI(
             <p class="pc-ability"><strong>${esc(c.ability.name)}</strong> ${esc(c.ability.description)}</p>
           </li>`,
         )
-        .join('')}</ol>
+        .join("")}</ol>
     </aside>
 
     <aside class="panel" data-panel="online" aria-label="Online">
@@ -146,11 +163,11 @@ export function createMenuUI(
     <aside class="panel" data-panel="chapters" aria-label="Chapters">
       <h2 class="panel-title">Chapters</h2>
       <ol class="chapters">${CHAPTERS.map(
-        (c, i) => `<li class="${c.unlocked ? '' : 'locked'}">
+        (c, i) => `<li class="${c.unlocked ? "" : "locked"}">
           <span class="ch-no">${i + 1}</span>
-          <div><strong>${esc(c.title)}</strong><p>${esc(c.unlocked ? c.blurb : 'Locked. Finish the previous chapter.')}</p></div>
+          <div><strong>${esc(c.title)}</strong><p>${esc(c.unlocked ? c.blurb : "Locked. Finish the previous chapter.")}</p></div>
         </li>`,
-      ).join('')}</ol>
+      ).join("")}</ol>
     </aside>
 
     <aside class="panel" data-panel="store" aria-label="Store">
@@ -176,132 +193,209 @@ export function createMenuUI(
   el.querySelector('[data-panel="options"] .panel-title')?.after(gfx.el);
 
   const q = <T extends Element>(s: string) => el.querySelector(s) as T;
-  const homeName = q<HTMLElement>('.home-name');
-  const homeSpecies = q<HTMLElement>('.home-species');
-  const homeParty = q<HTMLElement>('.home-party');
-  const lore = q<HTMLElement>('.sp-lore');
-  const stats = q<HTMLElement>('.sp-stats');
-  const abilityName = q<HTMLElement>('.sp-ability-box h3');
-  const abilityDesc = q<HTMLElement>('.sp-ability-box p');
-  const skinName = q<HTMLElement>('.sp-skins-label strong');
-  const swatches = q<HTMLElement>('.swatches');
-  const speciesButtons = [...el.querySelectorAll<HTMLButtonElement>('.species-list button')];
-  const tabButtons = [...el.querySelectorAll<HTMLButtonElement>('[data-tab]')];
-  const order: Tab[] = (['home', 'chapters', 'character', 'party', 'store', 'options'] as Tab[]).filter((t) => t !== 'party' || companions.length > 0);
-  const partyCount = q<HTMLElement>('.party-count');
-  const partyButtons = [...el.querySelectorAll<HTMLButtonElement>('.pc-toggle')];
-  partyButtons.forEach((b) => b.addEventListener('click', () => h.toggleCompanion(b.dataset.id!)));
-  let tab: Tab = 'home';
+  const homeName = q<HTMLElement>(".home-name");
+  const homeSpecies = q<HTMLElement>(".home-species");
+  const homeParty = q<HTMLElement>(".home-party");
+  const lore = q<HTMLElement>(".sp-lore");
+  const stats = q<HTMLElement>(".sp-stats");
+  const abilityName = q<HTMLElement>(".sp-ability-box h3");
+  const abilityDesc = q<HTMLElement>(".sp-ability-box p");
+  const skinName = q<HTMLElement>(".sp-skins-label strong");
+  const swatches = q<HTMLElement>(".swatches");
+  const speciesButtons = [
+    ...el.querySelectorAll<HTMLButtonElement>(".species-list button"),
+  ];
+  const tabButtons = [...el.querySelectorAll<HTMLButtonElement>("[data-tab]")];
+  const order: Tab[] = (
+    ["home", "chapters", "character", "party", "store", "options"] as Tab[]
+  ).filter((t) => t !== "party" || companions.length > 0);
+  const partyCount = q<HTMLElement>(".party-count");
+  const partyButtons = [
+    ...el.querySelectorAll<HTMLButtonElement>(".pc-toggle"),
+  ];
+  partyButtons.forEach((b) =>
+    b.addEventListener("click", () => h.toggleCompanion(b.dataset.id!)),
+  );
+  let tab: Tab = "home";
 
-  tabButtons.forEach((b) => b.addEventListener('click', () => h.tab(b.dataset.tab as Tab)));
-  q<HTMLButtonElement>('[data-act="continue"]').addEventListener('click', () => h.continueGame());
-  q<HTMLButtonElement>('.begin').addEventListener('click', () => h.begin());
-  q<HTMLButtonElement>('.emote-btn').addEventListener('click', () => h.emote());
-  q<HTMLElement>('.weapon-grid').addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-weapon]');
+  tabButtons.forEach((b) =>
+    b.addEventListener("click", () => h.tab(b.dataset.tab as Tab)),
+  );
+  const subButtons = [
+    ...el.querySelectorAll<HTMLButtonElement>(".hd-tabs button"),
+  ];
+  let sub = "info";
+  function setSub(name: string) {
+    sub = name;
+    subButtons.forEach((b) =>
+      b.setAttribute("aria-selected", String(b.dataset.sub === name)),
+    );
+    el.querySelectorAll<HTMLElement>(".hd-sub").forEach(
+      (x) => (x.hidden = x.dataset.sub !== name),
+    );
+  }
+  subButtons.forEach((b) =>
+    b.addEventListener("click", () => setSub(b.dataset.sub!)),
+  );
+  setSub("info");
+  const outfitTab = subButtons.find((b) => b.dataset.sub === "outfit")!;
+  q<HTMLButtonElement>('[data-act="continue"]').addEventListener("click", () =>
+    h.continueGame(),
+  );
+  q<HTMLButtonElement>(".begin").addEventListener("click", () => h.begin());
+  q<HTMLButtonElement>(".emote-btn").addEventListener("click", () => h.emote());
+  q<HTMLElement>(".weapon-grid").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>(
+      "button[data-weapon]",
+    );
     if (b) h.weapon(b.dataset.weapon!);
   });
-  q<HTMLElement>('.emote-grid').addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-emote]');
+  q<HTMLElement>(".emote-grid").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>(
+      "button[data-emote]",
+    );
     if (b) h.emote(b.dataset.emote);
   });
-  speciesButtons.forEach((b) => b.addEventListener('click', () => h.pickSpecies(Number(b.dataset.i))));
-  swatches.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-i]');
+  speciesButtons.forEach((b) =>
+    b.addEventListener("click", () => h.pickSpecies(Number(b.dataset.i))),
+  );
+  swatches.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>(
+      "button[data-i]",
+    );
     if (b) h.pickSkin(Number(b.dataset.i));
   });
 
   function onKey(e: KeyboardEvent) {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement
+    )
+      return;
     const k = e.key.toLowerCase();
-    if (k === 'q' || k === 'e') {
+    if (k === "q" || k === "e") {
       const i = order.indexOf(tab);
-      h.tab(order[(i + (k === 'e' ? 1 : -1) + order.length) % order.length]);
-    } else if (k === 'arrowup' || k === 'w' || k === 'arrowleft' || k === 'a') {
-      if (k === 'arrowup' || k === 'w') h.species(-1);
+      h.tab(order[(i + (k === "e" ? 1 : -1) + order.length) % order.length]);
+    } else if (k === "arrowup" || k === "w" || k === "arrowleft" || k === "a") {
+      if (k === "arrowup" || k === "w") h.species(-1);
       else h.skin(-1);
-    } else if (k === 'arrowdown' || k === 's' || k === 'arrowright' || k === 'd') {
-      if (k === 'arrowdown' || k === 's') h.species(1);
+    } else if (
+      k === "arrowdown" ||
+      k === "s" ||
+      k === "arrowright" ||
+      k === "d"
+    ) {
+      if (k === "arrowdown" || k === "s") h.species(1);
       else h.skin(1);
-    } else if (k === 'enter' && !(e.target instanceof HTMLButtonElement)) h.begin();
-    else if (k === 'escape') h.tab('home');
+    } else if (k === "enter" && !(e.target instanceof HTMLButtonElement))
+      h.begin();
+    else if (k === "escape") h.tab("home");
     else return;
     e.preventDefault();
   }
-  window.addEventListener('keydown', onKey);
+  window.addEventListener("keydown", onKey);
 
   const offPad = gamepad.onPress((b) => {
     const i = order.indexOf(tab);
-    if (b === 'lb' || b === 'rb') h.tab(order[(i + (b === 'rb' ? 1 : -1) + order.length) % order.length]);
-    else if (b === 'up' || b === 'down') h.species(b === 'up' ? -1 : 1);
-    else if (b === 'left' || b === 'right') h.skin(b === 'left' ? -1 : 1);
-    else if (b === 'south' || b === 'start') h.begin();
-    else if (b === 'east') h.tab('home');
+    if (b === "lb" || b === "rb")
+      h.tab(order[(i + (b === "rb" ? 1 : -1) + order.length) % order.length]);
+    else if (b === "up" || b === "down") h.species(b === "up" ? -1 : 1);
+    else if (b === "left" || b === "right") h.skin(b === "left" ? -1 : 1);
+    else if (b === "south" || b === "start") h.begin();
+    else if (b === "east") h.tab("home");
   });
 
   function setTab(t: Tab) {
     tab = t;
     el.dataset.tab = t;
-    el.querySelectorAll<HTMLButtonElement>('.tab[data-tab]').forEach((b) =>
-      b.setAttribute('aria-current', String(b.dataset.tab === t)),
+    el.querySelectorAll<HTMLButtonElement>(".tab[data-tab]").forEach((b) =>
+      b.setAttribute("aria-current", String(b.dataset.tab === t)),
     );
   }
-  setTab('home');
+  setTab("home");
 
-  function render(species: Species, skin: Skin, speciesIndex: number, skinIndex: number, owned: ReadonlySet<string> = new Set()) {
+  function render(
+    species: Species,
+    skin: Skin,
+    speciesIndex: number,
+    skinIndex: number,
+    owned: ReadonlySet<string> = new Set(),
+  ) {
     const locked = (k: Skin) => !!k.item && !owned.has(k.item);
-    el.style.setProperty('--theme', species.theme);
+    el.style.setProperty("--theme", species.theme);
     homeName.textContent = species.name;
     homeSpecies.textContent = `${skin.name} skin  /  ${species.ability.name}`;
     lore.textContent = species.lore;
-    q<HTMLElement>('.emote-name').textContent = species.emote ? `/ ${species.emote.replace(/([a-z])([A-Z])/g, '$1 $2')}` : '';
-    q<HTMLElement>('.hd-name').textContent = species.name;
-    q<HTMLElement>('.hd-family').textContent = species.family ?? '';
+    q<HTMLElement>(".emote-name").textContent = species.emote
+      ? `/ ${species.emote.replace(/([a-z])([A-Z])/g, "$1 $2")}`
+      : "";
+    q<HTMLElement>(".hd-name").textContent = species.name;
+    q<HTMLElement>(".hd-family").textContent = species.family ?? "";
     abilityName.textContent = species.ability.name;
     abilityDesc.textContent = species.ability.description;
-    skinName.textContent = locked(skin) ? `${skin.name}, ${skin.lofi ? `${skin.lofi} LOFI` : `${skin.shards} Shards`} in the Store` : skin.name;
+    skinName.textContent = locked(skin)
+      ? `${skin.name}, ${skin.lofi ? `${skin.lofi} LOFI` : `${skin.shards} Shards`} in the Store`
+      : skin.name;
     stats.innerHTML = STAT_LABELS.map(
       ([key, label]) =>
         `<div class="stat"><dt>${label}</dt><dd><span class="bar" style="--v:${species.stats[key]}"></span></dd></div>`,
-    ).join('');
+    ).join("");
     swatches.innerHTML = species.skins
       .map(
-        (s, i) => `<button type="button" role="radio" data-i="${i}" aria-checked="${i === skinIndex}"${locked(s) ? ' class="is-locked"' : ''}
+        (
+          s,
+          i,
+        ) => `<button type="button" role="radio" data-i="${i}" aria-checked="${i === skinIndex}"${locked(s) ? ' class="is-locked"' : ""}
           aria-label="${esc(locked(s) ? `${s.name}, not owned` : s.name)}" style="--a:${s.swatch[0]};--b:${s.swatch[1]}"></button>`,
       )
-      .join('');
-    speciesButtons.forEach((b, i) => b.setAttribute('aria-current', String(i === speciesIndex)));
+      .join("");
+    speciesButtons.forEach((b, i) =>
+      b.setAttribute("aria-current", String(i === speciesIndex)),
+    );
   }
 
   function renderParty(party: string[]) {
     partyCount.textContent = `${party.length} of ${maxParty} companions chosen. They follow your hero into battle.`;
     partyButtons.forEach((b) => {
       const on = party.includes(b.dataset.id!);
-      b.setAttribute('aria-pressed', String(on));
-      b.textContent = on ? 'In party' : 'Add to party';
-      b.closest('li')!.classList.toggle('is-in', on);
+      b.setAttribute("aria-pressed", String(on));
+      b.textContent = on ? "In party" : "Add to party";
+      b.closest("li")!.classList.toggle("is-in", on);
     });
-    const names = party.map((id) => companions.find((c) => c.id === id)?.name).filter(Boolean);
-    homeParty.textContent = names.length ? `With ${names.join(' and ')}` : 'Travelling alone';
+    const names = party
+      .map((id) => companions.find((c) => c.id === id)?.name)
+      .filter(Boolean);
+    homeParty.textContent = names.length
+      ? `With ${names.join(" and ")}`
+      : "Travelling alone";
   }
 
   function renderWeapon(w: string) {
-    el.querySelectorAll<HTMLButtonElement>('.weapon-grid button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.weapon === w)));
+    el.querySelectorAll<HTMLButtonElement>(".weapon-grid button").forEach((b) =>
+      b.setAttribute("aria-checked", String(b.dataset.weapon === w)),
+    );
   }
 
-  const badgeEl = q<HTMLElement>('.tab-badge');
+  const badgeEl = q<HTMLElement>(".tab-badge");
   return {
     render,
     renderWeapon,
     renderParty,
     setTab,
     /** Where the Online tab draws itself. */
-    online: q<HTMLElement>('.online:not(.store)'),
-    store: q<HTMLElement>('.store'),
+    online: q<HTMLElement>(".online:not(.store)"),
+    store: q<HTMLElement>(".store"),
+    /** Where the hero's Outfit tab draws its picker, for heroes dressed from an outfit kit. */
+    outfitHost: q<HTMLElement>(".hd-outfit"),
+    /** Show or hide the Outfit tab (heroes with a single model have none). */
+    setOutfit(available: boolean) {
+      outfitTab.hidden = !available;
+      if (!available && sub === "outfit") setSub("info");
+    },
     setShards(n: number | null) {
-      const w = q<HTMLElement>('.wallet');
+      const w = q<HTMLElement>(".wallet");
       w.hidden = n === null;
-      w.querySelector('span')!.textContent = (n ?? 0).toLocaleString();
+      w.querySelector("span")!.textContent = (n ?? 0).toLocaleString();
     },
     /** Invites and friend requests waiting, shown on the Online tab. */
     setBadge(n: number) {
@@ -310,7 +404,7 @@ export function createMenuUI(
     },
     dispose() {
       gfx.dispose();
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener("keydown", onKey);
       offPad();
       el.remove();
     },
