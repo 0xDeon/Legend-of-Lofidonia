@@ -1,0 +1,15 @@
+{
+  "id": "mh_denim_m_torso",
+  "slot": "torso",
+  "glb": "mh_denim_m_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [
+    "arms_lower",
+    "arms_upper"
+  ],
+  "tris": 8352,
+  "covers": [
+    "torso"
+  ]
+}

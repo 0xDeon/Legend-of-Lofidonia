@@ -1,0 +1,140 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "pieces": [
+    "../../eve/pieces/eve_belt.json",
+    "../../eve/pieces/eve_boots.json",
+    "../../eve/pieces/eve_hair.json",
+    "../../eve/pieces/eve_gloves.json",
+    "../../eve/pieces/eve_head.json",
+    "../../eve/pieces/eve_skirt_tights.json",
+    "../../eve/pieces/eve_jacket.json",
+    "../../maria/pieces/maria_feet.json",
+    "../../maria/pieces/maria_hair.json",
+    "../../maria/pieces/maria_hands.json",
+    "../../maria/pieces/maria_legs.json",
+    "../../maria/pieces/maria_torso.json",
+    "../../exo/pieces/exo_feet.json",
+    "../../exo/pieces/exo_hair.json",
+    "../../exo/pieces/exo_hands.json",
+    "../../exo/pieces/exo_legs.json",
+    "../../exo/pieces/exo_torso.json",
+    "../../mh/female/jeans/pieces/mh_jeans_f_torso.json",
+    "../../mh/female/jeans/pieces/mh_jeans_f_legs.json",
+    "../../mh/female/shorts/pieces/mh_shorts_f_legs.json",
+    "../../mh/female/shorts/pieces/mh_shorts_f_torso.json",
+    "../../mh/female/sport/pieces/mh_sport_f_torso.json",
+    "../../mh/female/sport/pieces/mh_sport_f_legs.json",
+    "../../mh/female/office/pieces/mh_office_f_legs.json",
+    "../../mh/female/office/pieces/mh_office_f_torso.json",
+    "../../mh/female/boots/pieces/mh_boots_f_feet.json",
+    "../../mh/female/sneakers/pieces/mh_sneakers_f_feet.json"
+  ],
+  "default": [
+    "eve_belt",
+    "eve_boots",
+    "eve_hair",
+    "eve_gloves",
+    "eve_head",
+    "eve_skirt_tights",
+    "eve_jacket"
+  ],
+  "outfits": [
+    {
+      "id": "wanderer",
+      "name": "Wanderer",
+      "pieces": [
+        "eve_belt",
+        "eve_boots",
+        "eve_gloves",
+        "eve_skirt_tights",
+        "eve_jacket"
+      ]
+    },
+    {
+      "id": "maria",
+      "name": "Mercenary",
+      "pieces": [
+        "maria_feet",
+        "maria_hands",
+        "maria_legs",
+        "maria_torso"
+      ]
+    },
+    {
+      "id": "exo",
+      "name": "Exo Suit",
+      "pieces": [
+        "exo_feet",
+        "exo_hands",
+        "exo_legs",
+        "exo_torso"
+      ]
+    },
+    {
+      "id": "casual",
+      "name": "Casual",
+      "pieces": [
+        "mh_jeans_f_torso",
+        "mh_jeans_f_legs",
+        "mh_sneakers_f_feet"
+      ]
+    },
+    {
+      "id": "summer",
+      "name": "Summer",
+      "pieces": [
+        "mh_shorts_f_legs",
+        "mh_shorts_f_torso",
+        "mh_sneakers_f_feet"
+      ]
+    },
+    {
+      "id": "sport",
+      "name": "Sport",
+      "pieces": [
+        "mh_sport_f_torso",
+        "mh_sport_f_legs",
+        "mh_sneakers_f_feet"
+      ]
+    },
+    {
+      "id": "office",
+      "name": "Office",
+      "pieces": [
+        "mh_office_f_legs",
+        "mh_office_f_torso",
+        "mh_boots_f_feet"
+      ]
+    }
+  ],
+  "names": {
+    "mh_boots_f_feet": "Work boots",
+    "mh_jeans_f_torso": "Blue tee",
+    "mh_jeans_f_legs": "Jeans",
+    "mh_shorts_f_torso": "Rose tee",
+    "mh_shorts_f_legs": "Denim shorts",
+    "mh_sport_f_torso": "Red tee",
+    "mh_sport_f_legs": "Leggings",
+    "mh_office_f_torso": "Striped blouse",
+    "mh_office_f_legs": "Pencil skirt",
+    "mh_sneakers_f_feet": "Sneakers",
+    "eve_jacket": "Wanderer jacket",
+    "eve_skirt_tights": "Skirt and tights",
+    "eve_boots": "Wanderer boots",
+    "eve_gloves": "Wanderer gloves",
+    "eve_belt": "Belt",
+    "eve_head": "Eve",
+    "eve_hair": "Eve's hair",
+    "maria_feet": "Mercenary boots",
+    "maria_hair": "Mercenary hair",
+    "maria_hands": "Mercenary gloves",
+    "maria_legs": "Mercenary trousers",
+    "maria_torso": "Mercenary top",
+    "exo_feet": "Exo Suit boots",
+    "exo_hair": "Exo Suit hair",
+    "exo_hands": "Exo Suit gloves",
+    "exo_legs": "Exo Suit trousers",
+    "exo_torso": "Exo Suit top"
+  }
+}

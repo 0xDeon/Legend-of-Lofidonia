@@ -1,0 +1,9 @@
+{
+  "id": "kachujin_hair",
+  "slot": "hair",
+  "glb": "kachujin_hair.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [],
+  "tris": 987
+}

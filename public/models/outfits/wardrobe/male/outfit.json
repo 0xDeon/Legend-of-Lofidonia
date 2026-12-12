@@ -1,0 +1,116 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "pieces": [
+    "../../on_exo/exo/pieces/exo_x_feet.json",
+    "../../on_exo/exo/pieces/exo_x_hands.json",
+    "../../on_exo/exo/pieces/exo_x_legs.json",
+    "../../on_exo/exo/pieces/exo_x_torso.json",
+    "../../on_exo/exo/pieces/exo_x_head.json",
+    "../../on_exo/kachujin/pieces/kachujin_x_feet.json",
+    "../../on_exo/kachujin/pieces/kachujin_x_hair.json",
+    "../../on_exo/kachujin/pieces/kachujin_x_hands.json",
+    "../../on_exo/kachujin/pieces/kachujin_x_legs.json",
+    "../../on_exo/kachujin/pieces/kachujin_x_torso.json",
+    "../../on_exo/mpfb_short02/pieces/mpfb_short02_hair.json",
+    "../../on_exo/mpfb_short04/pieces/mpfb_short04_hair.json",
+    "../../mh/male/denim/pieces/mh_denim_m_torso.json",
+    "../../mh/male/denim/pieces/mh_denim_m_legs.json",
+    "../../mh/male/parka/pieces/mh_parka_m_torso.json",
+    "../../mh/male/suit/pieces/mh_suit_m_legs.json",
+    "../../mh/male/suit/pieces/mh_suit_m_torso.json",
+    "../../mh/male/overalls/pieces/mh_overalls_m_torso.json",
+    "../../mh/male/overalls/pieces/mh_overalls_m_legs.json",
+    "../../mh/male/boots/pieces/mh_boots_m_feet.json",
+    "../../mh/male/oxfords/pieces/mh_oxfords_m_feet.json"
+  ],
+  "default": [
+    "exo_x_head",
+    "mpfb_short02_hair",
+    "exo_x_feet",
+    "exo_x_hands",
+    "exo_x_legs",
+    "exo_x_torso"
+  ],
+  "outfits": [
+    {
+      "id": "exo",
+      "name": "Exo Suit",
+      "pieces": [
+        "exo_x_feet",
+        "exo_x_hands",
+        "exo_x_legs",
+        "exo_x_torso"
+      ]
+    },
+    {
+      "id": "kachujin",
+      "name": "Samurai",
+      "pieces": [
+        "kachujin_x_feet",
+        "kachujin_x_hands",
+        "kachujin_x_legs",
+        "kachujin_x_torso"
+      ]
+    },
+    {
+      "id": "casual",
+      "name": "Casual",
+      "pieces": [
+        "mh_denim_m_torso",
+        "mh_denim_m_legs",
+        "mh_boots_m_feet"
+      ]
+    },
+    {
+      "id": "rugged",
+      "name": "Rugged",
+      "pieces": [
+        "mh_parka_m_torso",
+        "mh_denim_m_legs",
+        "mh_boots_m_feet"
+      ]
+    },
+    {
+      "id": "formal",
+      "name": "Formal",
+      "pieces": [
+        "mh_suit_m_legs",
+        "mh_suit_m_torso",
+        "mh_oxfords_m_feet"
+      ]
+    },
+    {
+      "id": "worker",
+      "name": "Worker",
+      "pieces": [
+        "mh_overalls_m_torso",
+        "mh_overalls_m_legs",
+        "mh_boots_m_feet"
+      ]
+    }
+  ],
+  "names": {
+    "mh_denim_m_torso": "Denim shirt",
+    "mh_denim_m_legs": "Jeans",
+    "mh_parka_m_torso": "Parka",
+    "mh_suit_m_torso": "Suit jacket",
+    "mh_suit_m_legs": "Suit trousers",
+    "mh_overalls_m_torso": "Work shirt",
+    "mh_overalls_m_legs": "Overalls",
+    "mh_oxfords_m_feet": "Oxford shoes",
+    "mh_boots_m_feet": "Work boots",
+    "exo_x_head": "Exo",
+    "mpfb_short02_hair": "Short swept",
+    "mpfb_short04_hair": "Short crop",
+    "exo_x_feet": "Exo Suit boots",
+    "exo_x_hands": "Exo Suit gloves",
+    "exo_x_legs": "Exo Suit trousers",
+    "exo_x_torso": "Exo Suit top",
+    "kachujin_x_feet": "Samurai boots",
+    "kachujin_x_hair": "Samurai hair",
+    "kachujin_x_hands": "Samurai gloves",
+    "kachujin_x_legs": "Samurai trousers",
+    "kachujin_x_torso": "Samurai top"
+  }
+}

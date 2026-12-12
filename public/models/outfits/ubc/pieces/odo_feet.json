@@ -1,0 +1,9 @@
+{
+  "id": "odo_feet",
+  "slot": "feet",
+  "glb": "odo_feet.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [],
+  "tris": 1246
+}

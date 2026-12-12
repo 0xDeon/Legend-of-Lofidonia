@@ -1,0 +1,188 @@
+{
+ "source": "kachujin.fbx",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 2224,
+ "cloth_faces": 4395,
+ "materials": {
+  "kachujin_MAT": {
+   "skin": 2044,
+   "cloth": 4353
+  },
+  "kachujin_MAT_": {
+   "skin": 180,
+   "cloth": 42
+  }
+ },
+ "pieces": {
+  "kachujin_feet": {
+   "id": "kachujin_feet",
+   "slot": "feet",
+   "glb": "kachujin_feet.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "feet"
+   ],
+   "tris": 3482,
+   "covers": [
+    "legs_lower"
+   ],
+   "source_tris": 2476,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.334,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.882,
+    "legs_upper": 0.033,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "kachujin_hair": {
+   "id": "kachujin_hair",
+   "slot": "hair",
+   "glb": "kachujin_hair.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [],
+   "tris": 987,
+   "source_tris": 544,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.156,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.018,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg"
+   ],
+   "texture_bytes": 16777215
+  },
+  "kachujin_hands": {
+   "id": "kachujin_hands",
+   "slot": "hands",
+   "glb": "kachujin_hands.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "arms_lower"
+   ],
+   "tris": 4436,
+   "covers": [
+    "hands"
+   ],
+   "source_tris": 1903,
+   "coverage": {
+    "arms_lower": 0.946,
+    "arms_upper": 0.047,
+    "feet": 0.0,
+    "hands": 0.591,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg",
+    "textures/Kachujin_diffuse.png"
+   ],
+   "texture_bytes": 27962025
+  },
+  "kachujin_legs": {
+   "id": "kachujin_legs",
+   "slot": "legs",
+   "glb": "kachujin_legs.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "hips"
+   ],
+   "tris": 4321,
+   "covers": [
+    "legs_upper"
+   ],
+   "source_tris": 1706,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.982,
+    "legs_lower": 0.1,
+    "legs_upper": 0.572,
+    "neck": 0.0,
+    "torso": 0.083
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg",
+    "textures/Kachujin_diffuse.png"
+   ],
+   "texture_bytes": 27962025
+  },
+  "kachujin_torso": {
+   "id": "kachujin_torso",
+   "slot": "torso",
+   "glb": "kachujin_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "arms_upper",
+    "torso"
+   ],
+   "tris": 3041,
+   "covers": [
+    "neck"
+   ],
+   "source_tris": 1638,
+   "coverage": {
+    "arms_lower": 0.054,
+    "arms_upper": 0.955,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.012,
+    "hips": 0.018,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.835,
+    "torso": 0.919
+   },
+   "images": [
+    "textures/Kachujin_specular.jpg",
+    "textures/Kachujin_normal.jpg",
+    "textures/Kachujin_diffuse_body.jpg",
+    "textures/Kachujin_diffuse.png"
+   ],
+   "texture_bytes": 27962025
+  }
+ },
+ "warnings": [
+  "10 source bone(s) not on the base skeleton, left at rest: ['mixamorig:Bow1', 'mixamorig:Bow2', 'mixamorig:Bow3', 'mixamorig:Bow4', 'mixamorig:Bow5', 'mixamorig:Bow6', 'mixamorig:Bow7', 'mixamorig:Bow8']",
+  "10 loose part(s) both on and off the body: split face by face (jagged edges)",
+  "2 small floating part(s) dropped"
+ ]
+}

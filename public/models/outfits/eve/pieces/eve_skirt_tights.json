@@ -1,0 +1,9 @@
+{
+  "id": "eve_skirt_tights",
+  "slot": "legs",
+  "glb": "eve_skirt_tights.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [],
+  "tris": 1270
+}

@@ -1,0 +1,14 @@
+{
+  "id": "maria_torso",
+  "slot": "torso",
+  "glb": "maria_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [],
+  "tris": 8265,
+  "covers": [
+    "arms_upper",
+    "neck",
+    "torso"
+  ]
+}

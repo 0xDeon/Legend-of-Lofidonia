@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { createCharacter, type ClipKind } from '../characters/character';
+import { boneOf, createCharacter, type ClipKind } from '../characters/character';
+import { createOutfitPanel } from './outfitPanel';
+import { loadCatalog } from '../characters/outfits/kit';
 import type { Species } from '../data/types';
 
 // Dev-only: /preview.html?m=chars/frosty_yeti&clip=walk&h=1.9&yaw=0
@@ -11,6 +13,7 @@ await renderer.init();
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
+(window as unknown as { __renderer: unknown }).__renderer = renderer;
 const scene = new THREE.Scene();
 if (!clear) scene.background = new THREE.Color('#2a3050');
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
@@ -38,11 +41,21 @@ if (q.get('feet')) {
   camera.lookAt(0, h * 0.45, 0);
 }
 (window as unknown as { __cam: THREE.Camera }).__cam = camera;
-const STY: Record<string, Record<string, string>> = { yeti_warrior: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run' }, frosty_yeti: { idle: 'Idle_Loop', walk: 'Mutant_Walk', run: 'Jog_Fwd_Loop' }, kelvin: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Sprint_Loop' }, paladin: { idle: 'Loco_IdleB', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' }, goblin: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' } };
-const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, sink: Number(q.get('sink') ?? 0), name: 'x', lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: '#ffffff', swatch: ['#ffffff', '#ffffff'] }], clips: { ...STY[(q.get('m') ?? '').replace('chars/', '')], ...(q.get('idle') ? { idle: q.get('idle')! } : {}), ...(q.get('run') ? { run: q.get('run')! } : {}) } } as Species;
+const STY: Record<string, Record<string, string>> = { yeti_warrior: { idle: 'Mutant_Idle', walk: 'Mutant_Walk', run: 'Mutant_Run' }, frosty_yeti: { idle: 'Idle_Loop', walk: 'Mutant_Walk', run: 'Jog_Fwd_Loop' }, kelvin: { idle: 'Loco_IdleD', walk: 'Loco_WalkB', run: 'Sprint_Loop' }, paladin: { idle: 'Loco_IdleB', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' }, goblin: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' }, eve: { idle: 'Idle', walk: 'Walk', run: 'Run_Alt', jump: 'Jump', crawl: 'Sneak_Walk' } };
+STY.eve_base = STY.exo_base = STY.eve;
+STY.ubc_female_base = STY.ubc_male_base = STY.paladin;
+const species = { id: 'x', model: q.get('m') ?? 'chars/frosty_yeti', height: h, sink: Number(q.get('sink') ?? 0), name: 'x', lore: '', theme: '#fff', stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' }, skins: [{ id: 'o', name: 'o', tint: q.get('tint') ? '#' + q.get('tint') : '#ffffff', swatch: ['#ffffff', '#ffffff'] }], clips: { ...STY[(q.get('m') ?? '').replace('chars/', '')], ...(q.get('idle') ? { idle: q.get('idle')! } : {}), ...(q.get('run') ? { run: q.get('run')! } : {}) }, ...(q.get('kit') ? { outfit: `/models/outfits/${q.get('kit')}/outfit.json` } : {}) } as Species;
 const c = await createCharacter(species, species.skins[0]);
 c.root.rotation.y = Number(q.get('yaw') ?? 0);
 scene.add(c.root);
+// ?kit=eve&m=chars/eve_base: a hero built from an outfit kit, with the dev panel to swap pieces per slot;
+// &kits=a,b adds the pieces of other kits made for the same base body
+if (c.outfit) {
+  (window as unknown as { __outfit: unknown }).__outfit = c.outfit;
+  const more = q.get('kits')?.split(',').map((k) => `/models/outfits/${k}/outfit.json`) ?? [];
+  if (more.length) c.outfit.addPieces((await loadCatalog(more)).values());
+  if (q.get('panel') !== '0') createOutfitPanel(c.outfit);
+}
 if (q.get('bones')) {
   const sk = new THREE.SkeletonHelper(c.root);
   (sk.material as THREE.LineBasicMaterial).depthTest = false;
@@ -73,7 +86,7 @@ if (t && !rest) c.update(t);
 (window as unknown as { ready: boolean }).ready = true;
 const feet = () => {
   c.root.updateMatrixWorld(true);
-  const ys = ['foot_l', 'foot_r', 'ball_l', 'ball_r'].map((n) => c.root.getObjectByName(n)?.getWorldPosition(new THREE.Vector3()).y ?? 99);
+  const ys = ['foot_l', 'foot_r', 'ball_l', 'ball_r'].map((n) => boneOf(c.root, n)?.getWorldPosition(new THREE.Vector3()).y ?? 99);
   return Math.min(...ys);
 };
 (window as unknown as { footY: () => number }).footY = feet;
@@ -154,18 +167,18 @@ renderer.setAnimationLoop(() => {
 };
 // Dev probe: drive the gait at a game speed (m/s, game walk 4.5 / run 9) and compare how fast the planted
 // foot sweeps back under the body with that speed. ratio 1 = no foot sliding.
-(window as unknown as { slip: (speed: number) => unknown }).slip = (speed: number) => {
-  const foot = ['foot_l', 'foot_r'].map((n) => c.root.getObjectByName(n)!);
+(window as unknown as { slip: (speed: number, walkRef?: number, runRef?: number) => unknown }).slip = (speed: number, walkRef = 4.5, runRef = 9) => {
+  const foot = ['foot_l', 'foot_r'].map((n) => boneOf(c.root, n)!);
   const p = (o: THREE.Object3D) => c.root.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
   for (let i = 0; i < 60; i++) {
-    c.locomote(speed, 4.5, 9);
+    c.locomote(speed, walkRef, runRef);
     c.update(1 / 60);
   }
   let travel = 0;
   let time = 0;
   let prev = foot.map(p);
   for (let i = 0; i < 180; i++) {
-    c.locomote(speed, 4.5, 9);
+    c.locomote(speed, walkRef, runRef);
     c.update(1 / 60);
     c.root.updateMatrixWorld(true);
     const cur = foot.map(p);

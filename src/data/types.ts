@@ -16,6 +16,12 @@ export type Species = {
   clips?: Partial<Record<string, string>>;
   /** Metres the model stands into the ground, for soles with spikes or cleats under them. */
   sink?: number;
+  /** A soft dark blob on the ground under the feet (cheap on every quality tier). */
+  contactShadow?: boolean;
+  /** Size of the head against the rest of the body (1 = as modelled). */
+  headScale?: number;
+  /** Outfit kit (public/models/outfits/<kit>/outfit.json): the model is its base body, dressed in its default outfit. */
+  outfit?: string;
   stats: Stats;
   ability: { name: string; description: string };
   skins: Skin[];

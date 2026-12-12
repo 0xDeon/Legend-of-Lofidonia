@@ -8,7 +8,9 @@ import type { Skin, Species } from '../data/types';
 import { addShellFur } from './fur';
 import { applyToon } from './toon';
 import { createSecondaryMotion, faceForward, gaitBlend, type Drive } from './motion';
+import { adoptMixamoNames, isMixamo, libraryRetargeter, renameMixamoClip } from './mixamo';
 import { createDeathLayer, type DeathBlow } from './death';
+import { dress, type OutfitManager } from './outfits/outfitManager';
 
 export type ClipKind =
   | 'idle' | 'walk' | 'run' | 'attack' | 'swim' | 'swimIdle' | 'crouch' | 'crawl' | 'roll' | 'jump' | 'punch' | 'fall';
@@ -116,6 +118,37 @@ export function formatStat(v: number): string {
   return (v * 10 - 0.1).toFixed(1).padStart(4, '0');
 }
 
+/** Mixamo rigs name the same joints differently (three drops the ':' from "mixamorig:Hips"). */
+const MIXAMO: Record<string, string> = { pelvis: 'Hips', Head: 'Head', foot_l: 'LeftFoot', foot_r: 'RightFoot', ball_l: 'LeftToeBase', ball_r: 'RightToeBase' };
+export function boneOf(o: THREE.Object3D, name: string): THREE.Object3D | undefined {
+  return o.getObjectByName(name) ?? (MIXAMO[name] ? o.getObjectByName(`mixamorig${MIXAMO[name]}`) : undefined);
+}
+
+let blobTexture: THREE.Texture | null = null;
+/** A soft round shadow lying on the ground under a character, `r` metres across the middle. */
+function contactShadow(r: number): THREE.Mesh {
+  if (!blobTexture) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(0,0,0,1)');
+    grad.addColorStop(0.5, 'rgba(0,0,0,0.6)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    blobTexture = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(r * 2, r * 2).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: blobTexture, color: '#000000', transparent: true, opacity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+  );
+  m.position.y = 0.015;
+  m.renderOrder = 1;
+  m.name = 'contactShadow';
+  return m;
+}
+
 const loader = gltfLoader();
 const retargetCache = new Map<string, THREE.AnimationClip[]>();
 const phaseCache = new WeakMap<THREE.AnimationClip, number>();
@@ -129,8 +162,8 @@ function stridePhase(clip: THREE.AnimationClip, rig: THREE.Object3D | null): num
   let p = phaseCache.get(clip);
   if (p !== undefined) return p;
   p = 0;
-  const fl = rig?.getObjectByName('foot_l');
-  const fr = rig?.getObjectByName('foot_r');
+  const fl = rig && boneOf(rig, 'foot_l');
+  const fr = rig && boneOf(rig, 'foot_r');
   if (rig && fl && fr) {
     const mixer = new THREE.AnimationMixer(rig);
     mixer.clipAction(clip).play();
@@ -158,8 +191,8 @@ function fallHeading(clip: THREE.AnimationClip, rig: THREE.Object3D): number {
   let h = headingCache.get(clip);
   if (h !== undefined) return h;
   h = Math.PI;
-  const pelvis = rig.getObjectByName('pelvis');
-  const head = rig.getObjectByName('Head');
+  const pelvis = boneOf(rig, 'pelvis');
+  const head = boneOf(rig, 'Head');
   if (pelvis && head) {
     const mixer = new THREE.AnimationMixer(rig);
     mixer.clipAction(clip).play();
@@ -184,8 +217,8 @@ const speedCache = new WeakMap<THREE.AnimationClip, number>();
 function groundSpeed(clip: THREE.AnimationClip, rig: THREE.Object3D): number {
   let v = speedCache.get(clip);
   if (v !== undefined) return v;
-  const foot = rig.getObjectByName('foot_l');
-  const pelvis = rig.getObjectByName('pelvis');
+  const foot = boneOf(rig, 'foot_l');
+  const pelvis = boneOf(rig, 'pelvis');
   v = 1;
   if (foot && pelvis) {
     const mixer = new THREE.AnimationMixer(rig);
@@ -279,10 +312,51 @@ export type Character = {
   readonly emoting: boolean;
   update(dt: number): void;
   dispose(): void;
+  /** Outfit pieces worn, for heroes built from an outfit kit; null for the rest. */
+  outfit: OutfitManager | null;
 };
 
 /** Riding pose targets (see Character.setStirrups). */
 export type Ride = { l: THREE.Vector3; r: THREE.Vector3; forward: THREE.Vector3; handL?: THREE.Vector3; handR?: THREE.Vector3; lean: number };
+
+type MixamoAnimations = { own: THREE.AnimationClip[]; library: Map<string, () => THREE.AnimationClip>; rig: THREE.Object3D };
+const mixamoCache = new WeakMap<GLTF, Promise<MixamoAnimations>>();
+/** A Mixamo hero's own clips under the game's bone names, plus every shared-library clip it lacks, retargeted on first use. */
+function mixamoAnimations(gltf: GLTF): Promise<MixamoAnimations> {
+  let m = mixamoCache.get(gltf);
+  if (!m) {
+    m = (async () => {
+      const own = gltf.animations.map(renameMixamoClip);
+      const [lib, emotes, moves, combat, climbLib] = await Promise.all([
+        load(ANIM_LIBRARY_URL),
+        load(EMOTE_LIBRARY_URL).catch(() => null),
+        load(MOVES_LIBRARY_URL).catch(() => null),
+        load(COMBAT_LIBRARY_URL).catch(() => null),
+        load(CLIMB_LIBRARY_URL).catch(() => null),
+      ]);
+      const src = cloneSkinned(lib.scene);
+      // the same forward-facing fix the library gets on every other hero, measured on the library's own body
+      const pelvis = src.getObjectByName('pelvis');
+      const parentQ = new THREE.Quaternion();
+      if (pelvis?.parent) {
+        src.updateMatrixWorld(true);
+        pelvis.parent.getWorldQuaternion(parentQ).premultiply(src.getWorldQuaternion(new THREE.Quaternion()).invert());
+      }
+      const restQ = pelvis ? pelvis.quaternion.clone() : new THREE.Quaternion();
+      const retarget = libraryRetargeter(src, adoptMixamoNames(cloneSkinned(gltf.scene)));
+      const have = new Set(own.map((c) => c.name));
+      const library = new Map<string, () => THREE.AnimationClip>();
+      for (const c of [...lib.animations, ...(emotes?.animations ?? []), ...(moves?.animations ?? []), ...(combat?.animations ?? []), ...(climbLib?.animations ?? []).map(inPlace)]) {
+        if (have.has(c.name) || library.has(c.name)) continue;
+        let done: THREE.AnimationClip | undefined;
+        library.set(c.name, () => (done ??= retarget(faceForward(retargetClip(c, 1), parentQ, restQ))));
+      }
+      return { own, library, rig: adoptMixamoNames(cloneSkinned(gltf.scene)) };
+    })();
+    mixamoCache.set(gltf, m);
+  }
+  return m;
+}
 
 export async function createCharacter(species: Species, skin: Skin): Promise<Character> {
   let gltf: GLTF;
@@ -295,6 +369,9 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
 
   const model = cloneSkinned(gltf.scene);
+  const mixamo = isMixamo(model);
+  if (mixamo) adoptMixamoNames(model);
+  const outfit = species.outfit ? await dress(model, species.outfit) : null;
   const tint = new THREE.Color(skin.tint);
   model.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -337,6 +414,8 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   const root = new THREE.Group();
   root.name = `${species.id}:${skin.id}`;
   root.add(model);
+  if (species.contactShadow) root.add(contactShadow(species.height * 0.34));
+  if (species.headScale) model.getObjectByName('Head')?.scale.setScalar(species.headScale);
 
   const mixer = new THREE.AnimationMixer(model);
   // Heroes built on the Universal Base Character ship without clips and share the animation library.
@@ -344,6 +423,16 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   let phaseRig: THREE.Object3D | null = null;
   // this body's hip height over the library body's: library foot speeds scale by it
   let bodyScale = 1;
+  let fromLibrary: Map<string, () => THREE.AnimationClip> | null = null;
+  // Mixamo heroes bring their own clips: measure their strides on an unscaled copy, scaled to this body;
+  // everything else (emotes, weapon moves, swimming) comes from the shared library, retargeted to their rig
+  if (mixamo) {
+    const m = await mixamoAnimations(gltf);
+    clips = m.own;
+    fromLibrary = m.library;
+    phaseRig = m.rig;
+    bodyScale = scale;
+  }
   if (!clips.length) {
     const lib = await load(ANIM_LIBRARY_URL);
     phaseRig = phaseRigShared ??= cloneSkinned(lib.scene);
@@ -383,10 +472,10 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     }
     clips = cached;
   }
-  const names = clips.map((a) => a.name);
+  const names = [...clips.map((a) => a.name), ...(fromLibrary?.keys() ?? [])];
   const clipByName = new Map(clips.map((c) => [c.name, c]));
   const action = (name: string | null) => {
-    const c = name ? clipByName.get(name) : undefined;
+    const c = name ? clipByName.get(name) ?? fromLibrary?.get(name)?.() : undefined;
     return c ? mixer.clipAction(c) : null;
   };
 
@@ -693,7 +782,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
   }
 
   // Foot grounding: keep the lowest foot at its rest height so feet meet the floor in every clip.
-  const feet = ['ball_l', 'ball_r', 'foot_l', 'foot_r'].map((n) => model.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
+  const feet = ['ball_l', 'ball_r', 'foot_l', 'foot_r'].map((n) => boneOf(model, n)).filter((b): b is THREE.Object3D => !!b);
   const tmp = new THREE.Vector3();
   const lowestFoot = () => {
     let m = Infinity;
@@ -712,7 +801,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     return Math.atan2(d.x, d.z);
   };
   const plant = (['l', 'r'] as const)
-    .map((s) => ({ foot: model.getObjectByName(`foot_${s}`), ball: model.getObjectByName(`ball_${s}`) }))
+    .map((s) => ({ foot: boneOf(model, `foot_${s}`), ball: boneOf(model, `ball_${s}`) }))
     .filter((f): f is { foot: THREE.Object3D; ball: THREE.Object3D } => !!f.foot && !!f.ball)
     .map((f) => ({
       ...f,
@@ -842,6 +931,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
 
   return {
     root,
+    outfit,
     height: species.height,
     isPlaceholder,
     play,
@@ -999,6 +1089,7 @@ export async function createCharacter(species: Species, skin: Skin): Promise<Cha
     },
     dispose() {
       mixer.stopAllAction();
+      outfit?.dispose();
       root.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;

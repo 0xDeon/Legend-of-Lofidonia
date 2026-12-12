@@ -1,0 +1,12 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "pieces": [
+    "pieces/mh_shorts_f_legs.json",
+    "pieces/mh_shorts_f_torso.json"
+  ],
+  "default": [
+    "mh_shorts_f_legs",
+    "mh_shorts_f_torso"
+  ]
+}

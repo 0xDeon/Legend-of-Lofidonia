@@ -1,0 +1,11 @@
+{
+  "id": "mh_boots_m_feet",
+  "slot": "feet",
+  "glb": "mh_boots_m_feet.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [
+    "feet"
+  ],
+  "tris": 5190
+}

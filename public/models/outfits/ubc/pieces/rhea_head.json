@@ -1,0 +1,9 @@
+{
+  "id": "rhea_head",
+  "slot": "head",
+  "glb": "rhea_head.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_female_base.glb",
+  "hides": [],
+  "tris": 2310
+}

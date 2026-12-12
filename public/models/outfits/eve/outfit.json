@@ -1,0 +1,22 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "pieces": [
+    "pieces/eve_belt.json",
+    "pieces/eve_boots.json",
+    "pieces/eve_hair.json",
+    "pieces/eve_gloves.json",
+    "pieces/eve_head.json",
+    "pieces/eve_skirt_tights.json",
+    "pieces/eve_jacket.json"
+  ],
+  "default": [
+    "eve_belt",
+    "eve_boots",
+    "eve_hair",
+    "eve_gloves",
+    "eve_head",
+    "eve_skirt_tights",
+    "eve_jacket"
+  ]
+}

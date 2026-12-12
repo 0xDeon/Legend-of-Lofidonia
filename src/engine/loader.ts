@@ -1,4 +1,4 @@
-import * as THREE from 'three/webgpu';
+import * as THREE from "three/webgpu";
 
 /**
  * Loading screens. Progress comes from three.js's default loading manager, which every GLTF, texture
@@ -25,21 +25,30 @@ manager.onLoad = () => {
 };
 
 const TIPS = [
-  'Lofi was trapped in ice for millennia. He is not in a hurry.',
-  'Press B for the emote wheel. Lofi knows a few moves.',
-  'Rolling (R) dodges an enemy strike completely.',
-  'Snow falls in the Frozen Peaks; the Whispering Grove gets the rain.',
-  'Switch weapons with 1 to 4, or cycle with Q.',
-  'Press M to mute, any time.',
+  "Lofi was trapped in ice for millennia. He is not in a hurry.",
+  "Press B for the emote wheel. Lofi knows a few moves.",
+  "Rolling (R) dodges an enemy strike completely.",
+  "Snow falls in the Frozen Peaks; the Whispering Grove gets the rain.",
+  "Switch weapons with 1 to 4, or cycle with Q.",
+  "Press M to mute, any time.",
 ];
 
-const el = document.getElementById('loader') as HTMLDivElement;
-const bar = el.querySelector('.loader-bar i') as HTMLElement;
-const pct = el.querySelector('.loader-pct') as HTMLElement;
-const title = el.querySelector('.loader-title') as HTMLElement;
-const tip = el.querySelector('.loader-tip') as HTMLElement;
+const el = document.getElementById("loader") as HTMLDivElement;
+const bar = el.querySelector(".loader-bar i") as HTMLElement;
+const pct = el.querySelector(".loader-pct") as HTMLElement;
+const title = el.querySelector(".loader-title") as HTMLElement;
+const tip = el.querySelector(".loader-tip") as HTMLElement;
 let shown = 0;
 let raf = 0;
+
+// a little snow drifting down behind the title
+for (let i = 0; i < 26; i++) {
+  const f = document.createElement("i");
+  f.className = "flake";
+  const size = 2 + Math.random() * 3;
+  f.style.cssText = `left:${Math.random() * 110 - 10}%;width:${size}px;height:${size}px;animation-duration:${8 + Math.random() * 8}s;animation-delay:${-Math.random() * 16}s`;
+  el.append(f);
+}
 
 function tick() {
   const f = total > 0 ? loaded / total : 0;
@@ -56,7 +65,7 @@ export const loader = {
     tip.textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
     shown = 0;
     el.hidden = false;
-    el.classList.remove('is-done');
+    el.classList.remove("is-done");
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(tick);
   },
@@ -71,14 +80,17 @@ export const loader = {
   },
   async hide() {
     cancelAnimationFrame(raf);
-    bar.style.width = '100%';
-    pct.textContent = '100%';
+    bar.style.width = "100%";
+    pct.textContent = "100%";
     await new Promise((r) => setTimeout(r, 250));
-    el.classList.add('is-done');
+    el.classList.add("is-done");
     await new Promise((r) => setTimeout(r, 600));
     el.hidden = true;
   },
 };
 
 /** Two animation frames: lets the browser paint the loader before heavy work starts. */
-export const nextPaint = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+export const nextPaint = () =>
+  new Promise<void>((r) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => r())),
+  );

@@ -1,0 +1,71 @@
+{
+ "source": "male_worksuit01_male.glb",
+ "base": "/models/chars/exo_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 6986,
+ "materials": {},
+ "pieces": {
+  "mh_overalls_m_torso": {
+   "id": "mh_overalls_m_torso",
+   "slot": "torso",
+   "glb": "mh_overalls_m_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [],
+   "tris": 3645,
+   "covers": [
+    "arms_upper",
+    "torso"
+   ],
+   "source_tris": 3506,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.632,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.003,
+    "hips": 0.003,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.224,
+    "torso": 0.795
+   },
+   "images": [
+    "textures/male_worksuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  },
+  "mh_overalls_m_legs": {
+   "id": "mh_overalls_m_legs",
+   "slot": "legs",
+   "glb": "mh_overalls_m_legs.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "hips",
+    "legs_lower",
+    "legs_upper"
+   ],
+   "tris": 3585,
+   "source_tris": 3480,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.023,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.956,
+    "legs_lower": 0.956,
+    "legs_upper": 0.917,
+    "neck": 0.0,
+    "torso": 0.369
+   },
+   "images": [
+    "textures/male_worksuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

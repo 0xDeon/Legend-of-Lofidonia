@@ -1,0 +1,31 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "pieces": [
+    "../on_exo/maria/pieces/maria_x_feet.json",
+    "../on_exo/maria/pieces/maria_x_hair.json",
+    "../on_exo/maria/pieces/maria_x_hands.json",
+    "../on_exo/maria/pieces/maria_x_legs.json",
+    "../on_exo/maria/pieces/maria_x_torso.json",
+    "../on_exo/exo/pieces/exo_x_feet.json",
+    "../on_exo/exo/pieces/exo_x_hands.json",
+    "../on_exo/exo/pieces/exo_x_legs.json",
+    "../on_exo/exo/pieces/exo_x_torso.json",
+    "../on_exo/kachujin/pieces/kachujin_x_feet.json",
+    "../on_exo/kachujin/pieces/kachujin_x_hair.json",
+    "../on_exo/kachujin/pieces/kachujin_x_hands.json",
+    "../on_exo/kachujin/pieces/kachujin_x_legs.json",
+    "../on_exo/kachujin/pieces/kachujin_x_torso.json",
+    "../on_exo/exo/pieces/exo_x_head.json",
+    "../on_exo/mpfb_short02/pieces/mpfb_short02_hair.json",
+    "../on_exo/mpfb_short04/pieces/mpfb_short04_hair.json"
+  ],
+  "default": [
+    "exo_x_head",
+    "mpfb_short02_hair",
+    "exo_x_torso",
+    "exo_x_legs",
+    "exo_x_feet",
+    "exo_x_hands"
+  ]
+}

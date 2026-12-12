@@ -1,0 +1,9 @@
+{
+  "id": "hollis_feet",
+  "slot": "feet",
+  "glb": "hollis_feet.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [],
+  "tris": 2344
+}

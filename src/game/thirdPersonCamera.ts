@@ -7,13 +7,16 @@ const PITCH_MAX = 1.2;
 const BASE_FOV = 55;
 const STICK_YAW = 3.2;
 const STICK_PITCH = 2.0;
+/** Hero height the framing is tuned for (Lofi); other heroes scale the boom and look height by theirs over this. */
+export const FRAMED_HEIGHT = 1.95;
 
 /**
  * Third-person orbit camera.
  * Click the world to capture the mouse (pointer lock); move the mouse to look. Without lock,
  * dragging with any button also rotates. Wheel zooms. The camera never dips under terrain.
  */
-export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas: HTMLElement, groundAt: (x: number, z: number) => number) {
+export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas: HTMLElement, groundAt: (x: number, z: number) => number, heroHeight = FRAMED_HEIGHT) {
+  const k = heroHeight / FRAMED_HEIGHT;
   let yaw = 0;
   let pitch = 0.3;
   // framed for people about 1.8 m tall
@@ -108,7 +111,7 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
     update(target: THREE.Vector3, dt: number, sprint01 = 0) {
       aimK += ((aiming ? 1 : 0) - aimK) * Math.min(1, dt * 9);
       // over the right shoulder: shift the look point right and a little up, and close in
-      look.set(target.x + Math.cos(yaw) * 1.05 * aimK, target.y + 1.35 + 0.3 * aimK, target.z - Math.sin(yaw) * 1.05 * aimK);
+      look.set(target.x + Math.cos(yaw) * 1.05 * k * aimK, target.y + (1.35 + 0.3 * aimK) * k, target.z - Math.sin(yaw) * 1.05 * k * aimK);
       if (first) smoothLook.copy(look);
       smoothLook.lerp(look, Math.min(1, dt * 14));
 
@@ -116,7 +119,7 @@ export function createThirdPersonCamera(camera: THREE.PerspectiveCamera, canvas:
       const dx = Math.sin(yaw) * Math.cos(pitch);
       const dy = Math.sin(pitch);
       const dz = Math.cos(yaw) * Math.cos(pitch);
-      const d = clearDistance(smoothLook, dx, dy, dz, dist);
+      const d = clearDistance(smoothLook, dx, dy, dz, dist * k);
       const want = new THREE.Vector3(smoothLook.x + dx * d, smoothLook.y + dy * d, smoothLook.z + dz * d);
       want.y = Math.max(want.y, groundAt(want.x, want.z) + 0.4);
 

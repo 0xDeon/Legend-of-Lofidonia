@@ -1,0 +1,15 @@
+{
+  "id": "kachujin_x_torso",
+  "slot": "torso",
+  "glb": "kachujin_x_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [
+    "arms_upper"
+  ],
+  "tris": 3155,
+  "covers": [
+    "neck",
+    "torso"
+  ]
+}

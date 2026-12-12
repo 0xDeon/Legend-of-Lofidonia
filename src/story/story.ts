@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { createCharacter, type Character } from '../characters/character';
 import type { Species } from '../data/types';
+import { withKit } from '../data/kitFlag';
 import type { EnemyKind } from '../game/combat';
 import { net } from '../net/client';
 import { NPCS, STEPS, STORY, type NpcId, type Step } from './script';
@@ -27,12 +28,12 @@ export function chaptersReached(progress = loadProgress()): number {
   return progress >= STEPS.length ? STORY.length : STEPS[progress].chapter + 1;
 }
 
-const npcSpecies = (id: NpcId): Species => ({
+const npcSpecies = (id: NpcId): Species => withKit(id, {
   id: `npc-${id}`, name: NPCS[id].name, model: NPCS[id].model, height: NPCS[id].height, lore: '', theme: '#ffffff',
   stats: { hp: 1, atk: 1, def: 1, spd: 1 }, ability: { name: '', description: '' },
   clips: { idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' },
   skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#ffffff', '#ffffff'] }],
-});
+} as Species);
 
 type Deps = {
   scene: THREE.Scene;

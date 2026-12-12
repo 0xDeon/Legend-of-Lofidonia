@@ -1,0 +1,36 @@
+{
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "body": {
+    "tint": "#8a5a3c",
+    "morphs": {
+      "bulk": 0.12
+    }
+  },
+  "pieces": [
+    "../pieces/odo_torso.json",
+    "../pieces/odo_legs.json",
+    "../pieces/odo_hands.json",
+    "../pieces/odo_feet.json",
+    "../pieces/odo_accessory.json",
+    "../pieces/malvoryn_torso.json",
+    "../pieces/malvoryn_legs.json",
+    "../pieces/malvoryn_feet.json",
+    "../pieces/malvoryn_hands.json",
+    "../pieces/malvoryn_accessory.json",
+    "../pieces/malvoryn_head.json",
+    "../pieces/hollis_torso.json",
+    "../pieces/hollis_legs.json",
+    "../pieces/hollis_feet.json",
+    "../pieces/hollis_hands.json",
+    "../pieces/hollis_accessory.json",
+    "../pieces/hollis_hair.json"
+  ],
+  "default": [
+    "odo_torso",
+    "odo_legs",
+    "odo_hands",
+    "odo_feet",
+    "odo_accessory"
+  ]
+}

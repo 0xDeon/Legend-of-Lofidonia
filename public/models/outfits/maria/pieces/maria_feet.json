@@ -1,0 +1,11 @@
+{
+  "id": "maria_feet",
+  "slot": "feet",
+  "glb": "maria_feet.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "feet"
+  ],
+  "tris": 670
+}

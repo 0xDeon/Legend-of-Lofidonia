@@ -1,0 +1,202 @@
+{
+ "source": "Exo Gray.fbx",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 5138,
+ "cloth_faces": 10937,
+ "materials": {
+  "Body_MAT": {
+   "skin": 3548,
+   "cloth": 3449
+  },
+  "Eye_Spec_MAT": {
+   "skin": 480,
+   "cloth": 0
+  },
+  "Brows_MAT": {
+   "skin": 0,
+   "cloth": 12
+  },
+  "Eye_MAT": {
+   "skin": 800,
+   "cloth": 0
+  },
+  "Exo_MAT": {
+   "skin": 310,
+   "cloth": 7476
+  }
+ },
+ "pieces": {
+  "exo_feet": {
+   "id": "exo_feet",
+   "slot": "feet",
+   "glb": "exo_feet.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "feet"
+   ],
+   "tris": 1365,
+   "source_tris": 640,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.317,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.062,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BODY_diffuse.jpg",
+    "textures/EXO_specular.jpg",
+    "textures/EXO_normal.jpg",
+    "textures/EXO_diffuse.jpg"
+   ],
+   "texture_bytes": 33554430
+  },
+  "exo_hair": {
+   "id": "exo_hair",
+   "slot": "hair",
+   "glb": "exo_hair.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [],
+   "tris": 24,
+   "source_tris": 24,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.005,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BROW_diffuse.png"
+   ],
+   "texture_bytes": 22369620
+  },
+  "exo_hands": {
+   "id": "exo_hands",
+   "slot": "hands",
+   "glb": "exo_hands.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "arms_lower",
+    "hands"
+   ],
+   "tris": 8709,
+   "source_tris": 4134,
+   "coverage": {
+    "arms_lower": 0.964,
+    "arms_upper": 0.063,
+    "feet": 0.0,
+    "hands": 0.996,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BODY_diffuse.jpg",
+    "textures/EXO_specular.jpg",
+    "textures/EXO_normal.jpg",
+    "textures/EXO_diffuse.jpg"
+   ],
+   "texture_bytes": 33554430
+  },
+  "exo_legs": {
+   "id": "exo_legs",
+   "slot": "legs",
+   "glb": "exo_legs.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "hips",
+    "legs_lower",
+    "legs_upper"
+   ],
+   "tris": 13230,
+   "source_tris": 6306,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.299,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.933,
+    "legs_lower": 0.941,
+    "legs_upper": 0.982,
+    "neck": 0.0,
+    "torso": 0.082
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BODY_diffuse.jpg",
+    "textures/EXO_specular.jpg",
+    "textures/EXO_normal.jpg",
+    "textures/EXO_diffuse.jpg"
+   ],
+   "texture_bytes": 33554430
+  },
+  "exo_torso": {
+   "id": "exo_torso",
+   "slot": "torso",
+   "glb": "exo_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "arms_upper",
+    "torso"
+   ],
+   "tris": 12617,
+   "covers": [
+    "neck"
+   ],
+   "source_tris": 10630,
+   "coverage": {
+    "arms_lower": 0.234,
+    "arms_upper": 0.985,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.007,
+    "hips": 0.018,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.793,
+    "torso": 0.911
+   },
+   "images": [
+    "textures/BODY_specular.jpg",
+    "textures/BODY_normal.jpg",
+    "textures/BODY_diffuse.jpg",
+    "textures/EXO_specular.jpg",
+    "textures/EXO_normal.jpg",
+    "textures/EXO_diffuse.jpg"
+   ],
+   "texture_bytes": 33554430
+  }
+ },
+ "warnings": [
+  "47 source bone(s) not on the base skeleton, left at rest: ['mixamorig:Chin', 'mixamorig:Jaw', 'mixamorig:L_CheekFold', 'mixamorig:L_Ear', 'mixamorig:L_Eye', 'mixamorig:L_EyelidLower', 'mixamorig:L_EyelidUpper', 'mixamorig:L_IOuterBrow']",
+  "1 loose part(s) both on and off the body: split face by face (jagged edges)"
+ ]
+}

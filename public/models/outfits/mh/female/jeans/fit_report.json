@@ -1,0 +1,74 @@
+{
+ "source": "female_casualsuit01_female.glb",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 4236,
+ "materials": {},
+ "pieces": {
+  "mh_jeans_f_torso": {
+   "id": "mh_jeans_f_torso",
+   "slot": "torso",
+   "glb": "mh_jeans_f_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "torso"
+   ],
+   "tris": 2860,
+   "covers": [
+    "arms_upper",
+    "hips"
+   ],
+   "source_tris": 2524,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.563,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.586,
+    "legs_lower": 0.0,
+    "legs_upper": 0.005,
+    "neck": 0.0,
+    "torso": 0.909
+   },
+   "images": [
+    "textures/female_casualsuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  },
+  "mh_jeans_f_legs": {
+   "id": "mh_jeans_f_legs",
+   "slot": "legs",
+   "glb": "mh_jeans_f_legs.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "legs_upper"
+   ],
+   "tris": 5250,
+   "covers": [
+    "legs_lower"
+   ],
+   "source_tris": 1712,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.491,
+    "legs_lower": 0.89,
+    "legs_upper": 0.979,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/female_casualsuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

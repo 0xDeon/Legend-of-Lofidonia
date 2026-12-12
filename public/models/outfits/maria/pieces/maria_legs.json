@@ -1,0 +1,15 @@
+{
+  "id": "maria_legs",
+  "slot": "legs",
+  "glb": "maria_legs.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "legs_lower"
+  ],
+  "tris": 4557,
+  "covers": [
+    "hips",
+    "legs_upper"
+  ]
+}

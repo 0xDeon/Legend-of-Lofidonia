@@ -1,0 +1,39 @@
+{
+ "source": "shoes03_female.glb",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 4128,
+ "materials": {},
+ "pieces": {
+  "mh_boots_f_feet": {
+   "id": "mh_boots_f_feet",
+   "slot": "feet",
+   "glb": "mh_boots_f_feet.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "feet"
+   ],
+   "tris": 5155,
+   "source_tris": 4128,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.996,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.449,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/shoes03_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

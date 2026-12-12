@@ -1,0 +1,9 @@
+{
+  "id": "malvoryn_torso",
+  "slot": "torso",
+  "glb": "malvoryn_torso.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [],
+  "tris": 1412
+}

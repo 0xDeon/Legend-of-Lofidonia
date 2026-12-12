@@ -1,0 +1,12 @@
+{
+  "id": "eve_jacket",
+  "slot": "torso",
+  "glb": "eve_jacket.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "arms_upper",
+    "torso"
+  ],
+  "tris": 5527
+}

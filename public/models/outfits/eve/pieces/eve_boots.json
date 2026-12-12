@@ -1,0 +1,12 @@
+{
+  "id": "eve_boots",
+  "slot": "feet",
+  "glb": "eve_boots.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "feet",
+    "legs_lower"
+  ],
+  "tris": 3378
+}

@@ -1,0 +1,14 @@
+{
+  "id": "kachujin_feet",
+  "slot": "feet",
+  "glb": "kachujin_feet.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "feet"
+  ],
+  "tris": 3482,
+  "covers": [
+    "legs_lower"
+  ]
+}

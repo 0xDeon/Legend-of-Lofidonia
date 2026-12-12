@@ -1,0 +1,15 @@
+{
+  "id": "exo_torso",
+  "slot": "torso",
+  "glb": "exo_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "arms_upper",
+    "torso"
+  ],
+  "tris": 12617,
+  "covers": [
+    "neck"
+  ]
+}

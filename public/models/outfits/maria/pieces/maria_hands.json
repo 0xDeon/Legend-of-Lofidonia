@@ -1,0 +1,14 @@
+{
+  "id": "maria_hands",
+  "slot": "hands",
+  "glb": "maria_hands.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "hands"
+  ],
+  "tris": 5654,
+  "covers": [
+    "arms_lower"
+  ]
+}

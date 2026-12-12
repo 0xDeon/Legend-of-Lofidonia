@@ -1,0 +1,11 @@
+{
+  "id": "maria_x_feet",
+  "slot": "feet",
+  "glb": "maria_x_feet.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [
+    "feet"
+  ],
+  "tris": 801
+}

@@ -1,0 +1,36 @@
+{
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_female_base.glb",
+  "body": {
+    "tint": "#5b4a7a",
+    "morphs": {
+      "bulk": 0.05
+    },
+    "eyes": "#c86bff"
+  },
+  "pieces": [
+    "../pieces/rhea_torso.json",
+    "../pieces/rhea_legs.json",
+    "../pieces/rhea_feet.json",
+    "../pieces/rhea_hands.json",
+    "../pieces/rhea_head.json",
+    "../pieces/rhea_accessory.json",
+    "../pieces/rhea_hair.json",
+    "../pieces/vexra_torso.json",
+    "../pieces/vexra_legs.json",
+    "../pieces/vexra_feet.json",
+    "../pieces/vexra_hands.json",
+    "../pieces/vexra_accessory.json",
+    "../pieces/vexra_head.json",
+    "../pieces/vexra_hair.json"
+  ],
+  "default": [
+    "vexra_torso",
+    "vexra_legs",
+    "vexra_feet",
+    "vexra_hands",
+    "vexra_accessory",
+    "vexra_head",
+    "vexra_hair"
+  ]
+}

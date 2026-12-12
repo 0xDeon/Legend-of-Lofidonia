@@ -1,0 +1,39 @@
+{
+ "source": "shoes04_male.glb",
+ "base": "/models/chars/exo_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 3320,
+ "materials": {},
+ "pieces": {
+  "mh_oxfords_m_feet": {
+   "id": "mh_oxfords_m_feet",
+   "slot": "feet",
+   "glb": "mh_oxfords_m_feet.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/exo_base.glb",
+   "hides": [
+    "feet"
+   ],
+   "tris": 6750,
+   "source_tris": 3320,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.679,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.453,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/shoes04_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

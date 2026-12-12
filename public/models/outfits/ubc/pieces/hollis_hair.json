@@ -1,0 +1,10 @@
+{
+  "id": "hollis_hair",
+  "slot": "hair",
+  "glb": "hollis_hair.glb",
+  "skeleton": "ue",
+  "base": "/models/chars/ubc_male_base.glb",
+  "hides": [],
+  "tris": 984,
+  "tint": "#9a9a9a"
+}

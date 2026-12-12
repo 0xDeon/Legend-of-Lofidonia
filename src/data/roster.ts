@@ -1,4 +1,5 @@
 import type { Species } from './types';
+import { kitsOn, withKit } from './kitFlag';
 
 export const MAX_COMPANIONS = 2;
 
@@ -17,6 +18,8 @@ const STYLE = {
   rogue: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' },
   warden: { idle: 'Great_Idle', walk: 'Walk_Loop', run: 'Great_Run' },
   stalker: { idle: 'Spell_Simple_Idle_Loop', walk: 'Loco_WalkB', run: 'Sprint_Loop' },
+  // Mixamo clips inside eve.glb (tools/build_eve.sh); no crouch-idle, fall or swim clips yet, so those stand idle
+  eve: { idle: 'Idle', walk: 'Walk', run: 'Run_Alt', jump: 'Jump', crawl: 'Sneak_Walk', crouch: 'Idle', fall: 'Idle', swim: 'Walk', swimIdle: 'Idle' },
 };
 
 
@@ -57,7 +60,7 @@ const hero = (
 export const HEROES: Species[] = [
   { ...hero('lofi', 'yetis', 'Lofi', 'lofi_yeti', 1.95, '#4f7fd6',
     'The chillest yeti on the mountain. Claimed the mystic energy source the night the princess fell, and now carries the flag for every Lofi.', [8, 8, 8, 7],
-    'Mystic Calm', 'Sits down, breathes out, and a ring of frost energy heals the party and freezes nearby foes.', 'HipHop', STYLE.lofi), voice: 'm' },
+    'Mystic Calm', 'Sits down, breathes out, and a ring of frost energy heals the party and freezes nearby foes.', 'HipHop', STYLE.lofi), voice: 'm', headScale: 0.9 },
   hero('yeti-warlord', 'yetis', 'Tundra Warlord', 'yeti_warrior', 2.05, '#8b6cff',
     'Horned chieftain of the high glaciers. Swore to find whoever killed the princess.', [9, 9, 7, 4],
     'Glacier Slam', 'Smashes both fists down, cracking the ground and freezing nearby foes.', 'Battlecry', STYLE.brute),
@@ -71,12 +74,24 @@ export const HEROES: Species[] = [
   hero('paladin', 'knights', 'Sir Bastion', 'paladin', 1.88, '#e6c35a',
     'Last knight of the princess guard. Blames himself for the night she fell.', [8, 7, 10, 5],
     'Shield of Dawn', 'Raises a radiant barrier that blocks attacks for the whole party.', 'Victory', STYLE.knight),
+  // ?kits=1: an MPFB base body on Eve's Mixamo skeleton, dressed from the female wardrobe (kitFlag.ts)
+  withKit('eve', { ...hero('eve', 'wanderers', 'Eve', 'eve', 1.7, '#c8643c',
+    'A wanderer from beyond the mountains, light on her feet and quieter than any hunter in Frostfall.', [7, 7, 6, 9],
+    'Shadow Step', 'Slips out of sight for a moment and reappears behind the nearest foe.', 'Salsa', STYLE.eve),
+    voice: 'f', contactShadow: true, skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#c8643c', '#ffffff'] }] }),
   hero('goblin-tinker', 'goblins', 'Grix', 'goblin', 1.55, '#5ad2ff',
     'Sly goblin tinkerer. Knows every tunnel in Lophidonia and sells maps to all sides.', [6, 7, 5, 10],
     'Bomb Toss', 'Lobs a sputtering bomb that knocks enemies off their feet.', 'Breakdance', STYLE.rogue),
+  // ?kits=1 only: the male base body, dressed from the male wardrobe
+  ...(kitsOn()
+    ? [{ ...hero('drifter', 'wanderers', 'Drifter', 'exo_base', 1.8, '#5b7a99',
+        'A drifter from the far passes who trades for whatever he can wear.', [7, 7, 7, 8],
+        'Second Wind', 'Shrugs off the last blow and is back on his feet.', 'Shrug', STYLE.eve),
+      voice: 'm' as const, contactShadow: true, outfit: '/models/outfits/wardrobe/male/outfit.json', skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#5b7a99', '#ffffff'] as [string, string] }] }]
+    : []),
 ];
 
-export const COMPANIONS: Species[] = [
+export const COMPANIONS: Species[] = ([
   // story companions, built from scratch on the game skeleton (tools/blender/build_char.py)
   {
     id: 'rhea',
@@ -154,4 +169,9 @@ export const COMPANIONS: Species[] = [
       { id: 'steel', name: 'Steel', tint: '#b9c6e0', swatch: ['#b9c6e0', '#4c5670'] },
     ],
   },
-];
+] as Species[]).map((c) => withKit(c.id, c));
+
+/** Shown in the menu and the game for now; the rest are hidden, not deleted. */
+const SHOWN = new Set(['lofi', 'eve', 'drifter']);
+export const PLAYABLE_HEROES = HEROES.filter((h) => SHOWN.has(h.id));
+export const PARTY_COMPANIONS = COMPANIONS.filter((c) => SHOWN.has(c.id));

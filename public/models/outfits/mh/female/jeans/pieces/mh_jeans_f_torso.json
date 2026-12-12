@@ -1,0 +1,15 @@
+{
+  "id": "mh_jeans_f_torso",
+  "slot": "torso",
+  "glb": "mh_jeans_f_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [
+    "torso"
+  ],
+  "tris": 2860,
+  "covers": [
+    "arms_upper",
+    "hips"
+  ]
+}
