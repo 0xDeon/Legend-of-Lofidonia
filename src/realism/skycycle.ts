@@ -68,6 +68,8 @@ export function createDayCycle(o: {
     skies.set(mood, sky);
     return sky;
   }
+  // a download that fails (a slow or dropped connection) is tried again, waiting longer each time
+  const failed = new Map<Mood, { at: number; tries: number }>();
   function want(mood: Mood) {
     const s = skies.get(mood);
     if (s && !s.bg) {
@@ -75,8 +77,22 @@ export function createDayCycle(o: {
       skies.delete(mood);
       loading.delete(mood);
     }
-    if (!loading.has(mood)) loading.set(mood, load(mood));
-    return loading.get(mood)!;
+    const f = failed.get(mood);
+    if (!loading.has(mood) && (!f || performance.now() - f.at > Math.min(30_000, 2000 * 2 ** f.tries))) {
+      loading.set(
+        mood,
+        load(mood).then(
+          (sky) => (failed.delete(mood), sky),
+          (e) => {
+            console.warn(`sky ${mood} failed to load, retrying`, e);
+            loading.delete(mood);
+            failed.set(mood, { at: performance.now(), tries: (f?.tries ?? 0) + 1 });
+            throw e;
+          },
+        ),
+      );
+    }
+    return loading.get(mood) ?? Promise.reject(new Error(`sky ${mood} waiting to retry`));
   }
 
   // the lit copy everything reads: environment, haze
@@ -84,6 +100,12 @@ export function createDayCycle(o: {
   const LW = 4096 / LIGHT_F;
   const LH = 2048 / LIGHT_F;
   const lightData = new Float32Array(LW * LH * 4);
+  // until the first photograph is in: a soft overcast sky, brighter overhead, so nothing is lit black
+  for (let y = 0; y < LH; y++) {
+    const up = 1 - y / LH;
+    const v = 0.25 + 0.55 * up;
+    for (let x = 0; x < LW; x++) lightData.set([v * 0.85, v * 0.92, v, 1], (y * LW + x) * 4);
+  }
   const light = skyTexture(lightData, LW, LH, true);
   scene.environment = light;
 
@@ -92,7 +114,7 @@ export function createDayCycle(o: {
   const overcastU = uniform(0);
   const bgA = uniform(1);
   const bgB = uniform(1);
-  const placeholder = skyTexture(new Float32Array(4), 1, 1, true);
+  const placeholder = skyTexture(new Float32Array([0.55, 0.62, 0.72, 1]), 1, 1, true);
   const texA = texture(placeholder, equirectUV());
   const texB = texture(placeholder, equirectUV());
   const raw = mix(texA.rgb.mul(bgA), texB.rgb.mul(bgB), k);
@@ -117,12 +139,12 @@ export function createDayCycle(o: {
     const B = PHASES[p.b];
     const sa = skies.get(A.mood);
     if (!sa?.bg) {
-      void want(A.mood);
+      want(A.mood).catch(() => {});
       return;
     }
     const sb = skies.get(B.mood);
     // fetch the next sky well before its blend; hold until it is in
-    if (!sb?.bg) void want(B.mood);
+    if (!sb?.bg) want(B.mood).catch(() => {});
     const kk = sb?.bg ? p.k : 0;
     const b = sb?.bg ? sb : sa;
     const Ma = MOODS[A.mood];
@@ -179,7 +201,18 @@ export function createDayCycle(o: {
   }
 
   let clock = 0;
-  const ready = want(o.start).then(() => apply(0));
+  // the first sky: keep trying until it is in (the loading screen waits on this)
+  const ready = (async () => {
+    for (;;) {
+      try {
+        await want(o.start);
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+    apply(0);
+  })();
   return {
     ready,
     state,
