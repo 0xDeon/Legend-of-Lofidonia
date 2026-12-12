@@ -1,0 +1,39 @@
+{
+ "source": "shoes05_female.glb",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 3064,
+ "materials": {},
+ "pieces": {
+  "mh_sneakers_f_feet": {
+   "id": "mh_sneakers_f_feet",
+   "slot": "feet",
+   "glb": "mh_sneakers_f_feet.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "feet"
+   ],
+   "tris": 5390,
+   "source_tris": 3064,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.912,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.449,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/shoes05_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

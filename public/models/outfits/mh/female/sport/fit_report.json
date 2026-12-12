@@ -1,0 +1,72 @@
+{
+ "source": "female_sportsuit01_female.glb",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 3436,
+ "materials": {},
+ "pieces": {
+  "mh_sport_f_torso": {
+   "id": "mh_sport_f_torso",
+   "slot": "torso",
+   "glb": "mh_sport_f_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [],
+   "tris": 1852,
+   "covers": [
+    "arms_upper",
+    "torso"
+   ],
+   "source_tris": 1724,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.563,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.0,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.0,
+    "torso": 0.639
+   },
+   "images": [
+    "textures/female_sportsuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  },
+  "mh_sport_f_legs": {
+   "id": "mh_sport_f_legs",
+   "slot": "legs",
+   "glb": "mh_sport_f_legs.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "legs_upper"
+   ],
+   "tris": 4429,
+   "covers": [
+    "legs_lower"
+   ],
+   "source_tris": 1712,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.483,
+    "legs_lower": 0.89,
+    "legs_upper": 0.979,
+    "neck": 0.0,
+    "torso": 0.0
+   },
+   "images": [
+    "textures/female_sportsuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

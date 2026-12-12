@@ -1,0 +1,73 @@
+{
+ "source": "female_elegantsuit01_female.glb",
+ "base": "/models/chars/eve_base.glb",
+ "tol": 0.03,
+ "skin_faces": 0,
+ "cloth_faces": 4192,
+ "materials": {},
+ "pieces": {
+  "mh_office_f_legs": {
+   "id": "mh_office_f_legs",
+   "slot": "legs",
+   "glb": "mh_office_f_legs.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [],
+   "tris": 1008,
+   "covers": [
+    "hips"
+   ],
+   "source_tris": 728,
+   "coverage": {
+    "arms_lower": 0.0,
+    "arms_upper": 0.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.694,
+    "legs_lower": 0.0,
+    "legs_upper": 0.499,
+    "neck": 0.0,
+    "torso": 0.013
+   },
+   "images": [
+    "textures/female_elegantsuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  },
+  "mh_office_f_torso": {
+   "id": "mh_office_f_torso",
+   "slot": "torso",
+   "glb": "mh_office_f_torso.glb",
+   "skeleton": "mixamo",
+   "base": "/models/chars/eve_base.glb",
+   "hides": [
+    "arms_upper",
+    "torso"
+   ],
+   "tris": 3768,
+   "covers": [
+    "arms_lower",
+    "hips"
+   ],
+   "source_tris": 3464,
+   "coverage": {
+    "arms_lower": 0.792,
+    "arms_upper": 1.0,
+    "feet": 0.0,
+    "hands": 0.0,
+    "head": 0.0,
+    "hips": 0.535,
+    "legs_lower": 0.0,
+    "legs_upper": 0.0,
+    "neck": 0.055,
+    "torso": 0.918
+   },
+   "images": [
+    "textures/female_elegantsuit01_diffuse.jpg"
+   ],
+   "texture_bytes": 5592405
+  }
+ },
+ "warnings": []
+}

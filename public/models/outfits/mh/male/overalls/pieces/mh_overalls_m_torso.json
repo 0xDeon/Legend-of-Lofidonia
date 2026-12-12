@@ -1,0 +1,13 @@
+{
+  "id": "mh_overalls_m_torso",
+  "slot": "torso",
+  "glb": "mh_overalls_m_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "hides": [],
+  "tris": 3645,
+  "covers": [
+    "arms_upper",
+    "torso"
+  ]
+}

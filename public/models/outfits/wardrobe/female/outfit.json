@@ -14,24 +14,21 @@
     "../../maria/pieces/maria_hands.json",
     "../../maria/pieces/maria_legs.json",
     "../../maria/pieces/maria_torso.json",
-    "../../kachujin/pieces/kachujin_feet.json",
-    "../../kachujin/pieces/kachujin_hair.json",
-    "../../kachujin/pieces/kachujin_hands.json",
-    "../../kachujin/pieces/kachujin_legs.json",
-    "../../kachujin/pieces/kachujin_torso.json",
     "../../exo/pieces/exo_feet.json",
     "../../exo/pieces/exo_hair.json",
     "../../exo/pieces/exo_hands.json",
     "../../exo/pieces/exo_legs.json",
     "../../exo/pieces/exo_torso.json",
-    "../../mh/female/denim/pieces/mh_denim_f_torso.json",
-    "../../mh/female/denim/pieces/mh_denim_f_legs.json",
-    "../../mh/female/parka/pieces/mh_parka_f_torso.json",
-    "../../mh/female/suit/pieces/mh_suit_f_legs.json",
-    "../../mh/female/suit/pieces/mh_suit_f_torso.json",
-    "../../mh/female/skirt/pieces/mh_skirt_f_legs.json",
+    "../../mh/female/jeans/pieces/mh_jeans_f_torso.json",
+    "../../mh/female/jeans/pieces/mh_jeans_f_legs.json",
+    "../../mh/female/shorts/pieces/mh_shorts_f_legs.json",
+    "../../mh/female/shorts/pieces/mh_shorts_f_torso.json",
+    "../../mh/female/sport/pieces/mh_sport_f_torso.json",
+    "../../mh/female/sport/pieces/mh_sport_f_legs.json",
+    "../../mh/female/office/pieces/mh_office_f_legs.json",
+    "../../mh/female/office/pieces/mh_office_f_torso.json",
     "../../mh/female/boots/pieces/mh_boots_f_feet.json",
-    "../../mh/female/oxfords/pieces/mh_oxfords_f_feet.json"
+    "../../mh/female/sneakers/pieces/mh_sneakers_f_feet.json"
   ],
   "default": [
     "eve_belt",
@@ -55,16 +52,6 @@
       ]
     },
     {
-      "id": "exo",
-      "name": "Exo Suit",
-      "pieces": [
-        "exo_feet",
-        "exo_hands",
-        "exo_legs",
-        "exo_torso"
-      ]
-    },
-    {
       "id": "maria",
       "name": "Mercenary",
       "pieces": [
@@ -75,61 +62,63 @@
       ]
     },
     {
-      "id": "kachujin",
-      "name": "Samurai",
+      "id": "exo",
+      "name": "Exo Suit",
       "pieces": [
-        "kachujin_feet",
-        "kachujin_hands",
-        "kachujin_legs",
-        "kachujin_torso"
+        "exo_feet",
+        "exo_hands",
+        "exo_legs",
+        "exo_torso"
       ]
     },
     {
       "id": "casual",
       "name": "Casual",
       "pieces": [
-        "mh_denim_f_torso",
-        "mh_denim_f_legs",
+        "mh_jeans_f_torso",
+        "mh_jeans_f_legs",
+        "mh_sneakers_f_feet"
+      ]
+    },
+    {
+      "id": "summer",
+      "name": "Summer",
+      "pieces": [
+        "mh_shorts_f_legs",
+        "mh_shorts_f_torso",
+        "mh_sneakers_f_feet"
+      ]
+    },
+    {
+      "id": "sport",
+      "name": "Sport",
+      "pieces": [
+        "mh_sport_f_torso",
+        "mh_sport_f_legs",
+        "mh_sneakers_f_feet"
+      ]
+    },
+    {
+      "id": "office",
+      "name": "Office",
+      "pieces": [
+        "mh_office_f_legs",
+        "mh_office_f_torso",
         "mh_boots_f_feet"
-      ]
-    },
-    {
-      "id": "rugged",
-      "name": "Rugged",
-      "pieces": [
-        "mh_parka_f_torso",
-        "mh_denim_f_legs",
-        "mh_boots_f_feet"
-      ]
-    },
-    {
-      "id": "formal",
-      "name": "Formal",
-      "pieces": [
-        "mh_suit_f_torso",
-        "mh_suit_f_legs",
-        "mh_oxfords_f_feet"
-      ]
-    },
-    {
-      "id": "town",
-      "name": "Town",
-      "pieces": [
-        "mh_denim_f_torso",
-        "mh_skirt_f_legs",
-        "mh_oxfords_f_feet"
       ]
     }
   ],
   "names": {
-    "mh_denim_f_torso": "Denim shirt",
-    "mh_denim_f_legs": "Jeans",
-    "mh_parka_f_torso": "Parka",
-    "mh_suit_f_torso": "Suit jacket",
-    "mh_suit_f_legs": "Suit trousers",
-    "mh_skirt_f_legs": "Pencil skirt",
     "mh_boots_f_feet": "Work boots",
-    "mh_oxfords_f_feet": "Oxford shoes",
+    "mh_jeans_f_torso": "Blue tee",
+    "mh_jeans_f_legs": "Jeans",
+    "mh_shorts_f_torso": "Rose tee",
+    "mh_shorts_f_legs": "Denim shorts",
+    "mh_sport_f_torso": "Red tee",
+    "mh_sport_f_legs": "Leggings",
+    "mh_office_f_torso": "Striped blouse",
+    "mh_office_f_legs": "Pencil skirt",
+    "mh_sneakers_f_feet": "Sneakers",
     "eve_jacket": "Wanderer jacket",
     "eve_skirt_tights": "Skirt and tights",
     "eve_boots": "Wanderer boots",
@@ -137,20 +126,15 @@
     "eve_belt": "Belt",
     "eve_head": "Eve",
     "eve_hair": "Eve's hair",
-    "exo_feet": "Exo Suit boots",
-    "exo_hair": "Exo Suit hair",
-    "exo_hands": "Exo Suit gloves",
-    "exo_legs": "Exo Suit trousers",
-    "exo_torso": "Exo Suit top",
     "maria_feet": "Mercenary boots",
     "maria_hair": "Mercenary hair",
     "maria_hands": "Mercenary gloves",
     "maria_legs": "Mercenary trousers",
     "maria_torso": "Mercenary top",
-    "kachujin_feet": "Samurai boots",
-    "kachujin_hair": "Samurai hair",
-    "kachujin_hands": "Samurai gloves",
-    "kachujin_legs": "Samurai trousers",
-    "kachujin_torso": "Samurai top"
+    "exo_feet": "Exo Suit boots",
+    "exo_hair": "Exo Suit hair",
+    "exo_hands": "Exo Suit gloves",
+    "exo_legs": "Exo Suit trousers",
+    "exo_torso": "Exo Suit top"
   }
 }

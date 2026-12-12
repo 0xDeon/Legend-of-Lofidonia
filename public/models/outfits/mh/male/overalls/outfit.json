@@ -1,0 +1,12 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/exo_base.glb",
+  "pieces": [
+    "pieces/mh_overalls_m_torso.json",
+    "pieces/mh_overalls_m_legs.json"
+  ],
+  "default": [
+    "mh_overalls_m_torso",
+    "mh_overalls_m_legs"
+  ]
+}

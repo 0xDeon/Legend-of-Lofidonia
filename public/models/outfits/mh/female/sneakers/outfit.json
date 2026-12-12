@@ -1,0 +1,10 @@
+{
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "pieces": [
+    "pieces/mh_sneakers_f_feet.json"
+  ],
+  "default": [
+    "mh_sneakers_f_feet"
+  ]
+}

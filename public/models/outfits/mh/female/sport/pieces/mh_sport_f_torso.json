@@ -1,0 +1,13 @@
+{
+  "id": "mh_sport_f_torso",
+  "slot": "torso",
+  "glb": "mh_sport_f_torso.glb",
+  "skeleton": "mixamo",
+  "base": "/models/chars/eve_base.glb",
+  "hides": [],
+  "tris": 1852,
+  "covers": [
+    "arms_upper",
+    "torso"
+  ]
+}
