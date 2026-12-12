@@ -1,8 +1,8 @@
 /**
- * ?kits=1: characters built from outfit kits (a base body plus slot pieces) instead of their single models, until
- * approved. Flip KITS_DEFAULT to true to make kits the default; ?kits=0 then turns them off.
+ * Characters built from outfit kits (a base body plus slot pieces, dressed in the menu's Outfit tab and the in-game
+ * wardrobe) instead of their single models. On by default; ?kits=0 goes back to the single models.
  */
-export const KITS_DEFAULT = false;
+export const KITS_DEFAULT = true;
 
 const KITS: Record<string, { model: string; outfit: string }> = {
   eve: { model: 'chars/eve_base', outfit: '/models/outfits/wardrobe/female/outfit.json' },
