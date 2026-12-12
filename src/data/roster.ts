@@ -86,7 +86,7 @@ export const HEROES: Species[] = [
   ...(kitsOn()
     ? [{ ...hero('drifter', 'wanderers', 'Drifter', 'exo_base', 1.8, '#5b7a99',
         'A drifter from the far passes who trades for whatever he can wear.', [7, 7, 7, 8],
-        'Second Wind', 'Shrugs off the last blow and is back on his feet.', 'Victory', STYLE.eve),
+        'Second Wind', 'Shrugs off the last blow and is back on his feet.', 'Shrug', STYLE.eve),
       voice: 'm' as const, contactShadow: true, outfit: '/models/outfits/wardrobe/male/outfit.json', skins: [{ id: 'original', name: 'Original', tint: '#ffffff', swatch: ['#5b7a99', '#ffffff'] as [string, string] }] }]
     : []),
 ];
