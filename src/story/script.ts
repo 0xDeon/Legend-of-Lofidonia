@@ -114,5 +114,9 @@ export const STORY: StoryChapter[] = [
   },
 ];
 
+/** Story characters kept out of the game for now: their scenes are skipped, not deleted. */
+const HIDDEN_NPCS = new Set<NpcId>(['rhea', 'odo']);
+const shown = (s: Step) => s.kind !== 'talk' || !HIDDEN_NPCS.has(s.npc);
+
 /** Every step in order, with its chapter, for progress counting. */
-export const STEPS = STORY.flatMap((c, ci) => c.steps.map((s, si) => ({ ...s, ...storyPos(s.x, s.z), chapter: ci, index: si })));
+export const STEPS = STORY.flatMap((c, ci) => c.steps.filter(shown).map((s, si) => ({ ...s, ...storyPos(s.x, s.z), chapter: ci, index: si })));
