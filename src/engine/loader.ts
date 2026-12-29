@@ -29,8 +29,8 @@ const TIPS = [
   "Press B for the emote wheel. Lofi knows a few moves.",
   "Rolling (R) dodges an enemy strike completely.",
   "Snow falls in the Frozen Peaks; the Whispering Grove gets the rain.",
-  "Switch weapons with 1 to 4, or cycle with Q.",
-  "Press M to mute, any time.",
+  "Switch weapons with 1 to 5, or cycle with Q.",
+  "Press Shift+M to mute, any time.",
 ];
 
 const el = document.getElementById("loader") as HTMLDivElement;

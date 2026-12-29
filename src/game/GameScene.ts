@@ -428,7 +428,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     if (map.open && document.pointerLockElement) document.exitPointerLock();
   };
   const onMapKey = (e: KeyboardEvent) => {
-    if (e.code === 'KeyM') toggleMap();
+    if (e.code === 'KeyM' && !e.shiftKey) toggleMap();
     else if (e.code === 'Escape' && map.open) map.close();
   };
   window.addEventListener('keydown', onMapKey);
