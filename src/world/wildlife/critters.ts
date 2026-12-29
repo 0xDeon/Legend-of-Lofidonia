@@ -422,10 +422,10 @@ export function createCritters(
   /** Pressed again while watching: make for real cover. */
   function bolt(c: Critter, focus: THREE.Vector3) {
     const away = Math.atan2(c.x - focus.x, c.z - focus.z);
-    const ahead = (s: Spot) => Math.abs(wrapAngle(Math.atan2(s.x - c.x, s.z - c.z) - away)) < 1.9;
+    const ahead = (s: Spot) => Math.hypot(s.x - c.x, s.z - c.z) > 2 && Math.abs(wrapAngle(Math.atan2(s.x - c.x, s.z - c.z) - away)) < 1.2;
     if (c.kind === 'deer') return startle(c, focus);
     c.wary = rand(25, 40);
-    const cover = c.kind === 'squirrel' ? (trees.nearest(c.x, c.z, 12, ahead) ?? trees.nearest(c.x, c.z, 6)) : bushes.nearest(c.x, c.z, 14, ahead);
+    const cover = c.kind === 'squirrel' ? trees.nearest(c.x, c.z, 12, ahead) : bushes.nearest(c.x, c.z, 14, ahead);
     if (!cover) return startle(c, focus);
     c.spot = cover;
     const a = Math.atan2(cover.x - focus.x, cover.z - focus.z);
