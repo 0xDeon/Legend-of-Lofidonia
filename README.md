@@ -15,7 +15,7 @@ Built with three.js (WebGPU, with a WebGL fallback) and TypeScript for Lofi the 
 You need a desktop browser with WebGPU or WebGL 2 (Chrome or Edge work best). You do not need a wallet or any SUI.
 
 1. Open [lophidonia.vercel.app](https://lophidonia.vercel.app) and choose **Story mode**. The yellow marker leads you to Hollis the Smith; press T to talk. The first load downloads the whole valley, so give it a minute or two. If it runs slowly, pick a lower preset under the gear icon.
-2. Back in the menu, open **Multiplayer** and create an account. Add a friend by username to form a party, or press **Start online** alone, and choose **Expedition**: foes and game you take there earn points.
+2. Back in the menu, open **Multiplayer**, type a name and press **Create a room**. Send the code to a friend (or open a second browser and enter it there), then start **PvP** to fight each other, or **Expedition**, where foes and game you take earn points.
 3. Open **Store** to link a game wallet, claim your points as Shards on Sui testnet, and spend them. The game pays the gas.
 
 ## The game
@@ -24,7 +24,7 @@ You need a desktop browser with WebGPU or WebGL 2 (Chrome or Edge work best). Yo
 - **Heroes.** Lofi, Eve and Drifter, each with their own stats, ability and emote. Eve and Drifter can be dressed piece by piece from a wardrobe in the Locker.
 - **Combat.** Fists, sword and shield, war hammer, axe and bow, with combos, heavy attacks, blocking, rolls and dives. Nine spells, including fire, Crimson Domain, tornado, singularity and thunder, can burn, cut, shatter and tear up the ground, trees and houses.
 - **The world.** A large valley of forests, meadows, rivers and snowfields, with a day and night cycle and weather. You can climb rock faces, swim and dive, hunt wildlife by sneaking up or with the bow, and ride horses from the stables or whistle for yours.
-- **Multiplayer.** Create an account, add friends, form a party of up to four, and play the story or an expedition together.
+- **Multiplayer.** Create a room, share its five-letter code, and up to four of you play in the same world: PvP with every weapon and spell, the story, or an expedition. No account needed; make one to keep friends and points.
 - **Graphics presets** from low to ultra, chosen for your hardware, so the game runs on laptops and phones as well as gaming PCs.
 
 <p>

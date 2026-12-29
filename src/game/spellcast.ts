@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Character } from '../characters/character';
 import type { Enemy } from './combat';
-import type { createEnemies } from './enemies';
+import type { Foes } from './rivals';
 import {
   SPELLS,
   blastFalloff,
@@ -23,10 +23,9 @@ import {
 import { softEdge, swingTex, type SpellFx } from './spellFx';
 import type { Destruction } from './destruction';
 import type { Sigils } from './sigils';
-import { spellAudio } from './spellAudio';
+import { spellAudio as sounds } from './spellAudio';
 import { gltfLoader } from '../engine/gltf';
 
-type Enemies = ReturnType<typeof createEnemies>;
 type XZ = { x: number; z: number };
 
 export type CasterDeps = {
@@ -48,7 +47,7 @@ export type CasterDeps = {
   aimPoint: (out: THREE.Vector3) => THREE.Vector3;
   /** Can a spell be started now (alive, on foot, not swimming or riding)? */
   canCast: () => boolean;
-  enemies: Enemies;
+  enemies: Foes;
   /** The same blow on game animals; true if any was struck. */
   hunt: (test: (p: XZ) => boolean, dmg: number, from: XZ) => boolean;
   shake: (n: number) => void;
@@ -57,6 +56,10 @@ export type CasterDeps = {
   slow: (scale: number, secs: number) => void;
   landed: (n: number) => void;
   toast: (s: string) => void;
+  /** Tells the other players of a duel what this caster does with each spell key. */
+  cast?: (act: 'press' | 'release' | 'cancel', id: SpellId | null) => void;
+  /** Set when replaying another player's spells: where this player is, and a shake felt from there. */
+  onlooker?: { at: () => XZ; quake: (n: number) => void };
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -64,6 +67,18 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 export function createCaster(d: CasterDeps) {
   const { fx, scene } = d;
+  const ear = () => d.onlooker?.at() ?? d.player();
+  const HUSHED: (keyof typeof sounds)[] = ['whoosh', 'slice', 'toss', 'surge', 'gather', 'storm', 'charge'];
+  /** Another player's hand and body sounds are only heard close by; blasts carry on their own. */
+  const spellAudio = !d.onlooker
+    ? sounds
+    : new Proxy(sounds, {
+        get(all, name: keyof typeof sounds) {
+          const p = d.player();
+          const far = HUSHED.includes(name) && Math.hypot(p.x - ear().x, p.z - ear().z) > 45;
+          return far ? () => ({ set() {}, stop() {} }) : all[name];
+        },
+      });
   let now = 0;
   let cd: Cooldowns = {};
   let forms: Forms = {};
@@ -104,7 +119,7 @@ export function createCaster(d: CasterDeps) {
     return 0;
   };
   const near = (p: XZ) => {
-    const me = d.player();
+    const me = ear();
     return Math.max(0.15, 1 - Math.hypot(p.x - me.x, p.z - me.z) / 90);
   };
   const enemyY = (e: Enemy) => d.ground(e.x, e.z) + d.enemies.heightOf(e.kind) * 0.55;
@@ -295,9 +310,9 @@ export function createCaster(d: CasterDeps) {
     fx.decal(at.x, at.z, 'scorch', radius * 2.4, undefined, 1, 330);
   }
   function quakeFeel(at: XZ, power: number, reach = 60) {
-    const me = d.player();
+    const me = ear();
     const dist = Math.hypot(me.x - at.x, me.z - at.z);
-    d.shake(Math.max(0.4, 3.2 * power * (1 - dist / reach)));
+    (d.onlooker?.quake ?? d.shake)(Math.max(0.4, 3.2 * power * (1 - dist / reach)));
     return dist;
   }
 
@@ -1045,11 +1060,13 @@ export function createCaster(d: CasterDeps) {
     // the world goes red and black: hard ink at the open and the close, a red cast all through
     const burst = !D ? 0 : Math.max(age < 0.45 ? 1 - age / 0.45 : 0, age > DOMAIN_SECS - 0.1 && age < DOMAIN_SECS + 0.5 ? 1 - Math.abs(age - DOMAIN_SECS - 0.1) / 0.4 : 0);
     const inside = D && age < DOMAIN_SECS + 0.6 ? Math.min(1, age / 0.25, (DOMAIN_SECS + 0.6 - age) / 0.6) : 0;
-    const k = Math.max(burst, inside * 0.9);
+    // another player's domain colours the screen only from inside it or close by
+    const seen = D && d.onlooker ? Math.max(0, Math.min(1, 1.5 - Math.hypot(ear().x - D.c.x, ear().z - D.c.z) / (DOMAIN_R * 1.2))) : 1;
+    const k = Math.max(burst, inside * 0.9) * seen;
     grey.style.opacity = k.toFixed(3);
     burn.style.opacity = (fx.low ? 0 : k * 0.8).toFixed(3);
-    crimson.style.opacity = Math.max(burst, inside * 0.85).toFixed(3);
-    dusk.style.opacity = (inside * 0.8).toFixed(3);
+    crimson.style.opacity = (Math.max(burst, inside * 0.85) * seen).toFixed(3);
+    dusk.style.opacity = (inside * 0.8 * seen).toFixed(3);
     if (!D) return;
     if (age > DOMAIN_SECS + 0.7) {
       domain = null;
@@ -1167,7 +1184,8 @@ export function createCaster(d: CasterDeps) {
   }
 
   // --- forms ---
-  const auraLight = fx.low ? null : new THREE.PointLight(0xffd25a, 0, 9, 1.5);
+  // a light added mid-fight would rebuild every material, so another player's aura has none
+  const auraLight = fx.low || d.onlooker ? null : new THREE.PointLight(0xffd25a, 0, 9, 1.5);
   if (auraLight) scene.add(auraLight);
   function ascend() {
     forms = { ...forms, ascend: now + SPELLS.ascend.lasts! };
@@ -1206,9 +1224,10 @@ export function createCaster(d: CasterDeps) {
     /** A spell key went down. */
     press(id: SpellId) {
       if (!d.canCast()) return;
-      if (!ready(cd, id, now)) return;
+      if (!d.onlooker && !ready(cd, id, now)) return;
+      if (holding.has(id)) return;
+      d.cast?.('press', id);
       if (SPELLS[id].hold || SPELLS[id].aim) {
-        if (holding.has(id)) return;
         holding.set(id, now);
         override = 'Spell_Simple_Idle_Loop';
         play(['Spell_Simple_Enter'], 1.4);
@@ -1231,6 +1250,7 @@ export function createCaster(d: CasterDeps) {
       const from = holding.get(id);
       if (from === undefined) return;
       holding.delete(id);
+      d.cast?.('release', id);
       const k = SPELLS[id].hold ? chargeOf(now - from, SPELLS[id].hold!) : 1;
       // sever throws as many cuts as had gathered when you let go; none gathered, nothing thrown
       if (id === 'sever' && severCuts(k) === 0) {
@@ -1267,6 +1287,7 @@ export function createCaster(d: CasterDeps) {
     },
     /** Drop anything being held (hurt, rolled, died). */
     cancel() {
+      if (holding.size) d.cast?.('cancel', null);
       hum?.stop();
       hum = null;
       if (holding.has('eclipse')) red.visible = blue.visible = false;

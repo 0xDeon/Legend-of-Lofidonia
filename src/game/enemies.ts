@@ -81,6 +81,19 @@ function fall(s: Slot, from: { x: number; z: number } | null, knock: number) {
   c.die(name, { push, force, boss, slope }, boss ? 1 : 1.1, boss ? 0.35 : 0.1 + 0.3 * Math.min(1, force));
 }
 
+/** A number floating up from where a blow landed. */
+export function popNumber(ui: HTMLElement, at: THREE.Vector3, camera: THREE.Camera, text: string, cls: string) {
+  const p = at.clone().project(camera);
+  if (p.z > 1) return;
+  const el = document.createElement('div');
+  el.className = `dmg-num ${cls}`;
+  el.textContent = text;
+  el.style.left = `${(p.x * 0.5 + 0.5) * innerWidth}px`;
+  el.style.top = `${(-p.y * 0.5 + 0.5) * innerHeight}px`;
+  ui.appendChild(el);
+  setTimeout(() => el.remove(), 900);
+}
+
 /** Camps of enemies scattered over land, away from the village. */
 function campSpots(n: number): { x: number; z: number }[] {
   const r = rng(91);
@@ -146,6 +159,7 @@ export function createEnemies(
   ui: HTMLElement,
   sfx?: EnemySfx,
   net?: { follower: boolean; onRemoteHit(id: number, damage: number, knock: number, from: { x: number; z: number }): void; onKill(kind: EnemyKind): void },
+  camps = true,
 ) {
   const slots: Slot[] = [];
   let id = 0;
@@ -163,7 +177,7 @@ export function createEnemies(
     return slot;
   }
   const r = rng(7);
-  for (const [i, c] of campSpots(7).entries()) {
+  for (const [i, c] of campSpots(camps ? 7 : 0).entries()) {
     const kinds: EnemyKind[] = i % 3 === 2 ? ['brute', 'ghoul'] : ['ghoul', 'ghoul', 'ghoul'];
     for (const kind of kinds) add(kind, c.x + (r() - 0.5) * 10, c.z + (r() - 0.5) * 10);
   }
@@ -218,17 +232,6 @@ export function createEnemies(
     toCam.copy(camera.position).sub(tmp).normalize();
     s.glint.position.copy(tmp).addScaledVector(toCam, 0.45);
     s.glint.visible = true;
-  }
-  function popNumber(at: THREE.Vector3, camera: THREE.Camera, text: string, cls: string) {
-    tmp.copy(at).project(camera);
-    if (tmp.z > 1) return;
-    const el = document.createElement('div');
-    el.className = `dmg-num ${cls}`;
-    el.textContent = text;
-    el.style.left = `${(tmp.x * 0.5 + 0.5) * innerWidth}px`;
-    el.style.top = `${(-tmp.y * 0.5 + 0.5) * innerHeight}px`;
-    ui.appendChild(el);
-    setTimeout(() => el.remove(), 900);
   }
 
   return {
@@ -289,7 +292,7 @@ export function createEnemies(
           n++;
           s.char?.flash();
           impact(s, from, dmg);
-          popNumber(tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + SPECIES[s.enemy.kind].height, s.enemy.z), camera, `${dmg}`, crit ? 'crit' : '');
+          popNumber(ui, tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + SPECIES[s.enemy.kind].height, s.enemy.z), camera, `${dmg}`, crit ? 'crit' : '');
           continue;
         }
         const res = applyDamage(s.enemy, dmg);
@@ -311,7 +314,7 @@ export function createEnemies(
             s.diedAt = performance.now() / 1000;
             fall(s, from, knock);
           } else s.char.oneShot(HIT[s.enemy.kind], 1.4);
-          popNumber(tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + SPECIES[s.enemy.kind].height, s.enemy.z), camera, `${dmg}`, crit ? 'crit' : '');
+          popNumber(ui, tmp.set(s.enemy.x, heightAt(s.enemy.x, s.enemy.z) + SPECIES[s.enemy.kind].height, s.enemy.z), camera, `${dmg}`, crit ? 'crit' : '');
         }
       }
       return n;

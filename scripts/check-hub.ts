@@ -82,8 +82,25 @@ const res = await client.core.executeTransaction({ transaction: fromBase64(spons
 if (res.$kind !== 'Transaction') throw new Error(`transaction failed: ${JSON.stringify(res)}`);
 step(`gasless transaction ${res.Transaction.digest}`);
 
+a.send({ t: 'session.end' });
+await b.next('session.end');
+a.send({ t: 'room.create' });
+const { code } = await a.next('party', (m) => m.code);
+a.send({ t: 'party.start', mode: 'pvp' });
+await a.next('session.start', (m) => m.mode === 'pvp');
+const guest = await player();
+guest.send({ t: 'guest', user: guest.name });
+await guest.next('auth.ok');
+guest.send({ t: 'room.join', code: code.toLowerCase() });
+await guest.next('session.start', (m) => m.mode === 'pvp' && m.members.length === 3);
+await a.next('peer.joined', (m) => m.member.user === guest.name);
+guest.send({ t: 'relay', data: { k: 'hurt', user: a.name, dmg: 1, fx: 0, fz: 0 } });
+await a.next('relay', (m) => m.from === guest.name && m.data.k === 'hurt');
+step('a guest joins a PvP room by code mid-match and lands a blow');
+guest.ws.close();
+
 a.ws.close();
-await b.next('peer.left');
+await b.next('peer.left', (m) => m.user === a.name);
 const again = await player();
 again.send({ t: 'resume', token });
 await again.next('auth.ok');

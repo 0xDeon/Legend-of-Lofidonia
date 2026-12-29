@@ -181,3 +181,91 @@ test('the season board ranks points earned since the season began, and a new sea
   b.say({ t: 'season' });
   expect(b.last('season')).toEqual({ t: 'season', season: 2, startedAt: 2_000, top: [{ user: 'Aria', points: 5 }], me: null });
 });
+
+/** Aria opens a room; the code comes back with her party. */
+function room() {
+  const s = friends();
+  s.a.say({ t: 'room.create' });
+  return { ...s, code: s.a.last('party')!.code! };
+}
+
+test('creating a room gives a short code without look-alike characters', () => {
+  expect(room().code).toMatch(/^[A-HJ-NP-Z2-9]{5}$/);
+});
+
+test('a code lets someone who is not a friend into the room, however it is typed', () => {
+  const { client, a, code } = room();
+  const c = client();
+  c.say({ t: 'guest', user: 'Cleo' });
+  c.say({ t: 'room.join', code: ` ${code.toLowerCase()} ` });
+  expect(a.last('party')?.members.map((m) => m.user)).toEqual(['Aria', 'Cleo']);
+  expect(c.last('party')?.code).toBe(code);
+});
+
+test('a wrong code is refused and leaves you where you were', () => {
+  const { b } = room();
+  b.say({ t: 'room.join', code: 'ZZZZZ' });
+  expect(b.last('err')?.msg).toMatch(/No room/);
+  expect(b.last('party')?.members).toHaveLength(1);
+});
+
+test('a full room refuses the next player', () => {
+  const { client, a, b, code } = room();
+  const more = ['Cleo', 'Dov', 'Esme'].map((user) => {
+    const c = client();
+    c.say({ t: 'guest', user });
+    return c;
+  });
+  for (const c of [b, ...more]) c.say({ t: 'room.join', code });
+  expect(a.last('party')?.members).toHaveLength(4);
+  expect(more[2].last('err')?.msg).toMatch(/full/);
+});
+
+test('opening a room from inside someone else’s leaves theirs', () => {
+  const { a, b, code } = room();
+  b.say({ t: 'room.join', code });
+  b.say({ t: 'room.create' });
+  expect(b.last('party')?.code).not.toBe(code);
+  expect(a.last('party')?.members).toHaveLength(1);
+});
+
+test('a code stops working once its room is empty', () => {
+  const { a, b, code } = room();
+  a.say({ t: 'party.leave' });
+  expect(a.last('party')?.code).toBeUndefined();
+  b.say({ t: 'room.join', code });
+  expect(b.last('err')?.msg).toMatch(/No room/);
+});
+
+test('joining a duel already being fought drops you into it and tells the others', () => {
+  const { a, b, code } = room();
+  a.say({ t: 'party.start', mode: 'pvp' });
+  const started = a.last('session.start')!;
+  expect(started.mode).toBe('pvp');
+  b.say({ t: 'party.hero', hero: 'eve' });
+  b.say({ t: 'room.join', code });
+  expect(b.last('session.start')).toMatchObject({ mode: 'pvp', host: 'Aria', seed: started.seed });
+  expect(a.last('peer.joined')?.member).toMatchObject({ user: 'Bram', hero: 'eve' });
+  a.say({ t: 'relay', data: { k: 'ko', by: 'Bram' } });
+  expect(b.last('relay')).toMatchObject({ from: 'Aria', data: { k: 'ko', by: 'Bram' } });
+});
+
+test('a story already under way cannot be joined by code', () => {
+  const { a, b, code } = room();
+  a.say({ t: 'party.start', mode: 'story' });
+  b.say({ t: 'room.join', code });
+  expect(b.last('err')?.msg).toMatch(/already/);
+  expect(b.last('session.start')).toBeUndefined();
+});
+
+test('a guest needs only a free name, and can come back with their token', () => {
+  const { client } = friends();
+  const g = client();
+  g.say({ t: 'guest', user: 'aria' });
+  expect(g.last('auth.err')?.msg).toMatch(/taken/);
+  g.say({ t: 'guest', user: 'Gus' });
+  const token = g.last('auth.ok')!.token;
+  const again = client();
+  again.say({ t: 'resume', token });
+  expect(again.last('auth.ok')?.user).toBe('Gus');
+});

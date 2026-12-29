@@ -8,7 +8,7 @@ const STATIC_HOST = /\.(vercel\.app|pages\.dev)$/;
 const PING_MS = 30_000;
 
 export type Social = { friends: Friend[]; requests: string[]; invites: string[] };
-export type PartyInfo = { leader: string; members: Member[]; inSession: boolean };
+export type PartyInfo = { leader: string; members: Member[]; inSession: boolean; code?: string };
 export type SessionStart = { mode: Mode; host: string; seed: number; members: Member[] };
 
 type Listener = (m: ServerMsg) => void;
@@ -72,7 +72,7 @@ function createNet() {
         state.social = { friends: m.friends, requests: m.requests, invites: m.invites };
         break;
       case 'party':
-        state.party = { leader: m.leader, members: m.members, inSession: m.inSession };
+        state.party = { leader: m.leader, members: m.members, inSession: m.inSession, code: m.code };
         break;
       case 'session.start':
         state.session = { mode: m.mode, host: m.host, seed: m.seed, members: m.members };
@@ -80,6 +80,16 @@ function createNet() {
       case 'session.end':
         state.session = null;
         break;
+      // the game may still be loading: the session it was given keeps the right players in it
+      case 'peer.joined':
+        state.session?.members.push(m.member);
+        break;
+      case 'peer.left': {
+        const all = state.session?.members;
+        const i = all?.findIndex((x) => x.user === m.user) ?? -1;
+        if (i >= 0) all!.splice(i, 1);
+        break;
+      }
       case 'points':
         state.points = m.total;
         break;

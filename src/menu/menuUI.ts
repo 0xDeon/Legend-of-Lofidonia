@@ -80,7 +80,7 @@ export function createMenuUI(
       <p class="home-party"></p>
       <div class="home-modes">
         <button class="begin" type="button">Story mode<small>Hunt down the pieces of Dawnsplitter</small></button>
-        <button class="home-online" type="button" data-tab="online">Multiplayer<small>Sign in, add friends, play together</small></button>
+        <button class="home-online" type="button" data-tab="online">Multiplayer<small>Create a room or join with a code</small></button>
       </div>
     </section>
 
