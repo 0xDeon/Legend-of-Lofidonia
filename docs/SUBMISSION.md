@@ -6,7 +6,7 @@
 
 **Short description:** An open-world action RPG in the browser, starring Lofi the Yeti. Hunt down the broken sword Dawnsplitter, alone or with up to three friends, and own what you earn on Sui without paying gas.
 
-**Description:** Lofi the Yeti wakes in Frostfall Village the season after the princess was murdered. The killer is Malvoryn, a demon lord who wears friendly faces, and only the sword Dawnsplitter can wound him. It was broken in three. Across six chapters you fight goblins, a rust golem and Malvoryn's lieutenant for the pieces, with five weapons and nine spells that tear up the ground, trees and houses. You can ride horses, climb, swim and hunt in a valley with its own weather and day cycle.
+**Description:** The princess is dead, and rumour blames the wrong people. The killer is Malvoryn, a demon lord who wears friendly faces, and only the sword Dawnsplitter can wound him. It was broken in three. Across six chapters you fight goblins, a rust golem and Malvoryn's lieutenant for the pieces, with five weapons and nine spells that tear up the ground, trees and houses. You can ride horses, climb, swim and hunt in a valley with its own weather and day cycle.
 
 Play is off-chain and fast; what you earn is yours on Sui testnet. Shards are a closed-loop token that can be spent but never sold. Skins, horses and crafted gear are NFTs you can trade in a Sui Kiosk, and the sword pieces are soulbound relics. $LOFI payments burn 20% and fund the season prize. The server signs one-time vouchers that the Move contract checks, and it sponsors the gas, so a new player needs no wallet and no SUI. Item art lives on Walrus.
 
