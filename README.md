@@ -1,6 +1,8 @@
 # Lophidonia
 
-An open-world action RPG in the browser, starring Lofi the Yeti. Pick a hero, gather a party, and hunt down the pieces of Dawnsplitter, the only blade that can wound the demon lord Malvoryn. Play alone or with up to three friends. Skins, horses, crafted gear and relics are yours to keep on Sui.
+![Lophidonia: Lofi the Yeti and his party at sunset](public/brand/banner.jpg)
+
+An open-world action RPG in the browser, starring Lofi the Yeti. Pick a hero and hunt down the pieces of Dawnsplitter, the only blade that can wound the demon lord Malvoryn. Play alone or with up to three friends. Skins, horses, crafted gear and relics are yours to keep on Sui.
 
 Built with three.js (WebGPU, with a WebGL fallback) and TypeScript for Lofi the Yeti's CLAY Hackathon III on Sui.
 
@@ -11,7 +13,7 @@ Built with three.js (WebGPU, with a WebGL fallback) and TypeScript for Lofi the 
 ## The game
 
 - **Story.** Six chapters, from *The Broken Blade* in Frostfall Village through the Whispering Greenwood, the Ember Flats and the Frozen Icelands to *The Forge* and *The Unmasking*. Talk to villagers, fight through camps and collect the three pieces of Dawnsplitter.
-- **Heroes and companions.** Six heroes: Lofi, Tundra Warlord, Frosty, Kelvin, Sir Bastion and Grix. Each has its own stats, ability and emote. Up to two companions, such as Rhea Thornwood, Brother Odo and Mossling, follow you into battle and ride their own horses.
+- **Heroes.** Lofi, Eve and Drifter, each with their own stats, ability and emote. Eve and Drifter can be dressed piece by piece from a wardrobe in the Locker.
 - **Combat.** Fists, sword and shield, war hammer, axe and bow, with combos, heavy attacks, blocking, rolls and dives. Nine spells, including fire, Crimson Domain, tornado, singularity and thunder, can burn, cut, shatter and tear up the ground, trees and houses.
 - **The world.** A large valley of forests, meadows, rivers and snowfields, with a day and night cycle and weather. You can climb rock faces, swim and dive, hunt wildlife by sneaking up or with the bow, and ride horses from the stables or whistle for yours.
 - **Multiplayer.** Create an account, add friends, form a party of up to four, and play the story or an expedition together.
@@ -86,7 +88,13 @@ npm run build                  # type check and production build into dist/
 npm run server                 # serves dist/ and the multiplayer server on port 8787
 ```
 
-The hosted build at lophidonia.vercel.app is static. Accounts, multiplayer and the Store need the Node server (`npm run server`) on a host that supports WebSockets.
+The game at lophidonia.vercel.app is a static build. Its accounts, multiplayer and Store run on the hub in `worker/`: the same server code on a Cloudflare Durable Object, with the database in the object's own SQLite. Anywhere else, the game looks for the hub on the host that served it, so `npm run server` still runs everything on one machine.
+
+```sh
+npx wrangler deploy -c worker/wrangler.jsonc                   # deploy the hub
+npx wrangler secret put SIGNER_KEY -c worker/wrangler.jsonc    # and SPONSOR_KEY: the hex seeds from .secrets/
+node scripts/check-hub.ts                                      # live check: accounts, party, wallet link, a gasless transaction
+```
 
 ### Sui setup
 
@@ -118,6 +126,7 @@ src/
   engine/      renderer, post-processing, quality presets, loading, audio
   data/        roster, chapters, crafting recipes
 server/        accounts, friends, parties, session relay, ledger, vouchers, gas sponsor
+worker/        the same server on Cloudflare, for the hosted game
 move/          lophidonia (Shards, shop, horses, relics, vault, royalty) and mock_lofi
 scripts/       Sui publishing, setup, catalog, Walrus art, seasons, live checks
 tools/         asset pipelines (Blender, Mixamo, Poly Haven, audio)
