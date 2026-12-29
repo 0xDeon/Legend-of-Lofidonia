@@ -12,12 +12,41 @@ import { createSigner } from './voucher.ts';
 export const TESTNET_GRAPHQL = 'https://graphql.testnet.sui.io/graphql';
 export const TESTNET_FULLNODE = 'https://fullnode.testnet.sui.io:443';
 
-const seed = (file: string) => Buffer.from(readFileSync(file, 'utf8').trim(), 'hex');
+const seed = (hex: string) => Buffer.from(hex.trim(), 'hex');
 
 /** Checks a wallet's personal-message signature; online so zkLogin wallets verify too. */
 export function createLinkVerifier(options: VerifyOptions = { client: new SuiGraphQLClient({ url: TESTNET_GRAPHQL, network: 'testnet' }) }) {
   return async (address: string, message: string, signature: string) =>
     isValidPersonalMessageSignature(message, signature, { ...options, address }).catch(() => false);
+}
+
+type Deployment = {
+  setup?: { objects?: Record<string, unknown> };
+  lophidonia: { packageId: string; upgrades?: { packageId: string }[] };
+  mock_lofi?: { packageId: string };
+};
+
+/** The hub's on-chain side from a deployment record and hex key seeds; undefined without a voucher issuer. */
+export function buildEconomy(dep: Deployment, signerSeed: string, sponsorSeed?: string): Economy | undefined {
+  const issuer = dep.setup?.objects?.Issuer as string | undefined;
+  if (!issuer) return undefined;
+  const sponsor = sponsorSeed
+    ? createSponsor({
+        client: new SuiGrpcClient({ network: 'testnet', baseUrl: TESTNET_FULLNODE }),
+        keypair: Ed25519Keypair.fromSecretKey(seed(sponsorSeed)),
+        pkg: [dep.lophidonia.packageId, ...(dep.lophidonia.upgrades ?? []).map((u) => u.packageId)],
+        faucetPkg: dep.mock_lofi?.packageId,
+      })
+    : async () => {
+        throw new Error('Gas sponsoring is not set up on this server.');
+      };
+  return {
+    issuer,
+    signer: createSigner(seed(signerSeed)),
+    verifyLink: createLinkVerifier(),
+    holdings: createHolderCheck(graphqlQuery()),
+    sponsor,
+  };
 }
 
 /**
@@ -29,24 +58,6 @@ export function loadEconomy(root: string, env = process.env.SUI_ENV ?? 'testnet'
   const key = join(root, '.secrets', 'signer.key');
   if (!existsSync(deployment) || !existsSync(key)) return undefined;
   const dep = JSON.parse(readFileSync(deployment, 'utf8'));
-  const issuer: string | undefined = dep.setup?.objects?.Issuer;
-  if (!issuer) return undefined;
   const sponsorKey = join(root, '.secrets', 'sponsor.key');
-  const sponsor = existsSync(sponsorKey)
-    ? createSponsor({
-        client: new SuiGrpcClient({ network: 'testnet', baseUrl: TESTNET_FULLNODE }),
-        keypair: Ed25519Keypair.fromSecretKey(seed(sponsorKey)),
-        pkg: [dep.lophidonia.packageId, ...(dep.lophidonia.upgrades ?? []).map((u: { packageId: string }) => u.packageId)],
-        faucetPkg: dep.mock_lofi?.packageId,
-      })
-    : async () => {
-        throw new Error('Gas sponsoring is not set up on this server.');
-      };
-  return {
-    issuer,
-    signer: createSigner(seed(key)),
-    verifyLink: createLinkVerifier(),
-    holdings: createHolderCheck(graphqlQuery()),
-    sponsor,
-  };
+  return buildEconomy(dep, readFileSync(key, 'utf8'), existsSync(sponsorKey) ? readFileSync(sponsorKey, 'utf8') : undefined);
 }

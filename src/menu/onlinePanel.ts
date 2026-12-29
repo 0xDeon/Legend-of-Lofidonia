@@ -56,7 +56,7 @@ export function mountOnline(root: HTMLElement, hero: () => string, badge: (n: nu
     const leader = party?.leader === s.user;
     const inParty = new Set((party?.members ?? []).map((m) => m.user.toLowerCase()));
     root.innerHTML = `
-      <div class="ol-me"><span>Signed in as <strong>${esc(s.user)}</strong> · ${s.points} expedition pts</span>
+      <div class="ol-me"><span>Signed in as <strong>${esc(s.user)}</strong> Â· ${s.points} expedition pts</span>
         <button type="button" data-ol="logout">Sign out</button></div>
 
       <h3 class="ol-head">Party <span>${party?.members.length ?? 1} / 4</span></h3>
