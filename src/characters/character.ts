@@ -51,12 +51,8 @@ export const ANIM_LIBRARY_URL = '/models/anim/ual.glb';
 export const EMOTE_LIBRARY_URL = '/models/anim/emotes.glb';
 export const MOVES_LIBRARY_URL = '/models/anim/moves.glb';
 export const COMBAT_LIBRARY_URL = '/models/anim/combat.glb';
-/**
- * Mixamo climbing clips (tools/build_climb_anims.sh), optional: without them the hero keeps its current loop and the
- * IK climb places hands and feet. Not built yet, so null (no request, no 404); set to '/models/anim/climb.glb' once
- * the file is in public/.
- */
-export const CLIMB_LIBRARY_URL: string | null = null;
+/** Mixamo climbing clips (tools/build_climb_anims.sh); optional, the IK climb runs alone without them (null: not loaded). */
+export const CLIMB_LIBRARY_URL: string | null = '/models/anim/climb.glb';
 const loadClimb = () => (CLIMB_LIBRARY_URL ? load(CLIMB_LIBRARY_URL).catch(() => null) : Promise.resolve(null));
 
 export const PLACEHOLDER_URL = '/models/placeholder.glb';
