@@ -200,14 +200,14 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
 
   function handle(conn: Conn, m: ClientMsg): void | Promise<void> {
     if (m.t === 'register') {
-      if (!NAME_RULE.test(m.user)) return conn.send({ t: 'auth.err', msg: 'Usernames are 3 to 16 letters, numbers or _.' });
+      if (typeof m.user !== 'string' || !NAME_RULE.test(m.user)) return conn.send({ t: 'auth.err', msg: 'Usernames are 3 to 16 letters, numbers or _.' });
       if (typeof m.pass !== 'string' || m.pass.length < 6) return conn.send({ t: 'auth.err', msg: 'Passwords need at least 6 characters.' });
       const token = db.register(m.user, m.pass);
       if (!token) return conn.send({ t: 'auth.err', msg: 'That username is taken.' });
       return signIn(conn, m.user, token);
     }
     if (m.t === 'guest') {
-      if (!NAME_RULE.test(m.user)) return conn.send({ t: 'auth.err', msg: 'Names are 3 to 16 letters, numbers or _.' });
+      if (typeof m.user !== 'string' || !NAME_RULE.test(m.user)) return conn.send({ t: 'auth.err', msg: 'Names are 3 to 16 letters, numbers or _.' });
       const token = db.register(m.user, randomBytes(24).toString('hex'));
       if (!token) return conn.send({ t: 'auth.err', msg: 'That name is taken.' });
       return signIn(conn, m.user, token);
@@ -431,7 +431,12 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
         return;
       }
       if (!m || typeof m !== 'object' || typeof (m as { t?: unknown }).t !== 'string') return;
-      return handle(conn, m);
+      // fields of the wrong type throw; that must not take everyone else's connection down
+      try {
+        return handle(conn, m);
+      } catch (e) {
+        console.error('hub', e);
+      }
     },
     close,
   };

@@ -269,3 +269,23 @@ test('a guest needs only a free name, and can come back with their token', () =>
   again.say({ t: 'resume', token });
   expect(again.last('auth.ok')?.user).toBe('Gus');
 });
+
+test('a name that is not text is refused, not a crash', () => {
+  const { client } = setup();
+  const a = client();
+  for (const t of ['guest', 'register'] as const) {
+    a.inbox.length = 0;
+    a.say({ t, user: 123, pass: 'secret1' } as never);
+    expect(a.last('auth.err')?.msg).toMatch(/3 to 16/);
+  }
+});
+
+test('a malformed message from one player leaves the server serving everyone', async () => {
+  const { hub, a, b } = friends();
+  for (const m of [{ t: 'friend.accept', user: 5 }, { t: 'friend.remove', user: null }, { t: 'party.decline' }, { t: 'party.accept', from: {} }, { t: 'friend.add', user: 'Bram' }, { t: 'friend.accept' }])
+    await hub.message(a.conn, JSON.stringify(m));
+  b.say({ t: 'friend.add', user: 'Aria' });
+  await hub.message(a.conn, JSON.stringify({ t: 'friend.accept', user: 7 }));
+  a.say({ t: 'room.create' });
+  expect(a.last('party')?.code).toBeDefined();
+});
