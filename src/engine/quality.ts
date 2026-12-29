@@ -46,7 +46,7 @@ export type Quality = {
 
 export const PRESETS: Record<PresetName, Quality> = {
   low: {
-    renderScale: 0.75, msaa: 1, post: false, ao: false, bloom: false, shadowRes: 1024, shadowRange: 26,
+    renderScale: 0.75, msaa: 4, post: false, ao: false, bloom: false, shadowRes: 1024, shadowRange: 26,
     grassDensity: 0.35, grassRange: 56, flowerDensity: 0.4, flowerRange: 32, flowerSize: 1.1,
     propDensity: 0.55, treeSpacing: 4.5, drawDistance: 0.6, detailDistance: 0.6, shadowDistance: 0.6,
   },
