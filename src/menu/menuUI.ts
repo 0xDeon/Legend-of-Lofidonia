@@ -79,7 +79,7 @@ export function createMenuUI(
       <h1 class="home-name"></h1>
       <p class="home-party"></p>
       <div class="home-modes">
-        <button class="begin" type="button">Story mode<small>Play alone with your companions</small></button>
+        <button class="begin" type="button">Story mode<small>Hunt down the pieces of Dawnsplitter</small></button>
         <button class="home-online" type="button" data-tab="online">Multiplayer<small>Sign in, add friends, play together</small></button>
       </div>
     </section>
@@ -88,7 +88,7 @@ export function createMenuUI(
       <h2 class="notice-head">A new rumor</h2>
       <div class="notice-body">
         <div class="notice-icon">${SHARD}</div>
-        <p>A Mossling scout was seen near the Whispering Grove the night the princess fell. Someone should ask what it saw.</p>
+        <p>Goblins are digging under the old trees of the Whispering Greenwood. They are after the hilt of Dawnsplitter.</p>
       </div>
       <button class="notice-btn" type="button" data-tab="chapters">View chapters</button>
     </aside>

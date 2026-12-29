@@ -1,6 +1,11 @@
 import type { ClientMsg, Friend, Member, Mode, ServerMsg } from './protocol';
 
 const TOKEN_KEY = 'lophidonia.token';
+/** The static hosts have no server of their own; they use the hub in worker/index.ts. */
+const HOSTED_HUB = 'wss://lophidonia-hub.lophidonia.workers.dev/net';
+const STATIC_HOST = /\.(vercel\.app|pages\.dev)$/;
+/** Proxies drop a quiet socket after about 100 s, which would break up a party waiting in the menu. */
+const PING_MS = 30_000;
 
 export type Social = { friends: Friend[]; requests: string[]; invites: string[] };
 export type PartyInfo = { leader: string; members: Member[]; inSession: boolean };
@@ -84,9 +89,11 @@ function createNet() {
 
   function open() {
     if (ws || !wanted) return;
-    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/net`;
+    const url = STATIC_HOST.test(location.hostname) ? HOSTED_HUB : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/net`;
     const sock = new WebSocket(url);
     ws = sock;
+    // not JSON, so the hub ignores it
+    const ping = setInterval(() => sock.readyState === WebSocket.OPEN && sock.send('ping'), PING_MS);
     sock.onopen = () => {
       retry = 0;
       state.connected = true;
@@ -100,6 +107,7 @@ function createNet() {
       } catch {}
     };
     sock.onclose = () => {
+      clearInterval(ping);
       ws = null;
       state.connected = false;
       state.user = null;

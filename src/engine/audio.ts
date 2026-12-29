@@ -96,7 +96,7 @@ function createAudio() {
     applyMaster();
   });
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) api.setMuted(!muted);
+    if (e.code === 'KeyM' && e.shiftKey && !(e.target instanceof HTMLInputElement)) api.setMuted(!muted);
   });
 
   function url(name: string, i: number) {

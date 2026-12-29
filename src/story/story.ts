@@ -165,7 +165,8 @@ export function createStory(d: Deps) {
 
   show();
 
-  return {
+  let lastPlayer = { x: 0, z: 0 };
+  const api = {
     /** The talk key (T): start or continue a conversation. Returns true if it was used. */
     talk(player: { x: number; z: number }): boolean {
       if (talking) {
@@ -197,6 +198,7 @@ export function createStory(d: Deps) {
       return progress;
     },
     update(t: number, dt: number, player: { x: number; z: number }) {
+      if (import.meta.env.DEV) lastPlayer = player;
       // characters at their spots, facing you when you come close
       for (const w of wantedNpcs()) {
         if (!npcs.has(w.id) && !npcLoading.has(w.id)) {
@@ -258,4 +260,6 @@ export function createStory(d: Deps) {
       talkEl.remove();
     },
   };
+  if (import.meta.env.DEV) Object.assign(window, { __storyDbg: { api, step, spawned: () => spawned, player: () => lastPlayer, talking: () => talking !== null } });
+  return api;
 }

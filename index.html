@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Lophidonia</title>
+    <meta name="description" content="An open-world action RPG in the browser, starring Lofi the Yeti. Play alone or with up to three friends." />
+    <link rel="icon" type="image/png" href="/brand/icon-192.png" />
+    <link rel="apple-touch-icon" href="/brand/icon-192.png" />
+    <meta property="og:title" content="Lophidonia" />
+    <meta property="og:description" content="An open-world action RPG in the browser, starring Lofi the Yeti. Play alone or with up to three friends." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://lophidonia.vercel.app/" />
+    <meta property="og:image" content="https://lophidonia.vercel.app/brand/banner.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -18,10 +27,7 @@
           font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; transition: opacity 0.6s ease; }
         #loader[hidden] { display: none; }
         #loader.is-done { opacity: 0; pointer-events: none; }
-        #loader .loader-emblem { width: 64px; height: 64px; color: #f2cf3a; filter: drop-shadow(0 0 14px rgba(242, 207, 58, 0.35)); }
-        #loader .loader-logo { font-size: clamp(2.8rem, 7.5vw, 6rem); font-weight: 700; letter-spacing: 0.12em; line-height: 0.9; margin-right: -0.12em;
-          background: linear-gradient(180deg, #ffffff 30%, #a9c6ff); -webkit-background-clip: text; background-clip: text; color: transparent;
-          filter: drop-shadow(0 4px 18px rgba(10, 16, 40, 0.6)); }
+        #loader .loader-logo { width: min(620px, 84vw); height: auto; }
         #loader .loader-title { font-size: 1.2rem; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; color: #c9d6ff; margin-right: -0.22em; }
         #loader .loader-track { margin-top: 1.4rem; display: grid; gap: 0.45rem; width: min(440px, 72vw); }
         #loader .loader-bar { position: relative; height: 12px; transform: skewX(-24deg); background: rgba(255, 255, 255, 0.1);
@@ -41,14 +47,7 @@
         @keyframes loader-fall { to { transform: translate(10vw, 105vh); } }
         @media (prefers-reduced-motion: reduce) { #loader .flake { display: none; } }
       </style>
-      <svg class="loader-emblem" viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M32 6 L41 28 L32 60 L23 28 Z" fill="currentColor"/>
-        <path d="M32 14 L36 28 L32 48 L28 28 Z" fill="#141a3f"/>
-        <path d="M23 28 Q10 24 7 8 Q15 18 25 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-        <path d="M41 28 Q54 24 57 8 Q49 18 39 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-        <path d="M22 36 Q14 40 12 50 M42 36 Q50 40 52 50" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-      </svg>
-      <div class="loader-logo">LOPHIDONIA</div>
+      <img class="loader-logo" src="/brand/logo.svg" alt="Lophidonia" />
       <div class="loader-title">Waking the mountain</div>
       <div class="loader-track">
         <div class="loader-bar"><i></i></div>

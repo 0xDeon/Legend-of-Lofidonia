@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import type { Db } from './db.ts';
+import type { Db } from './store.ts';
 import { DAILY_GATHER, DAILY_SHARD_CAP, GATHER_GAP_MS, RELIC_ITEMS, SPONSOR_PER_HOUR, VOUCHER_MAX_SHARDS, VOUCHER_TTL_MS, createKillGate, dayStart } from './economy.ts';
 import { perkFor, type Holding } from './holders.ts';
 import { CLAIM_KIND, type Claim } from './voucher.ts';
