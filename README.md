@@ -10,6 +10,14 @@ Built with three.js (WebGPU, with a WebGL fallback) and TypeScript for Lofi the 
 
 ![Lofi in the Spider Lily Field on the way to Frostfall Village, with the quest tracker, spell bar and minimap](docs/screenshots/gameplay.jpg)
 
+## Try it as a judge
+
+You need a desktop browser with WebGPU or WebGL 2 (Chrome or Edge work best). You do not need a wallet or any SUI.
+
+1. Open [lophidonia.vercel.app](https://lophidonia.vercel.app) and choose **Story mode**. The yellow marker leads you to Hollis the Smith; press T to talk. The first load downloads the whole valley, so give it a minute or two. If it runs slowly, pick a lower preset under the gear icon.
+2. Back in the menu, open **Multiplayer** and create an account. Add a friend by username to form a party, or press **Start online** alone, and choose **Expedition**: foes and game you take there earn points.
+3. Open **Store** to link a game wallet, claim your points as Shards on Sui testnet, and spend them. The game pays the gas.
+
 ## The game
 
 - **Story.** Six chapters, from *The Broken Blade* in Frostfall Village through the Whispering Greenwood, the Ember Flats and the Frozen Icelands to *The Forge* and *The Unmasking*. Talk to villagers, fight through camps and collect the three pieces of Dawnsplitter.
