@@ -39,7 +39,7 @@ export const STORY: StoryChapter[] = [
           { who: 'Hollis', text: 'You have the look of someone who heard the rumours. Sit. You are not wrong to be afraid.' },
           { who: 'Hollis', text: 'The thing that killed the princess was no Lofi and no Mossling. It was Malvoryn, the demon lord. He wore the face of her own guard.' },
           { who: 'Hollis', text: 'Steel will not cut him. Only Dawnsplitter can, and Dawnsplitter was broken in three and hidden when the old kingdom fell.' },
-          { who: 'Hollis', text: 'The hilt went to the Whispering Greenwood. Start there. A ranger called Rhea has been tracking goblins in those woods; find her.' },
+          { who: 'Hollis', text: 'The hilt went to the Whispering Greenwood. Hexed goblins dug it up and keep it in their camp under the old trees. Start there.' },
         ],
       },
     ],
