@@ -100,7 +100,12 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
     if (k(p.leader) === k(user)) p.leader = p.members[0];
     if (p.session) {
       for (const u of p.members) to(u, { t: 'peer.left', user });
-      if (k(p.session.host) === k(user)) p.session.host = p.leader;
+      if (k(p.session.host) === k(user)) {
+        if (p.session.mode === 'pvp') {
+          p.session = null;
+          for (const u of p.members) to(u, { t: 'session.end' });
+        } else p.session.host = p.leader;
+      }
     }
     pushParty(p);
     for (const u of p.members) pushFriendsOf(u);
@@ -296,8 +301,12 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
         const code = String(m.code).trim().toUpperCase();
         const target = byCode(code);
         if (!target) return conn.send({ t: 'err', msg: 'No room has that code. Check it with whoever sent it.' });
-        if (target.members.some((u) => k(u) === k(me))) return pushParty(target);
         const s = target.session;
+        if (target.members.some((u) => k(u) === k(me))) {
+          pushParty(target);
+          if (s?.mode === 'pvp') conn.send({ t: 'session.start', mode: s.mode, host: s.host, seed: s.seed, members: members(target) });
+          return;
+        }
         if (s && s.mode !== 'pvp') return conn.send({ t: 'err', msg: 'That room is already playing. Join when they are back in the menu.' });
         if (target.members.length >= MAX_PARTY) return conn.send({ t: 'err', msg: 'That room is full.' });
         join(me, target);

@@ -88,3 +88,11 @@ test('a three-second storm of spell blows cannot take a player from full health 
   rivals.hit(() => true, 16, 0, { x: 0, z: 0 }, cam);
   expect(sent.at(-1)).toMatchObject({ dmg: 16 });
 });
+
+test('a spell blow past the damage allowance is not counted as a hit', () => {
+  const { rivals, sent } = setup([at('Bram', 1, 0)]);
+  let counted = 0;
+  for (let i = 0; i < 5; i++) counted += rivals.spells.hit(() => true, 260, 0, { x: 0, z: 0 }, cam);
+  expect(sent.length).toBeLessThan(5);
+  expect(counted).toBe(sent.length);
+});

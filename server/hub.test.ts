@@ -250,6 +250,35 @@ test('joining a duel already being fought drops you into it and tells the others
   expect(b.last('relay')).toMatchObject({ from: 'Aria', data: { k: 'ko', by: 'Bram' } });
 });
 
+test('a duel ends for everyone when its leader drops out, with the room still open', () => {
+  const { hub, a, b, code } = room();
+  b.say({ t: 'room.join', code });
+  a.say({ t: 'party.start', mode: 'pvp' });
+  hub.close(a.conn);
+  expect(b.last('session.end')).toBeDefined();
+  expect(b.last('party')).toMatchObject({ leader: 'Bram', inSession: false, code });
+});
+
+test('a duel goes on when someone other than its leader drops out', () => {
+  const { hub, a, b, code } = room();
+  b.say({ t: 'room.join', code });
+  a.say({ t: 'party.start', mode: 'pvp' });
+  hub.close(b.conn);
+  expect(a.last('session.end')).toBeUndefined();
+  expect(a.last('party')?.inSession).toBe(true);
+});
+
+test('a player back on a new connection can re-enter their duel by code', () => {
+  const { client, a, b, code } = room();
+  b.say({ t: 'room.join', code });
+  a.say({ t: 'party.start', mode: 'pvp' });
+  const again = client();
+  again.say({ t: 'resume', token: b.last('auth.ok')!.token });
+  again.say({ t: 'room.join', code });
+  expect(again.last('session.start')).toMatchObject({ mode: 'pvp', host: 'Aria', seed: a.last('session.start')!.seed });
+  expect(a.last('peer.joined')).toBeUndefined();
+});
+
 test('a story already under way cannot be joined by code', () => {
   const { a, b, code } = room();
   a.say({ t: 'party.start', mode: 'story' });

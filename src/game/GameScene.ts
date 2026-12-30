@@ -1373,11 +1373,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         if (from.heavy) audio.play('land', { volume: 1, rate: 0.6 });
         if (hp === 0) {
           caster.cancel();
+          if (duel && riding) toggleRide(); // before deadUntil, which blocks dismounting
           deadUntil = t + 3.5;
           pending = [];
           deadEl.hidden = false;
           if (duel) {
-            if (riding) toggleRide();
             deadEl.querySelector('span')!.textContent = from.by ? `Knocked out by ${from.by}` : 'Back on your feet in a moment';
             net.send({ t: 'relay', data: { k: 'ko', by: from.by ?? null } });
           }

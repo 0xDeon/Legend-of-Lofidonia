@@ -69,8 +69,8 @@ export function createRivals(
   const open = () => all().filter((o) => !o.enemy.dead && o.rival.open);
 
   function strike(test: Test, full: number, knock: number, from: XZ, camera: THREE.Camera, heavy: boolean) {
-    const struck = open().filter((o) => test(o.enemy));
-    for (const { rival } of struck) {
+    let count = 0;
+    for (const { rival } of open().filter((o) => test(o.enemy))) {
       let dmg = full;
       if (heavy) {
         const so = dealt.get(rival.user) ?? 0;
@@ -80,8 +80,9 @@ export function createRivals(
       }
       on.send({ k: 'hurt', user: rival.user, dmg, fx: from.x, fz: from.z, knock, heavy });
       on.landed(rival, dmg, from, camera);
+      count++;
     }
-    return struck.length;
+    return count;
   }
 
   const base = {

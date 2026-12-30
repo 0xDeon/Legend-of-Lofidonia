@@ -37,7 +37,7 @@ export function mountOnline(root: HTMLElement, hero: () => string, badge: (n: nu
       return net.send(m);
     }
     const name = root.querySelector<HTMLInputElement>('input[data-keep="guest"]')!;
-    if (!name.reportValidity()) return;
+    if (pending || !name.reportValidity()) return;
     pending = m;
     net.send({ t: 'guest', user: name.value.trim() });
   }
@@ -234,7 +234,7 @@ export function mountOnline(root: HTMLElement, hero: () => string, badge: (n: nu
       net.send({ t: 'party.hero', hero: hero() });
       if (pending) net.send(pending);
       pending = null;
-    } else if (m.t === 'auth.err') pending = null;
+    } else if (m.t === 'auth.err' || !net.state.connected) pending = null;
     else if (m.t === 'party') net.state.error = '';
     // keep what someone is typing: only redraw a sign-in form when its message changes
     if (!net.state.user && root.querySelector('form.ol-form') && m.t !== 'auth.err' && m.t !== 'err') return;

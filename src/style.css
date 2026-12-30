@@ -968,7 +968,8 @@ body.is-aiming .hud-cursor::after {
 
 /* duels: knockouts and the room code, top centre */
 .hud-score {
-  position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 1rem;
+  position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.25rem 1rem;
+  width: max-content; max-width: calc(100vw - 2rem);
   padding: 0.3rem 1rem; font-family: var(--cond); font-weight: 600; color: var(--text); background: rgba(10, 16, 24, 0.6);
   box-shadow: inset 0 0 0 1px rgba(242, 207, 58, 0.5); pointer-events: none; white-space: nowrap;
 }
