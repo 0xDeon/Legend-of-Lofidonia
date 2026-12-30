@@ -1,10 +1,10 @@
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import type { Db } from './store.ts';
 import { DAILY_GATHER, DAILY_SHARD_CAP, GATHER_GAP_MS, RELIC_ITEMS, SPONSOR_PER_HOUR, VOUCHER_MAX_SHARDS, VOUCHER_TTL_MS, createKillGate, dayStart } from './economy.ts';
 import { perkFor, type Holding } from './holders.ts';
 import { CLAIM_KIND, type Claim } from './voucher.ts';
 import { RECIPES, YIELDS } from '../src/data/crafting.ts';
-import { MAX_PARTY, NAME_RULE, POINTS, type ClientMsg, type Member, type Mode, type ServerMsg } from '../src/net/protocol.ts';
+import { MAX_PARTY, NAME_RULE, POINTS, ROOM_CODE_LENGTH, ROOM_LETTERS, type ClientMsg, type Member, type Mode, type ServerMsg } from '../src/net/protocol.ts';
 
 /** One open connection; `user` is set once it has signed in. */
 export type Conn = { send(msg: ServerMsg): void; user?: string };
@@ -21,7 +21,7 @@ export type Economy = {
 
 const ADDRESS = /^0x[0-9a-fA-F]{64}$/;
 
-type Party = { id: number; leader: string; members: string[]; session: { mode: Mode; host: string } | null };
+type Party = { id: number; leader: string; members: string[]; session: { mode: Mode; host: string; seed: number } | null; code?: string };
 
 /**
  * Presence, friends, party invites and in-game relay. Accounts and friendships live in the database;
@@ -61,7 +61,7 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
     for (const f of db.friends(user)) pushSocial(f);
   }
   function pushParty(p: Party) {
-    const msg: ServerMsg = { t: 'party', leader: p.leader, members: members(p), inSession: p.session !== null };
+    const msg: ServerMsg = { t: 'party', leader: p.leader, members: members(p), inSession: p.session !== null, code: p.code };
     for (const u of p.members) to(u, msg);
   }
 
@@ -72,6 +72,20 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
     parties.set(p.id, p);
     partyOf.set(k(user), p.id);
     return p;
+  }
+
+  const byCode = (code: string) => [...parties.values()].find((p) => p.code === code);
+  function newCode(): string {
+    const code = Array.from({ length: ROOM_CODE_LENGTH }, () => ROOM_LETTERS[randomInt(ROOM_LETTERS.length)]).join('');
+    return byCode(code) ? newCode() : code;
+  }
+  function join(user: string, target: Party) {
+    leave(user);
+    target.members.push(user);
+    partyOf.set(k(user), target.id);
+    pushParty(target);
+    pushSocial(user);
+    for (const u of target.members) pushFriendsOf(u);
   }
 
   function leave(user: string) {
@@ -86,7 +100,12 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
     if (k(p.leader) === k(user)) p.leader = p.members[0];
     if (p.session) {
       for (const u of p.members) to(u, { t: 'peer.left', user });
-      if (k(p.session.host) === k(user)) p.session.host = p.leader;
+      if (k(p.session.host) === k(user)) {
+        if (p.session.mode === 'pvp') {
+          p.session = null;
+          for (const u of p.members) to(u, { t: 'session.end' });
+        } else p.session.host = p.leader;
+      }
     }
     pushParty(p);
     for (const u of p.members) pushFriendsOf(u);
@@ -186,10 +205,16 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
 
   function handle(conn: Conn, m: ClientMsg): void | Promise<void> {
     if (m.t === 'register') {
-      if (!NAME_RULE.test(m.user)) return conn.send({ t: 'auth.err', msg: 'Usernames are 3 to 16 letters, numbers or _.' });
+      if (typeof m.user !== 'string' || !NAME_RULE.test(m.user)) return conn.send({ t: 'auth.err', msg: 'Usernames are 3 to 16 letters, numbers or _.' });
       if (typeof m.pass !== 'string' || m.pass.length < 6) return conn.send({ t: 'auth.err', msg: 'Passwords need at least 6 characters.' });
       const token = db.register(m.user, m.pass);
       if (!token) return conn.send({ t: 'auth.err', msg: 'That username is taken.' });
+      return signIn(conn, m.user, token);
+    }
+    if (m.t === 'guest') {
+      if (typeof m.user !== 'string' || !NAME_RULE.test(m.user)) return conn.send({ t: 'auth.err', msg: 'Names are 3 to 16 letters, numbers or _.' });
+      const token = db.register(m.user, randomBytes(24).toString('hex'));
+      if (!token) return conn.send({ t: 'auth.err', msg: 'That name is taken.' });
       return signIn(conn, m.user, token);
     }
     if (m.t === 'login') {
@@ -262,12 +287,34 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
         const target = partyOfOne(from);
         if (target.session) return conn.send({ t: 'err', msg: `${from}'s party is already playing.` });
         if (target.members.length >= MAX_PARTY) return conn.send({ t: 'err', msg: 'That party is full.' });
-        leave(me);
-        target.members.push(me);
-        partyOf.set(k(me), target.id);
-        pushParty(target);
-        pushSocial(me);
-        for (const u of target.members) pushFriendsOf(u);
+        join(me, target);
+        return;
+      }
+      case 'room.create': {
+        if (k(partyOfOne(me).leader) !== k(me)) leave(me);
+        const p = partyOfOne(me);
+        p.code ??= newCode();
+        pushParty(p);
+        return;
+      }
+      case 'room.join': {
+        const code = String(m.code).trim().toUpperCase();
+        const target = byCode(code);
+        if (!target) return conn.send({ t: 'err', msg: 'No room has that code. Check it with whoever sent it.' });
+        const s = target.session;
+        if (target.members.some((u) => k(u) === k(me))) {
+          pushParty(target);
+          if (s?.mode === 'pvp') conn.send({ t: 'session.start', mode: s.mode, host: s.host, seed: s.seed, members: members(target) });
+          return;
+        }
+        if (s && s.mode !== 'pvp') return conn.send({ t: 'err', msg: 'That room is already playing. Join when they are back in the menu.' });
+        if (target.members.length >= MAX_PARTY) return conn.send({ t: 'err', msg: 'That room is full.' });
+        join(me, target);
+        if (!s) return;
+        const all = members(target);
+        const member = all.find((x) => k(x.user) === k(me))!;
+        for (const u of target.members) if (k(u) !== k(me)) to(u, { t: 'peer.joined', member });
+        conn.send({ t: 'session.start', mode: s.mode, host: s.host, seed: s.seed, members: all });
         return;
       }
       case 'party.leave':
@@ -282,9 +329,10 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
       case 'party.start': {
         const p = partyOfOne(me);
         if (k(p.leader) !== k(me)) return conn.send({ t: 'err', msg: 'Only the party leader can start.' });
-        const mode: Mode = m.mode === 'expedition' ? 'expedition' : 'story';
-        p.session = { mode, host: me };
-        const msg: ServerMsg = { t: 'session.start', mode, host: me, seed: randomInt(1, 2 ** 31), members: members(p) };
+        const mode: Mode = m.mode === 'expedition' || m.mode === 'pvp' ? m.mode : 'story';
+        const seed = randomInt(1, 2 ** 31);
+        p.session = { mode, host: me, seed };
+        const msg: ServerMsg = { t: 'session.start', mode, host: me, seed, members: members(p) };
         for (const u of p.members) to(u, msg);
         pushParty(p);
         return;
@@ -392,7 +440,12 @@ export function createHub(db: Db, now: () => number = Date.now, eco?: Economy) {
         return;
       }
       if (!m || typeof m !== 'object' || typeof (m as { t?: unknown }).t !== 'string') return;
-      return handle(conn, m);
+      // fields of the wrong type throw; that must not take everyone else's connection down
+      try {
+        return handle(conn, m);
+      } catch (e) {
+        console.error('hub', e);
+      }
     },
     close,
   };

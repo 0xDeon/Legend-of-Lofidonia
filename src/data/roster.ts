@@ -18,8 +18,8 @@ const STYLE = {
   rogue: { idle: 'Idle_Talking_Loop', walk: 'Walk_Loop', run: 'Sprint_Loop' },
   warden: { idle: 'Great_Idle', walk: 'Walk_Loop', run: 'Great_Run' },
   stalker: { idle: 'Spell_Simple_Idle_Loop', walk: 'Loco_WalkB', run: 'Sprint_Loop' },
-  // Mixamo clips inside eve.glb (tools/build_eve.sh); no crouch-idle, fall or swim clips yet, so those stand idle
-  eve: { idle: 'Idle', walk: 'Walk', run: 'Run_Alt', jump: 'Jump', crawl: 'Sneak_Walk', crouch: 'Idle', fall: 'Idle', swim: 'Walk', swimIdle: 'Idle' },
+  // Mixamo clips inside eve.glb (tools/build_eve.sh); crouch, fall and swim come from the shared library, retargeted
+  eve: { idle: 'Idle', walk: 'Walk', run: 'Run_Alt', jump: 'Jump', crawl: 'Sneak_Walk', crouch: 'Move_CrouchIdle', fall: 'Move_Fall', swim: 'Move_Swim', swimIdle: 'Move_Tread' },
 };
 
 

@@ -19,7 +19,8 @@ import { RUN_SPEED, WALK_SPEED } from './movement';
 import { WEAPONS, WEAPON_INFO, nextWeapon, type Weapon } from './weapons';
 import { ATTACK_SPEED, MOVESETS, blocks, chooseAttack, comboStep, type Move } from './moveset';
 import { inArc, weaponHit } from './combat';
-import { createEnemies } from './enemies';
+import { createRivals, onlookers, rayToRival, type Foes } from './rivals';
+import { createEnemies, popNumber } from './enemies';
 import { createMinimap } from './minimap';
 import { createWaypoints, type Mark } from './waypoint';
 import { createStory } from '../story/story';
@@ -31,7 +32,7 @@ import { createHorseAudio } from './horseAudio';
 import { audio } from '../engine/audio';
 import { createCombatFx } from './combatFx';
 import { createSpellFx } from './spellFx';
-import { createCaster } from './spellcast';
+import { createCaster, type Caster } from './spellcast';
 import { createSigils } from './sigils';
 import { createDestruction } from './destruction';
 import { SPELLS, SPELL_ORDER, cooldownShare, type SpellId } from './spells';
@@ -41,6 +42,7 @@ import { mounts } from './weaponMounts';
 import { createThirdPersonCamera } from './thirdPersonCamera';
 import { ARROW_DAMAGE, ARROW_SPEED, createBow, segmentNear } from './bow';
 import { net, type SessionStart } from '../net/client';
+import type { Relay } from '../net/protocol';
 import { createRemotePlayers } from '../net/remotePlayers';
 import { register as wearing, restoreLoadout } from '../characters/outfits/wardrobe';
 import { createWardrobeMenu } from './wardrobeMenu';
@@ -52,6 +54,9 @@ const DAY_SECONDS = 720;
 const PLAYER_RADIUS = 0.5;
 const MAX_HP = 100;
 const SPAWN = { x: 0, z: 6 };
+/** Duels: how far from the middle players start (m), and how long they are safe on getting up (s). */
+const ARENA_RING = 11;
+const SAFE_SECONDS = 3;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -73,6 +78,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   // online: the host's game runs the enemies; expedition sessions score points
   const isHost = !session || session.host === net.state.user;
   const expedition = session?.mode === 'expedition';
+  // duels: the same world without its camps, where the other players are who you fight
+  const duel = session?.mode === 'pvp';
   const { species, skin } = current(initialState(HEROES, sel), HEROES);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
@@ -91,7 +98,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   if (!new URLSearchParams(location.search).has('yaw'))
     void valley.skyReady.then(() => {
       const into = Math.atan2(-valley.sunDir.x, -valley.sunDir.z);
-      cam.face(valley.mood === 'golden' ? into : into + Math.PI, 1);
+      if (duel) cam.face(player.yaw + Math.PI, 1);
+      else cam.face(valley.mood === 'golden' ? into : into + Math.PI, 1);
     });
   const input = createInput();
   // Emote wheel: B opens it; click or press 1-9/0 to play; B or Esc closes. Moving cancels an emote.
@@ -145,6 +153,17 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const devQ = import.meta.env.DEV ? new URLSearchParams(location.search) : null;
   const devSpawn = devQ?.get('spawn')?.split(',').map(Number);
   if (devSpawn?.length === 2) player = initActor(devSpawn[0], heightAt(devSpawn[0], devSpawn[1]), devSpawn[1]);
+  /** A spot on a ring in the open meadow, facing the middle, so duellists start apart and in sight. */
+  const arenaSpot = () => {
+    const a = Math.random() * Math.PI * 2;
+    const p = world.colliders.resolve(VALLEY_SPAWN.x + Math.sin(a) * ARENA_RING, VALLEY_SPAWN.z + Math.cos(a) * ARENA_RING, PLAYER_RADIUS);
+    return { ...initActor(p.x, heightAt(p.x, p.z), p.z), yaw: Math.atan2(VALLEY_SPAWN.x - p.x, VALLEY_SPAWN.z - p.z) };
+  };
+  if (duel) player = arenaSpot();
+  /** Duels: no blow lands before this, while the world loads and just after getting back up. */
+  let safeUntil = 0;
+  let kos = 0;
+  const loaderEl = document.getElementById('loader');
   const devHour = devQ?.get('hour');
   // the day opens at golden hour, held there until the world has finished loading
   const OPEN_HOUR = 0.72;
@@ -289,12 +308,13 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     attackEnd = now + d;
     queued = null;
     pending.push({ at: now + d * move.hitAt, w: weapon, move });
+    safeUntil = Math.min(safeUntil, now);
     fx.swing(held[0] ?? null, now + d * Math.max(0, move.hitAt - 0.22), now + d * (move.hitAt + 0.12), heavy || weapon === 'great');
     sounds.swing(heavy || weapon === 'great' || weapon === 'axe');
     lastFight = now;
     const reach = weaponHit(weapon).range + move.reach + 2.5;
-    const locked = lockId !== null ? enemies.find(lockId) : null;
-    const target = (locked && Math.hypot(locked.x - player.x, locked.z - player.z) < reach ? locked : null) ?? enemies.nearest(player.x, player.z, reach) ?? world.hunt.nearest(player.x, player.z, reach);
+    const locked = lockId !== null ? foes.find(lockId) : null;
+    const target = (locked && Math.hypot(locked.x - player.x, locked.z - player.z) < reach ? locked : null) ?? foes.nearest(player.x, player.z, reach) ?? world.hunt.nearest(player.x, player.z, reach);
     const yaw = target ? Math.atan2(target.x - player.x, target.z - player.z) : Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw));
     // running and slide attacks keep some momentum; air attacks keep falling
     const keep = sprint || slide ? 0.55 : air ? 1 : 0;
@@ -324,7 +344,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       if (out.y < heightAt(out.x, out.z)) break;
     }
     // game under the crosshair: aim at it, not at the ground beyond (the arrow would be lobbed over)
-    const prey = world.hunt.ray(camera.position, aimDir, d);
+    let prey = world.hunt.ray(camera.position, aimDir, d);
+    if (duel && remotes) prey = rayToRival(camera.position, aimDir, Math.min(prey, d), remotes.rivals(), heightAt);
     if (prey < d) out.copy(camera.position).addScaledVector(aimDir, prey + 0.1);
     return out;
   }
@@ -340,6 +361,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     const fall = 0.5 * 9.8 * (dist / speed) ** 2;
     const dir = target.clone().setY(target.y + fall).sub(nock).normalize();
     bow.fire(nock.addScaledVector(dir, 0.35), dir, speed, ARROW_DAMAGE * (0.4 + 0.6 * power));
+    if (duel) {
+      safeUntil = Math.min(safeUntil, now);
+      net.send({ t: 'relay', data: { k: 'arrow', p: trio(nock), d: trio(dir), v: speed } });
+    }
     if (import.meta.env.DEV) (window as unknown as { __shots: number }).__shots = ((window as unknown as { __shots?: number }).__shots ?? 0) + 1;
     cam.shake(0.18 + 0.2 * power);
     draw = 0;
@@ -390,7 +415,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     else if (e.code === 'KeyR') roll();
     else if (e.code === 'Tab') {
       e.preventDefault();
-      lockId = lockId === null ? (enemies.nearest(player.x, player.z, 22)?.id ?? null) : null;
+      lockId = lockId === null ? (foes.nearest(player.x, player.z, 22)?.id ?? null) : null;
     }
   };
   const onKeyUp = (e: KeyboardEvent) => {
@@ -495,6 +520,8 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const bow = createBow(scene);
   const aimDir = new THREE.Vector3();
   const aimPoint = new THREE.Vector3();
+  const aimSent = new THREE.Vector3();
+  const canBeHit = () => !deadUntil && player.mode !== 'roll' && now >= safeUntil;
   const bowFacing = new THREE.Vector3();
   let draw = 0;
   let aiming = false;
@@ -589,9 +616,9 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     if (session) {
       // other players see our attacks, rolls, hits and emotes
       const shot = c.oneShot.bind(c);
-      c.oneShot = (name, rate, lock) => {
+      c.oneShot = (name, rate, lock, hold) => {
         net.send({ t: 'relay', data: { k: 'act', name, rate } });
-        return shot(name, rate, lock);
+        return shot(name, rate, lock, hold);
       };
     }
     if (import.meta.env.DEV) {
@@ -640,9 +667,10 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     <div class="hud-vignette"></div>
     <div class="hud-underwater" aria-hidden="true"></div>
     <div class="hud-points"${expedition ? '' : ' hidden'}><span>Expedition</span><strong>${net.state.points}</strong><em>pts</em></div>
+    <div class="hud-score"${duel ? '' : ' hidden'}></div>
     <div class="hud-game" hidden><span class="hud-game-label">Game</span><strong class="hud-game-count">0</strong></div>
     <div class="hud-toast" aria-live="polite"></div>
-    <div class="hud-dead" hidden><strong>Defeated</strong><span>Returning to Frostfall Village</span></div>
+    <div class="hud-dead" hidden><strong>Defeated</strong><span>${duel ? 'Back on your feet in a moment' : 'Returning to Frostfall Village'}</span></div>
     <p class="hud-hint"></p>
     <div class="hud-cursor" aria-hidden="true"></div>
   `;
@@ -673,7 +701,33 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
   const scoreGame = (kinds: string[]) => {
     if (expedition) for (const kind of kinds) net.send({ t: 'score', why: 'game', kind });
   };
-  const hurtQueue: { dmg: number; x: number; z: number; heavy?: boolean }[] = [];
+  type Blow = { x: number; z: number; id?: number; heavy?: boolean; by?: string; knock?: number; up?: number };
+  const hurtQueue: (Blow & { dmg: number })[] = [];
+  const scoreEl = hud.querySelector('.hud-score') as HTMLElement;
+  const trio = (p: THREE.Vector3) => p.toArray().map((n) => Math.round(n * 1000) / 1000) as [number, number, number];
+  let scoreShown = '';
+  /** Duels: the room code and everyone's knockouts, most first. */
+  function showScore() {
+    const rows = [{ user: net.state.user ?? '', kos }, ...(remotes?.scores() ?? [])].sort((a, b) => b.kos - a.kos);
+    const next = JSON.stringify([rows, net.state.party?.code]);
+    if (next === scoreShown) return;
+    scoreShown = next;
+    scoreEl.replaceChildren(
+      ...rows.map((r) => {
+        const el = document.createElement('div');
+        el.classList.toggle('is-me', r.user === net.state.user);
+        const n = document.createElement('strong');
+        n.textContent = `${r.kos}`;
+        el.append(r.user, n);
+        return el;
+      }),
+    );
+    if (net.state.party?.code) {
+      const el = document.createElement('span');
+      el.textContent = `Room ${net.state.party.code}`;
+      scoreEl.append(el);
+    }
+  }
   // hit-stop: for a split second after a blow lands, the fighters all but freeze, so the hit has weight
   let stopUntil = 0;
   const hitStop = (secs: number) => (stopUntil = Math.max(stopUntil, now + secs));
@@ -725,7 +779,18 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           const d = m.data;
           if (d.k === 'foes' && !isHost) enemies.apply(d.list);
           else if (d.k === 'hit' && isHost) enemies.hit((e) => e.id === d.id, d.dmg, d.knock, { x: d.fx, z: d.fz }, camera, true);
-          else if (d.k === 'hurt' && d.user === net.state.user) hurtQueue.push({ dmg: d.dmg, x: d.fx, z: d.fz, heavy: d.heavy });
+          else if (d.k === 'hurt' && d.user === net.state.user) hurtQueue.push({ dmg: d.dmg, x: d.fx, z: d.fz, heavy: d.heavy, ...(duel && { by: m.from, knock: d.knock, up: d.up }) });
+          else if (d.k === 'shove') {
+            if (duel && d.user === net.state.user && canBeHit()) {
+              const to = world.colliders.resolve(player.x + clamp(d.x, -3, 3), player.z + clamp(d.z, -3, 3), PLAYER_RADIUS);
+              player = { ...player, x: to.x, z: to.z, y: player.grounded ? heightAt(to.x, to.z) : player.y };
+            }
+          } else if (d.k === 'cast') replayCast(m.from, d);
+          else if (d.k === 'arrow') bow.fire(new THREE.Vector3(...d.p), new THREE.Vector3(...d.d), d.v, 0);
+          else if (d.k === 'ko') {
+            if (d.by === net.state.user) kos++;
+            toast(d.by === net.state.user ? `You knocked out ${m.from}` : `${d.by ?? 'The wild'} knocked out ${m.from}`);
+          }
           else if (d.k === 'story') story?.follow(d.step);
           else if (d.k === 'wild' && !isHost) world.hunt.apply(d.list, now);
           else if (d.k === 'whit' && isHost) scoreGame(world.hunt.hitAt(d.i, d.dmg, now, { x: d.fx, z: d.fz }).killed);
@@ -735,8 +800,13 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           pointsEl.textContent = `${m.total}`;
           toast(`+${m.gained} ${POINT_NAMES[m.why] ?? m.why}`);
         }
-        else if (m.t === 'peer.left') {
+        else if (m.t === 'peer.joined') {
+          remotes?.add(m.member);
+          toast(`${m.member.user} joined the duel`);
+        } else if (m.t === 'peer.left') {
           remotes?.leave(m.user);
+          ghosts.get(m.user)?.caster.dispose();
+          ghosts.delete(m.user);
           toast(`${m.user} left the party`);
         } else if (m.t === 'session.end') {
           toast('The party leader ended the session');
@@ -791,7 +861,23 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           onKill: (kind) => expedition && net.send({ t: 'score', why: 'kill', kind }),
         }
       : undefined,
+    !duel,
   );
+  const rivals = duel
+    ? createRivals(() => remotes!.rivals(), {
+        send: (data) => net.send({ t: 'relay', data }),
+        landed: (r, dmg, from, view) => {
+          remotes!.body(r.user)?.char.flash();
+          const g = heightAt(r.x, r.z);
+          const d = Math.hypot(from.x - r.x, from.z - r.z) || 1;
+          fx.hit(new THREE.Vector3(r.x + ((from.x - r.x) / d) * 0.3, g + 1.2, r.z + ((from.z - r.z) / d) * 0.3), new THREE.Vector3(r.x, g, r.z), Math.min(2, 0.5 + dmg / 20));
+          sounds.hit('ghoul', new THREE.Vector3(r.x, g + 1, r.z), false);
+          popNumber(hud, new THREE.Vector3(r.x, g + 2, r.z), view, `${Math.max(1, Math.round(dmg))}`, '');
+        },
+      })
+    : null;
+  /** What this player's blows can land on. */
+  const foes: Foes = rivals ?? enemies;
   const spellFx = createSpellFx(scene, heightAt, !quality().post);
   const wreck = createDestruction({
     scene,
@@ -828,7 +914,12 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       return dev ? out.set(dev.x, heightAt(dev.x, dev.z), dev.z) : aimTarget(out);
     },
     canCast: () => !!hero && !deadUntil && !riding && !map.open && player.mode !== 'swim' && player.mode !== 'climb' && player.mode !== 'roll',
-    enemies,
+    enemies: rivals?.spells ?? enemies,
+    cast: (act, id) => {
+      if (!duel) return;
+      safeUntil = Math.min(safeUntil, now);
+      net.send({ t: 'relay', data: { k: 'cast', act, id: id ?? '', aim: trio(aimTarget(new THREE.Vector3())) } });
+    },
     hunt: (test, dmg, from) => {
       const r = world.hunt.hit(test, dmg, now, from);
       scoreGame(r.killed);
@@ -843,6 +934,57 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     },
     toast: (text) => toast(text),
   });
+  // duels: each rival's spells are cast again here from where they stand, for show; only their own game deals the damage
+  const ghosts = new Map<string, { caster: Caster; aim: THREE.Vector3 }>();
+  function replayCast(user: string, d: Extract<Relay, { k: 'cast' }>) {
+    if (!duel || !remotes?.body(user)) return;
+    let g = ghosts.get(user);
+    if (!g) {
+      const aim = new THREE.Vector3();
+      const stand = () => remotes.body(user);
+      const last = { x: 0, y: 0, z: 0, yaw: 0 };
+      const at = () => {
+        const b = stand();
+        return b ? Object.assign(last, { x: b.pos.x, y: b.pos.y, z: b.pos.z, yaw: b.yaw }) : last;
+      };
+      const caster = createCaster({
+        scene,
+        fx: spellFx,
+        wreck,
+        sigils,
+        screen: hud,
+        camera,
+        ground: heightAt,
+        // their swings and casts already arrive as moves of their own
+        hero: () => {
+          const c = stand()?.char;
+          return c ? Object.assign(Object.create(c) as Character, { oneShot: () => 0 }) : null;
+        },
+        player: at,
+        face: () => {},
+        aimPoint: (out) => out.copy(aim),
+        canCast: () => true,
+        enemies: onlookers(() => [
+          ...remotes.rivals().filter((r) => r.user !== user),
+          { user: net.state.user ?? '', x: player.x, z: player.z, yaw: player.yaw, hp, open: canBeHit() },
+        ]),
+        hunt: () => false,
+        shake: () => {},
+        hitStop: () => {},
+        slow: () => {},
+        landed: () => {},
+        toast: () => {},
+        onlooker: { at: () => player, quake: (n) => cam.shake(n) },
+      });
+      g = { caster, aim };
+      caster.update(0, now);
+      ghosts.set(user, g);
+    }
+    g.aim.set(...d.aim);
+    if (d.act === 'cancel') g.caster.cancel();
+    else if (SPELL_ORDER.some((id) => id === d.id)) g.caster[d.act](d.id as SpellId);
+    remotes.pose(user, g.caster.override());
+  }
   const spellBar = document.createElement('div');
   spellBar.className = 'spell-bar';
   spellBar.innerHTML = SPELL_ORDER.map(
@@ -927,15 +1069,17 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
     ready: valley.skyReady,
     update(dt, t) {
       now = t;
+      if (duel && loaderEl && !loaderEl.hidden) safeUntil = t + SAFE_SECONDS;
       if (remotes) {
         // tell the party where we are ~15 times a second
         sendT -= dt;
         if (sendT <= 0) {
           sendT = 1 / 15;
           const r = (v: number) => Math.round(v * 100) / 100;
-          net.send({ t: 'relay', data: { k: 'state', s: { x: r(player.x), y: r(player.y), z: r(player.z), yaw: r(player.yaw), speed: r(player.speed), mode: player.mode, grounded: player.grounded, hp: Math.round(hp), ride: riding ? 1 : 0 } } });
+          net.send({ t: 'relay', data: { k: 'state', s: { x: r(player.x), y: r(player.y), z: r(player.z), yaw: r(player.yaw), speed: r(player.speed), mode: player.mode, grounded: player.grounded, hp: Math.ceil(hp), ride: riding ? 1 : 0, w: weapon, guard: blocking ? 1 : 0, ...(duel && { safe: t < safeUntil ? (1 as const) : (0 as const), kos, aim: trio(aimTarget(aimSent)) }) } } });
         }
         remotes.update(dt, camera);
+        if (duel && frame % 10 === 0) showScore();
       }
       const busy = t < busyUntil || deadUntil > 0 || map.open;
       const stick = gamepad.move;
@@ -1118,7 +1262,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         const from = { x: player.x, z: player.z, yaw: player.yaw };
         const dmg = w.damage * h.move.dmg * caster.mods().damage;
         caster.shatter((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), from);
-        const struck = enemies.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera);
+        const struck = foes.hit((e) => inArc(from, e, w.range + h.move.reach, h.move.arc), dmg, w.knock * Math.max(1, h.move.dmg), from, camera);
         landed(struck);
         if (struck) {
           cam.shake(0.5 + dmg / 40);
@@ -1139,12 +1283,21 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       if (deadUntil && t > deadUntil) {
         deadUntil = 0;
         hp = MAX_HP;
-        player = initActor(SPAWN.x, HUB_HEIGHT, SPAWN.z);
+        player = duel ? arenaSpot() : initActor(SPAWN.x, HUB_HEIGHT, SPAWN.z);
+        if (duel) {
+          safeUntil = t + SAFE_SECONDS;
+          cam.face(player.yaw + Math.PI, 1);
+        }
         deadEl.hidden = true;
         hero?.setStance(null);
         hero?.release();
       }
       bow.update(t, dt, heightAt, (a, b, dmg) => {
+        // a rival's arrow: their game says whether it struck, here it only stops at the body
+        if (!dmg) {
+          const s = segmentNear(a, b, player);
+          return s.dist < 0.6 && s.y > player.y - 0.1 && s.y < player.y + 2.3;
+        }
         const shot = world.hunt.shoot(a, b, dmg, t);
         scoreGame(shot.killed);
         const struck = shot.struck;
@@ -1152,7 +1305,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           hitMark();
           return true;
         }
-        const foe = !!enemies.hit((e) => {
+        const foe = !!foes.hit((e) => {
           const s = segmentNear(a, b, e);
           const g = heightAt(e.x, e.z);
           return s.dist < 0.6 && s.y > g - 0.1 && s.y < g + 2.3;
@@ -1181,13 +1334,14 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           net.send({ t: 'relay', data: { k: 'wild', list: world.hunt.snapshot() } });
         }
       }
-      function takeHit(dmg: number, from: { x: number; z: number; id?: number; heavy?: boolean }) {
-        if (deadUntil || player.mode === 'roll') return;
+      /** A blow arrives; true if it got through. */
+      function takeHit(dmg: number, from: Blow) {
+        if (!canBeHit()) return false;
         const slip = caster.dodge(from);
         if (slip) {
           const to = world.colliders.resolve(player.x + slip.x, player.z + slip.z, PLAYER_RADIUS);
           player = { ...player, x: to.x, z: to.z, y: heightAt(to.x, to.z) };
-          return;
+          return false;
         }
         // a heavy (red) swing goes through a block: only a roll avoids it
         if (blocking && !from.heavy && blocks(player, from)) {
@@ -1207,7 +1361,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
           const dz = player.z - from.z;
           const d = Math.hypot(dx, dz) || 1;
           player = { ...player, x: player.x + (dx / d) * 0.35, z: player.z + (dz / d) * 0.35 };
-          return;
+          return false;
         }
         hp = Math.max(0, hp - dmg);
         hurtAt = t;
@@ -1219,17 +1373,34 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         if (from.heavy) audio.play('land', { volume: 1, rate: 0.6 });
         if (hp === 0) {
           caster.cancel();
+          if (duel && riding) toggleRide(); // before deadUntil, which blocks dismounting
           deadUntil = t + 3.5;
           pending = [];
           deadEl.hidden = false;
+          if (duel) {
+            deadEl.querySelector('span')!.textContent = from.by ? `Knocked out by ${from.by}` : 'Back on your feet in a moment';
+            net.send({ t: 'relay', data: { k: 'ko', by: from.by ?? null } });
+          }
           hero?.oneShot('Death01', 1, true, true);
           sounds.hurt(true);
         } else {
           sounds.hurt(false);
           if (hero && !hero.locked) hero.oneShot('Fight_Hit', 1.4);
         }
+        return true;
       }
-      hurtQueue.splice(0).forEach((h) => takeHit(h.dmg, h));
+      /** Duels: the push of a blow, away from where it came from and up. */
+      function throwBack(h: Blow) {
+        if (deadUntil || riding || (player.mode !== 'ground' && player.mode !== 'crouch')) return;
+        const dx = player.x - h.x;
+        const dz = player.z - h.z;
+        const d = Math.hypot(dx, dz) || 1;
+        const push = Math.min(14, (h.knock ?? 0) * 1.6);
+        player = { ...player, vx: player.vx + (dx / d) * push, vz: player.vz + (dz / d) * push };
+        if (h.up && player.grounded) player = { ...player, vy: Math.min(9, h.up * 0.6), grounded: false, airTime: 0.2, mode: 'ground' };
+      }
+      for (const h of hurtQueue.splice(0)) if (h.dmg ? takeHit(clamp(h.dmg, 0, MAX_HP), h) : canBeHit()) throwBack(h);
+      rivals?.flush(dt);
       if (!deadUntil && t - hurtAt > 6 && hp < MAX_HP) hp = Math.min(MAX_HP, hp + dt * 5);
       lagHp = t - hurtAt > 0.6 ? Math.max(hp, lagHp - dt * 40) : lagHp;
       hpBar.style.width = `${hp}%`;
@@ -1251,7 +1422,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
 
       if (riding) focus.y += 1.1; // sit higher: look over the horse's head
       // lock-on: drop a dead or distant target, otherwise turn the camera to frame it past the hero
-      const lockT = lockId !== null ? enemies.find(lockId) : null;
+      const lockT = lockId !== null ? foes.find(lockId) : null;
       if (lockId !== null && (!lockT || Math.hypot(lockT.x - player.x, lockT.z - player.z) > 30)) lockId = null;
       // the wardrobe shows the hero from the front
       if (wardrobe?.open) cam.face(player.yaw, dt);
@@ -1269,6 +1440,11 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       if (hits) rankEl.querySelector('u')!.style.width = `${100 * Math.max(0, 1 - (t - lastHitAt) / COMBO_HOLD)}%`;
       fx.update(dt, t);
       caster.update(dt, t);
+      for (const [user, g] of ghosts) {
+        const aim = remotes?.body(user)?.state.aim;
+        if (aim) g.aim.set(...aim);
+        g.caster.update(dt, t);
+      }
       wreck.update(dt * Math.max(0.3, timeScale()), t);
       mendClock += dt;
       if (mendClock >= 0.5) {
@@ -1350,7 +1526,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
         [
           ...enemies.slots.filter((e) => !e.enemy.dead).map((e) => ({ x: e.enemy.x, z: e.enemy.z, kind: 'enemy' as const })),
           ...followers.map((f) => ({ x: f.state.x, z: f.state.z, kind: 'ally' as const })),
-          ...(remotes?.targets() ?? []).map((o) => ({ x: o.x, z: o.z, kind: 'ally' as const })),
+          ...(remotes?.targets() ?? []).map((o) => ({ x: o.x, z: o.z, kind: duel ? ('enemy' as const) : ('ally' as const) })),
         ],
         name,
         [waypoints.quest, waypoints.custom].filter((m): m is Mark => m !== null),
@@ -1407,6 +1583,7 @@ export function createGameView(sel: Selection, leaveGame: () => void, session?: 
       enemies.dispose();
       fx.dispose();
       caster.dispose();
+      ghosts.forEach((g) => g.caster.dispose());
       offTorn();
       offMend();
       wreck.dispose();

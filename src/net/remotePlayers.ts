@@ -3,10 +3,14 @@ import { createCharacter, type Character } from '../characters/character';
 import { HEROES } from '../data/roster';
 import { CROUCH_SPEED, SWIM_SPEED } from '../game/actor';
 import { RUN_SPEED, WALK_SPEED, lerpAngle } from '../game/movement';
+import { MOVESETS } from '../game/moveset';
+import type { Rival } from '../game/rivals';
+import { mounts } from '../game/weaponMounts';
+import { WEAPON_INFO, type Weapon } from '../game/weapons';
 import { horseGait, makeHorse, seatRider, unseatRider, type HorseBody } from '../game/stables';
 import type { HorseRig } from '../game/horseRig';
 import type { SessionStart } from './client';
-import type { PlayerState, Relay } from './protocol';
+import type { Member, PlayerState, Relay } from './protocol';
 
 type Remote = {
   user: string;
@@ -17,6 +21,12 @@ type Remote = {
   yaw: number;
   tag: HTMLElement;
   gone: boolean;
+  /** the weapon mounted in their hands */
+  weapon: string | null;
+  /** knocked out, holding the last pose of the fall */
+  down: boolean;
+  /** the looping pose of a spell they are holding, if any */
+  pose: string | null;
   /** their horse while they ride (loading: 'loading') */
   horse: { rig: HorseRig; body: HorseBody } | 'loading' | null;
 };
@@ -26,16 +36,18 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 /** The other players in an online session: their heroes, name tags, movement and one-shot moves. */
 export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session: SessionStart, me: string) {
   const remotes = new Map<string, Remote>();
+  const duel = session.mode === 'pvp';
   let alive = true;
 
-  for (const m of session.members) {
-    if (m.user === me) continue;
+  function add(m: Member) {
+    if (m.user === me || remotes.has(m.user)) return;
     const tag = document.createElement('div');
-    tag.className = 'player-tag';
+    tag.className = duel ? 'player-tag is-rival' : 'player-tag';
     tag.textContent = m.user;
+    if (duel) tag.insertAdjacentHTML('beforeend', '<i><b></b></i>');
     tag.hidden = true;
     ui.appendChild(tag);
-    const r: Remote = { user: m.user, char: null, target: null, pos: new THREE.Vector3(), yaw: 0, tag, gone: false, horse: null };
+    const r: Remote = { user: m.user, char: null, target: null, pos: new THREE.Vector3(), yaw: 0, tag, gone: false, weapon: null, down: false, pose: null, horse: null };
     remotes.set(m.user, r);
     const species = HEROES.find((h) => h.id === m.hero) ?? HEROES[0];
     createCharacter(species, species.skins[0]).then((c) => {
@@ -44,6 +56,21 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
       c.root.visible = r.target !== null;
       scene.add(c.root);
     });
+  }
+  session.members.forEach(add);
+
+  /** Put the weapon they are carrying in their hands. */
+  function arm(r: Remote, c: Character, w: string) {
+    r.weapon = w;
+    c.unmountAll();
+    const parts = WEAPON_INFO[w as Weapon]?.parts ?? [];
+    for (const side of ['l', 'r'] as const) c.setGrip(side, parts.some((p) => p.hand === side));
+    for (const p of parts) {
+      const { held } = mounts(p.hand, p.headUp);
+      void c.mount(`/models/weapons/${p.model}.glb`, held.bone, p.length, held.dir, held.face, held.offset).then((o) => {
+        if (r.weapon !== w) o?.removeFromParent();
+      });
+    }
   }
 
   function dropHorse(r: Remote) {
@@ -73,7 +100,8 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
         }
         r.target = data.s;
       } else if (data.k === 'act' && r.char && !r.char.locked) {
-        r.char.oneShot(data.name, data.rate ?? 1, false);
+        r.down = data.name === 'Death01';
+        r.char.oneShot(data.name, data.rate ?? 1, false, r.down);
       }
     },
     leave(user: string) {
@@ -83,6 +111,27 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
     get count() {
       return remotes.size;
     },
+    add,
+    /** The others as this player's blows find them: where their bodies are drawn. */
+    rivals(): Rival[] {
+      const out: Rival[] = [];
+      for (const r of remotes.values()) {
+        const s = r.target;
+        if (s) out.push({ user: r.user, x: r.pos.x, z: r.pos.z, yaw: r.yaw, hp: s.hp, open: !s.safe && s.mode !== 'roll' });
+      }
+      return out;
+    },
+    /** One player's body and last report, once both are here. */
+    body(user: string) {
+      const r = remotes.get(user);
+      return r?.char && r.target ? { char: r.char, pos: r.pos, yaw: r.yaw, state: r.target } : null;
+    },
+    /** Hold a spell's casting pose, or stop. */
+    pose(user: string, name: string | null) {
+      const r = remotes.get(user);
+      if (r) r.pose = name;
+    },
+    scores: () => [...remotes.values()].map((r) => ({ user: r.user, kos: r.target?.kos ?? 0 })),
     /** The other players enemies can go after: alive and last seen in the world. */
     targets(): { user: string; x: number; z: number }[] {
       const out: { user: string; x: number; z: number }[] = [];
@@ -101,6 +150,12 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
         if (r.pos.distanceToSquared(v.set(s.x, s.y, s.z)) > 400) r.pos.copy(v);
         r.yaw = lerpAngle(r.yaw, s.yaw, k);
         const c = r.char;
+        if (s.w && s.w !== r.weapon) arm(r, c, s.w);
+        if (r.down && s.hp > 0 && !c.locked) {
+          r.down = false;
+          c.release();
+        }
+        c.setOverride(s.guard ? (MOVESETS[s.w as Weapon]?.block.idle ?? null) : r.pose);
         c.root.position.copy(r.pos);
         c.root.rotation.y = r.yaw;
         if (s.ride) {
@@ -139,6 +194,7 @@ export function createRemotePlayers(scene: THREE.Scene, ui: HTMLElement, session
         v.copy(r.pos).setY(r.pos.y + 2.6).project(camera);
         const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
         r.tag.hidden = !on;
+        if (duel) (r.tag.querySelector('b') as HTMLElement).style.width = `${s.hp}%`;
         if (on) {
           r.tag.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
           r.tag.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
